@@ -21,6 +21,7 @@ import supervisor
 HARNESS = "codex"
 EVIDENCE = {"session_payload": False, "pid_terminal": False, "pid_app_server": False}
 MARK_SCHEMA = 1
+PS_ENV = {"PATH": "/bin:/usr/bin", "LC_ALL": "C", "TZ": "UTC"}  # el mismo que supervisor.process_start_time
 
 
 def is_app_server(command):
@@ -34,13 +35,21 @@ def is_codex(command):
 
 
 def process_info(pid):
-    """(hora de inicio, comando) del PID, o None si no existe. OSError si ps no puede verificarlo."""
+    """(hora de inicio, comando) del PID, o None si no existe. OSError si ps no puede verificarlo.
+
+    Lee la hora, el comando y otra vez la hora: el comando vale solo si el PID siguió siendo el mismo proceso.
+    Si en el medio desapareció o se reusó, eso se verificó: None (el proceso de la marca ya no está). Si ps
+    falló con el mismo proceso vivo, es una falla de medición: OSError, nunca absent. Un comando vacío no es
+    codex, así que da unknown más arriba."""
     start = supervisor.process_start_time(pid)
     if start is None:
         return None
-    result = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True, timeout=5)
-    if result.returncode != 0 or not result.stdout.strip():
+    result = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True,
+                            timeout=5, env=PS_ENV)
+    if supervisor.process_start_time(pid) != start:
         return None
+    if result.returncode != 0:
+        raise OSError("ps no pudo leer el comando de un proceso vivo")
     return start, result.stdout.strip()
 
 
