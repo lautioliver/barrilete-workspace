@@ -24,6 +24,17 @@ Cada harness tiene una sección con esta forma. Separá siempre tres cosas: **ve
 - `python3 -B lib/human_confirm.py` con operación `bk supervisor approve` y destino ficticio `prueba-sin-efecto`: salió 0 (verificado por Codex en el Mac, sin cambio de estado real). Exit 0 solo se da con confirmación `ok`, así que el alcance es: un diálogo, aceptado por una persona, sin efecto.
 - La cancelación interactiva real no se probó; está cubierta por simulación (`scripts/agents/test_human_confirm.py`, `HC_STUB` en `tests/test_herdr.sh`).
 
+## Tipos de evidencia (no mezclar)
+
+| Tipo | Qué prueba | Ejemplo | Estado |
+|---|---|---|---|
+| Harness real | Un agente real (Claude Code, Codex, Agy) intenta el comando | Corrida headless de Claude Code 2.1.332 | Solo Claude, parcial, con stub `bk` |
+| Helper real, destino ficticio | `lib/human_confirm.py` en el Mac, sin efecto sobre el estado | `bk supervisor approve` + `prueba-sin-efecto`, salió 0 (Codex) | Hecho; implica un diálogo aceptado por una persona |
+| Simulación | Stub o fake, sin diálogo real | `HC_STUB` en `tests/test_herdr.sh`; `test_human_confirm.py` | Hecho |
+| Árbol de procesos | `human_cli.reason()` con árbol falso | `tests/test_human_cli.sh` | Hecho |
+
+Pendiente, sin lanzar nada hasta tener aprobación humana: corridas con Codex y Agy; diálogo real de cancelación; repetir Claude Code con `bin/bk` real en entorno temporal.
+
 ## Plantilla por harness
 
 ### <harness> <versión>
