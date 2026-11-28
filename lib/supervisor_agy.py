@@ -5,9 +5,11 @@ proceso vivo (PID y hora de inicio). Ante cualquier duda, "unknown" o None: eso 
 
 Lo propio de Agy (evidencia de agy 1.5.18 en ADR-003):
 - Un subagente arranca con su propio `SessionStart`, otro `conversationId`, el mismo PID y hora de inicio, y hereda
-  `BK_RUN_ID` y `BK_LEASE_ID`: tener el lease no alcanza para atribuir una marca a la sesión principal. Hasta que
-  #38 verifique una señal del harness que distinga la principal (`is_main`), no se enlaza ninguna marca y toda
-  sesión es "unknown": el lease sigue `reserved` con issue y slot.
+  `BK_RUN_ID` y `BK_LEASE_ID`: tener el lease no alcanza para atribuir una marca a la sesión principal. Sin
+  señal (`is_main` por defecto) no se enlaza ninguna marca y toda sesión es "unknown": el lease sigue `reserved`
+  con issue y slot. La señal candidata es `launched_main`: el `conversation_id` que informa el proceso que lanzó
+  bk, cruzado con el PID de ese proceso (agy 1.5.19, dos corridas headless; ver tests/fixtures/agy/). No cubre
+  el modo interactivo, y el `init` temprano de stream-json falta medirlo en vivo.
 - No hay evento de fin de sesión (`Stop` es por turno): solo la ausencia del proceso `agy` prueba el fin, y una
   marca con `ended_at` no es de este harness.
 - El modelo es el `modelName` que trae cada hook, tal cual, o "unknown". Puede cambiar dentro de una sesión, así
@@ -91,12 +93,23 @@ def valid_mark(mark, session_id):
             and _uuid_or_none(mark["run_id"]) and _uuid_or_none(mark["lease_id"]))
 
 
-def conversation_of(output):  # stub del rojo: lo reemplaza el cruce real
-    return output.get("conversation_id")
+def conversation_of(output):
+    """El `conversation_id` de la salida del proceso que lanzó bk, o None si falta. Una marca solo existe con un
+    id válido (valid_mark), así que uno inválido no enlaza nada.
+
+    Sirve el resultado de `--output-format json` (verificado con agy 1.5.19: llega al final, coincide con el
+    `SessionStart` del padre y no con el del hijo) y el evento `init` de `--output-format stream-json`
+    (documentado con `conversation_id` arriba, sin medir en vivo). No cubre el modo interactivo."""
+    cid = output.get("conversation_id") if isinstance(output, dict) else None
+    return cid if isinstance(cid, str) else None
 
 
-def launched_main(pid, conversation_id):  # stub del rojo: acepta cualquier marca
-    return lambda mark: True
+def launched_main(pid, conversation_id):
+    """`is_main` para AgyAdapter: la marca es de la conversación que informó el proceso que lanzó bk, y de su PID.
+    Un `SessionStart` suelto no identifica a la principal: la señal sale del lanzamiento, no de la marca."""
+    def is_main(mark):
+        return mark["session_id"] == conversation_id and mark["pid"] == pid
+    return is_main
 
 
 class AgyAdapter:
