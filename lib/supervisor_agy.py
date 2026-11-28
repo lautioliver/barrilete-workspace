@@ -91,6 +91,14 @@ def valid_mark(mark, session_id):
             and _uuid_or_none(mark["run_id"]) and _uuid_or_none(mark["lease_id"]))
 
 
+def conversation_of(output):  # stub del rojo: lo reemplaza el cruce real
+    return output.get("conversation_id")
+
+
+def launched_main(pid, conversation_id):  # stub del rojo: acepta cualquier marca
+    return lambda mark: True
+
+
 class AgyAdapter:
     def __init__(self, read_mark, list_sessions, process_info=process_info, is_main=unverified_main):
         self.read_mark = read_mark

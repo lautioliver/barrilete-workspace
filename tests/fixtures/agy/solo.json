@@ -1,0 +1,31 @@
+{
+  "agy": "1.5.19",
+  "run_id": "11111111-1111-4111-8111-111111111111",
+  "lease_id": "22222222-2222-4222-8222-222222222222",
+  "launch": {
+    "pid": 4242,
+    "process_start": "Sat Nov 28 05:00:00 2026",
+    "command": "/Users/x/.local/bin/agy --output-format json -p …",
+    "output_json": {
+      "conversation_id": "0a1b2c3d-0000-4000-8000-00000000000a",
+      "status": "SUCCESS",
+      "num_turns": 1
+    },
+    "init": {
+      "conversation_id": "0a1b2c3d-0000-4000-8000-00000000000a"
+    }
+  },
+  "marks": [
+    {
+      "schema": 1,
+      "harness": "agy",
+      "session_id": "0a1b2c3d-0000-4000-8000-00000000000a",
+      "pid": 4242,
+      "process_start": "Sat Nov 28 05:00:00 2026",
+      "started_at": "2026-11-28T05:00:01Z",
+      "ended_at": null,
+      "run_id": "11111111-1111-4111-8111-111111111111",
+      "lease_id": "22222222-2222-4222-8222-222222222222"
+    }
+  ]
+}

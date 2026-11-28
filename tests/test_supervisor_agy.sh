@@ -174,6 +174,40 @@ pi '["H", null]' '[1, ""]'; igual "absent /bin:/usr/bin"; tap_check "$r" "falla 
 pi '["H", "otra"]' '[1, ""]'; igual "absent /bin:/usr/bin"; tap_check "$r" "falla la lectura del comando y el PID es de otro proceso: absent verificado" "$out"
 pi '[null]' '[0, "agy"]'; igual "absent "; tap_check "$r" "el PID no está: absent sin leer el comando" "$out"
 
+# 8. Señal de sesión principal: el conversation_id que informa el proceso que lanzó bk, cruzado con su marca
+# (evidencia de agy 1.5.19 en tests/fixtures/agy/; el init de stream-json está documentado, sin medir en vivo).
+# lp.py <fixture> <fuente: output_json|init> <ajustes JSON> <link|sesión>: arma is_main con launched_main y
+# conversation_of, y enlaza o da session_state. Ajustes: drop (sesión cuya marca falta), pid (otro PID del
+# lanzamiento), conversation_id (otro valor en la salida).
+cat >"$TMP/lp.py" <<'PY2'
+import json, os, sys
+sys.path.insert(0, os.environ["SC_LIB"])
+import supervisor_agy as sa
+fx = json.load(open(sys.argv[1])); src, adj, op = sys.argv[2], json.loads(sys.argv[3]), sys.argv[4]
+launch = fx["launch"]
+output = dict(launch[src])
+if "conversation_id" in adj:
+    output["conversation_id"] = adj["conversation_id"]
+marks = {m["session_id"]: m for m in fx["marks"] if m["session_id"] != adj.get("drop")}
+procs = {launch["pid"]: (launch["process_start"], launch["command"])}
+a = sa.AgyAdapter(read_mark=marks.get, list_sessions=lambda: sorted(marks), process_info=procs.get,
+                  is_main=sa.launched_main(adj.get("pid", launch["pid"]), sa.conversation_of(output)))
+print(json.dumps(a.link_mark(fx["run_id"], fx["lease_id"])) if op == "link" else a.session_state(op))
+PY2
+FX="$ROOT/tests/fixtures/agy"
+MAIN=0a1b2c3d-0000-4000-8000-00000000000a; HIJA=0a1b2c3d-0000-4000-8000-00000000000c
+V8="[4242, \"Sat Nov 28 05:00:00 2026\", \"$MAIN\"]"
+lp() { tap_run out 0 python3 "$TMP/lp.py" "$@"; }
+lp "$FX/solo.json" output_json '{}' link; igual "$V8"; tap_check "$r" "solo: la salida JSON del proceso enlaza su marca" "$out"
+lp "$FX/con-hijo.json" output_json '{}' link; igual "$V8"; tap_check "$r" "con hijo: enlaza la marca del padre, no la del hijo" "$out"
+lp "$FX/con-hijo.json" init '{}' link; igual "$V8"; tap_check "$r" "con hijo: el init de stream-json enlaza la marca del padre" "$out"
+lp "$FX/con-hijo.json" output_json "{\"drop\":\"$MAIN\"}" link; igual "null"; tap_check "$r" "con hijo y sin la marca del padre: la del hijo sola no se enlaza" "$out"
+lp "$FX/con-hijo.json" output_json '{"pid":5151}' link; igual "null"; tap_check "$r" "la conversación del lanzamiento con otro PID: no se enlaza" "$out"
+lp "$FX/con-hijo.json" output_json '{"conversation_id":null}' link; igual "null"; tap_check "$r" "salida sin conversation_id: no se enlaza" "$out"
+lp "$FX/con-hijo.json" output_json '{"conversation_id":"../x"}' link; igual "null"; tap_check "$r" "conversation_id inválido en la salida: no se enlaza" "$out"
+lp "$FX/con-hijo.json" output_json '{}' "$MAIN"; igual "alive"; tap_check "$r" "con hijo: la sesión del padre está viva" "$out"
+lp "$FX/con-hijo.json" output_json '{}' "$HIJA"; igual "unknown"; tap_check "$r" "con hijo: la sesión del hijo es unknown aunque comparta el proceso" "$out"
+
 # 6. El adaptador no se registra (#38: bk run sigue sin reservar hasta el último issue de la épica).
 tap_run out 0 python3 -c 'import os,sys; sys.path.insert(0, os.environ["SC_LIB"]); import supervisor_agy, supervisor; print(sorted(supervisor.HARNESS_ADAPTERS))'
 r=1; if [ "$out" = "[]" ]; then r=0; fi
