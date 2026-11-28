@@ -26,6 +26,7 @@ HARNESS = "agy"
 MARK_SCHEMA = 1
 MARK_KEYS = {"schema", "harness", "session_id", "pid", "process_start", "started_at", "ended_at",
              "run_id", "lease_id"}
+PS_ENV = {"PATH": "/bin:/usr/bin", "LC_ALL": "C", "TZ": "UTC"}  # el mismo que supervisor.process_start_time
 MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}")
 
 
@@ -39,13 +40,21 @@ def is_agy(command):
 
 
 def process_info(pid):
-    """(hora de inicio, comando) del PID, o None si no existe. OSError si ps no puede verificarlo."""
+    """(hora de inicio, comando) del PID, o None si no existe. OSError si ps no puede verificarlo.
+
+    Lee la hora, el comando y otra vez la hora: el comando vale solo si el PID siguió siendo el mismo proceso.
+    Si en el medio desapareció o se reusó, eso se verificó: None (el proceso de la marca ya no está). Si ps
+    falló con el mismo proceso vivo, es una falla de medición: OSError, nunca absent. Un comando vacío no es
+    agy, así que da unknown más arriba."""
     start = supervisor.process_start_time(pid)
     if start is None:
         return None
-    result = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True, timeout=5)
-    if result.returncode != 0 or not result.stdout.strip():
+    result = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True,
+                            timeout=5, env=PS_ENV)
+    if supervisor.process_start_time(pid) != start:
         return None
+    if result.returncode != 0:
+        raise OSError("ps no pudo leer el comando de un proceso vivo")
     return start, result.stdout.strip()
 
 
