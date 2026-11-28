@@ -855,6 +855,7 @@ say() {
   # #57: la persona confirma el destino resuelto antes de encolar o escribir. El mensaje no va al diálogo.
   # Un nombre de chat fuera del identificador validado se confirma por su terminal (t<n>), que sí lo cumple
   local dest="$win"; case "$dest" in *[!A-Za-z0-9._:/-]*|"") dest="$tp" ;; esac
+  [ "${#dest}" -le 64 ] || dest="$tp"
   confirmar_humano "bk say" "$dest"
   # Trabajando (ADR-005 D8): se encola y el hook lo escribe cuando el agente termina el turno
   case "$win" in chat:*) ;; *)
