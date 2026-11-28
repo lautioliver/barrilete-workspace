@@ -13,10 +13,15 @@
 
 export const VERSION = 1;
 export const KEY = "bk.espacios";
+export const HOSTS = "bk.espacios.hosts";
 // Las muestras: nombres del tema, para que el color acompañe al tema que elijas
 export const COLORS = ["ansi5", "ansi4", "ansi6", "ansi2", "ansi3", "ansi1", "ansi13", "accent"];
 
 export const validColor = (c) => c === null || COLORS.includes(c) || /^#[0-9a-fA-F]{6}$/.test(typeof c === "string" ? c : "");
+export const hostOf = () => null;
+export const nameOf = (key) => String(key ?? "");
+export const keyHost = () => null;
+export const cleanKey = (key) => key;
 export const keyOf = (s) => (s.machine ? `${s.name}@${s.machine}` : s.name);
 // La clave número n de un espacio entre los que se llaman igual: nombre, nombre#2, nombre#3…
 const nth = (s, n) => (n === 1 ? keyOf(s) : `${s.name}#${n}${s.machine ? `@${s.machine}` : ""}`);

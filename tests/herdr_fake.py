@@ -7,7 +7,7 @@ Guarda espacios, pestañas y terminales en $HD_FAKE/state.json y anota en $HD_FA
   $HD_FAKE/screen-<t>      lo que devuelve `hc read <t>`
   $HD_FAKE/stuck           si existe, `hc send <t> /exit` no cierra el Claude de esa terminal
   $HD_FAKE/fail-label      si existe, `hc label` falla (para probar que bk no deja un agente sin etiquetas)
-  $HD_FAKE/machines        las otras máquinas de `hc machine ls`, una por línea: <nombre> [estado]
+  $HD_FAKE/machines        las otras máquinas de `hc machine ls`, una por línea: <nombre> [estado [host]]
   $HD_FAKE/exec-<m>-<sub>  lo que imprime `hc exec --on <m> bk <sub> …`; si no está, la máquina no responde
 Una terminal con "fg_cwd" en state.json: su proceso de adelante (claude) corre en otra carpeta que la de la shell
 (el foreground.cwd de hc get), como un claude que se abrió después de un cd.
@@ -60,7 +60,7 @@ def app(args):
     if cmd == "status":
         out({"space": st["view"][0], "tab": st["view"][1], "layout": "main"})
     if cmd == "ls":
-        out({"spaces": [{"id": s["id"], "name": s["name"], "folder": s["folder"], "machine": None,
+        out({"spaces": [{"id": s["id"], "name": s["name"], "folder": s["folder"], "machine": s.get("machine"),
                          "tabs": [{"id": t["id"], "name": t["name"],
                                    "terminals": [{"terminal": a} for a in t["terminals"]]} for t in s["tabs"]]}
                         for s in st["spaces"]]})
@@ -77,7 +77,8 @@ def app(args):
     log("app do %s %s" % (name, json.dumps(a, sort_keys=True, ensure_ascii=False)))
     if name == "space.new":
         st["tabs"] += 1
-        sp = {"id": f"sp{len(st['spaces']) + 1}", "name": a.get("name", ""), "folder": a.get("folder", ""), "tabs": []}
+        sp = {"id": f"sp{len(st['spaces']) + 1}", "name": a.get("name", ""), "folder": a.get("folder", ""),
+              **({"machine": a["machine"]} if a.get("machine") else {}), "tabs": []}
         tb = {"id": f"tb{st['tabs']}", "name": a.get("tab", ""), "terminals": []}
         addr = new_term(st, sp["id"], tb["id"], a.get("folder", ""), a.get("argv") or [])
         tb["terminals"].append(addr)
@@ -150,14 +151,15 @@ def hc(args):
             st["terms"][rest[0]]["status"] = None
             save(st)
         out({"started": True})
-    if cmd == "machine":   # hc machine ls: una máquina por línea en $HD_FAKE/machines ("pc" o "pc disconnected")
+    if cmd == "machine":   # hc machine ls: una máquina por línea en $HD_FAKE/machines ("pc [estado [host]]")
         ms = []
         try:
             with open(os.path.join(FAKE, "machines")) as f:
                 for ln in f:
                     p = ln.split()
                     if p:
-                        ms.append({"name": p[0], "state": p[1] if len(p) > 1 else "connected"})
+                        ms.append({"name": p[0], "state": p[1] if len(p) > 1 else "connected",
+                                   **({"host": p[2]} if len(p) > 2 else {})})
         except OSError:
             pass
         out({"machines": ms})

@@ -2048,6 +2048,7 @@ case "${1:-}" in
   _project)    project_of "${2:?bk _project <carpeta>}" ;;
   _ayuda)      cmd_ayuda ;;   # Piola, el ayudante del workspace: un Codex en el repo de bk (alt+y, herdr/mods/bk)
   _side)       shift; exec python3 "$WS/lib/herdr_side.py" "$@" ;;   # los datos del panel derecho en Herdr (herdr/mods/lado)
+  _espacios)   shift; exec python3 "$WS/lib/espacios.py" "$@" ;;   # la lista de espacios entre máquinas (herdr/mods/agentes)
   _logo)       shift; exec python3 "$WS/lib/espacios.py" logo "$@" ;;   # la imagen de una carpeta o un espacio de la barra de Herdr, adonde Herdr la muestra
   _notice)     [ "$BACKEND" = herdr ] && hd_notice "${2:?bk _notice <título> <texto> [nivel]}" "${3:-}" "" "${4:-info}" || true ;;   # un aviso de Herdr (la limpieza de ramas)
   _hub)        shift; [ "$DRY" -eq 0 ] || export BK_DRY=1   # bk --dry-run _hub session-go: dice qué haría y no toca Herdr

@@ -55,6 +55,9 @@ def logo(src):
 
 
 def main():
+    if len(sys.argv) == 2 and sys.argv[1] == "hosts":
+        print("{}")
+        return 0
     if len(sys.argv) != 3 or sys.argv[1] != "logo":
         print("uso: espacios.py logo <archivo>", file=sys.stderr); return 2
     try:

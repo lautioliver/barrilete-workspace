@@ -42,6 +42,8 @@ export class Lista {
     this.ordering = null;
   }
 
+  refreshHosts() {}
+
   // El estado al día con los espacios de Herdr; si cambió (uno nuevo, uno renombrado), se guarda
   state(sp) {
     const raw = shared(E.KEY);
