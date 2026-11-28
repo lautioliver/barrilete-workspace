@@ -6,7 +6,7 @@
 
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, agents, terminals, run, shared, setShared, openOverlay, exec, notify, home, checking } from "herdr";
+import { spaces, agents, terminals, run, shared, setShared, openOverlay, exec, notify, home, checking, machines } from "herdr";
 import { ICONS, RANK, al, mark, iconButton, rule } from "./kit.js";
 import * as E from "./espacios.js";
 
@@ -38,21 +38,57 @@ export function avatar(t, { imagen, color, name, size = 18, on = false, dim = fa
 export class Lista {
   constructor() {
     try { this.folded = new Set(JSON.parse(localStorage.getItem("carpetas.plegadas") ?? "[]")); } catch { this.folded = new Set(); }
+    try {
+      const c = JSON.parse(localStorage.getItem("espacios.hosts") ?? "null");
+      this.cachedHosts = c?.host ? c : null;
+    } catch { this.cachedHosts = null; }
     this.drag = null;       // { ref, over }: lo que se arrastra y la fila que tiene debajo
     this.ordering = null;
+    this.hostsBusy = false;
+    this.hostsKey = null;
+    this.hostsAt = 0;
   }
 
-  refreshHosts() {}
+  hosts() {
+    return shared(E.HOSTS) ?? this.cachedHosts;
+  }
 
-  // El estado al día con los espacios de Herdr; si cambió (uno nuevo, uno renombrado), se guarda
+  // El hostname propio y el `host` de cada máquina conectada (ADR-001 D4 y D5), compartidos con bk-menu y Editar.
+  refreshHosts(cx, ms = []) {
+    const key = JSON.stringify(ms);
+    if (this.hostsBusy || (key === this.hostsKey && Date.now() - this.hostsAt < 30000)) return;
+    this.hostsBusy = true;
+    this.hostsKey = key;
+    this.hostsAt = Date.now();
+    cx.spawn(async (cx) => {
+      try {
+        const r = await exec(bin(), ["_espacios", "hosts"], { timeout: 5000 });
+        if (r.code === 0) {
+          const next = JSON.parse(r.stdout);
+          if (next?.host && JSON.stringify(next) !== JSON.stringify(shared(E.HOSTS))) {
+            this.cachedHosts = next;
+            localStorage.setItem("espacios.hosts", JSON.stringify(next));
+            if (!checking()) setShared(E.HOSTS, next);
+          }
+        }
+      } catch {}
+      this.hostsBusy = false;
+      cx.notify();
+    });
+  }
+
+  // El estado al día con los espacios de Herdr; si cambió (uno nuevo, uno renombrado, claves viejas), se guarda
   state(sp) {
+    const h = this.hosts();
     const raw = shared(E.KEY);
     const labels = new Map(terminals().map((x) => [x.address, x.labels?.["bk.project"]]));
     const projects = new Map();
     for (const a of agents()) if (labels.get(a.address) && !projects.has(a.space)) projects.set(a.space, labels.get(a.address));
-    const st = E.sync(E.clean(raw), sp, projects);
+    const st = E.sync(E.clean(raw, h), sp, projects, h);
+    // Sin hostname todavía (primera apertura antes de que conteste bk _espacios hosts), no se pisa una lista con @hostname
+    const wait = !h?.host && Object.keys(raw?.espacios ?? {}).some((k) => E.keyHost(k));
     // (herdr-app check dibuja el mod de verdad: ahí no se guarda ni se mueve nada)
-    if (!checking() && JSON.stringify(st) !== JSON.stringify(raw ?? null)) setShared(E.KEY, st);
+    if (!checking() && !wait && JSON.stringify(st) !== JSON.stringify(raw ?? null)) setShared(E.KEY, st);
     return st;
   }
 
@@ -61,7 +97,7 @@ export class Lista {
   // lista, así que si todas lo impusieran entero se pisarían sin fin.
   order(st, sp) {
     const mine = new Set(sp.filter((s) => !s.machine).map((s) => s.id));
-    const have = sp.map((s) => s.id).filter((id) => mine.has(id)), want = E.target(st, sp).filter((id) => mine.has(id));
+    const have = sp.map((s) => s.id).filter((id) => mine.has(id)), want = E.target(st, sp, this.hosts()).filter((id) => mine.has(id));
     const plan = E.moves(have, want);
     // La cuenta es por orden pedido y no se borra cuando Herdr lo toma: si otra pantalla lo devuelve, vuelve a
     // faltar lo mismo. Empieza de nuevo cuando cambia lo que se quiere (moviste algo, se abrió o cerró un espacio).
@@ -82,16 +118,17 @@ export class Lista {
 
   newFolder() {
     const id = "c" + Date.now().toString(36);
-    setShared(E.KEY, E.createFolder(E.clean(shared(E.KEY)), id, "Carpeta nueva"));
+    setShared(E.KEY, E.createFolder(E.clean(shared(E.KEY), this.hosts()), id, "Carpeta nueva"));
     edit(`c:${id}`);
   }
 
   // Reabrir un espacio cerrado: bk open en su carpeta (el espacio de ese proyecto, con su chat)
   reopen(key, e) {
-    if (!e.carpeta) return notify({ title: `No sé dónde estaba ${key}`, body: "Quitalo de la lista con el clic derecho.", level: "error" });
-    exec(bin(), ["_do", "--cwd", e.carpeta, "--title", `Abrir ${key}`, "--", "open", e.carpeta], { timeout: 15000 })
-      .then((r) => { if (r.code !== 0) notify({ title: `No pude abrir ${key}`, body: (r.stderr || r.stdout).trim().split("\n").pop() ?? "", level: "error" }); })
-      .catch((err) => notify({ title: `No pude abrir ${key}`, body: String(err?.message ?? err), level: "error" }));
+    const name = E.nameOf(key);
+    if (!e.carpeta) return notify({ title: `No sé dónde estaba ${name}`, body: "Quitalo de la lista con el clic derecho.", level: "error" });
+    exec(bin(), ["_do", "--cwd", e.carpeta, "--title", `Abrir ${name}`, "--", "open", e.carpeta], { timeout: 15000 })
+      .then((r) => { if (r.code !== 0) notify({ title: `No pude abrir ${name}`, body: (r.stderr || r.stdout).trim().split("\n").pop() ?? "", level: "error" }); })
+      .catch((err) => notify({ title: `No pude abrir ${name}`, body: String(err?.message ?? err), level: "error" }));
   }
 
   // Soltar `ref` sobre `over`. Sobre una carpeta, un espacio entra (o sale, si ya era de ella y queda justo antes);
@@ -120,7 +157,8 @@ export class Lista {
         cx.stop_propagation();
         if (d.ref === ref) click(cx);
         else if (d.over === ref) {
-          const st = E.clean(shared(E.KEY)), next = this.drop(st, d.ref, ref);
+          const h = this.hosts(), dRef = d.ref.startsWith("e:") ? `e:${E.cleanKey(d.ref.slice(2), h) ?? d.ref.slice(2)}` : d.ref;
+          const st = E.clean(shared(E.KEY), h), next = this.drop(st, dRef, ref);
           if (next !== st) setShared(E.KEY, next);
         }
         cx.notify();
@@ -149,7 +187,7 @@ export class Lista {
   spaceRow(t, st, f, inside) {
     const s = f.s, ref = `e:${f.key}`;
     const color = this.colorOf(t, st, f);
-    const name = s?.name ?? f.key;
+    const name = s?.name ?? E.nameOf(f.key);
     const tile = avatar(t, { imagen: f.e.imagen, color, name, on: Boolean(s?.active), dim: !s });
     const base = h_flex().id(`sp-${s?.id ?? "x-" + f.key}`).relative().h(28).pl(inside ? 22 : 8).pr(8).gap(9).flex_none().rounded(8).items_center();
     if (!s) {
@@ -193,7 +231,7 @@ export class Lista {
 
   // Las filas de la barra ancha, de arriba abajo. Una carpeta plegada no esconde el espacio que estás mirando.
   rows(t, st, sp) {
-    const shown = E.view(st, sp);
+    const shown = E.view(st, sp, this.hosts());
     const inFolder = (r) => (this.folded.has(r.id) ? r.filas.filter((f) => f.s?.active) : r.filas);
     this.flat = shown.flatMap((r) => (r.kind === "carpeta" ? [`c:${r.id}`, ...inFolder(r).map((f) => `e:${f.key}`)] : [`e:${r.key}`]));
     return shown.flatMap((r) => (r.kind === "carpeta"
@@ -210,9 +248,9 @@ export class Lista {
         .when(status && status !== "idle", (x) => x.child(div().absolute().top(0).right(15).rounded_full().bg(t.chrome).child(mark(t, status, 12))));
       return right ? el.on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); right(); }) : el;
     };
-    const space = (f) => chip(`sp-${f.s.id}`, f.s.name, avatar(t, { imagen: f.e.imagen, color: this.colorOf(t, st, f), name: f.s.name, size: 22, on: f.s.active }),
+    const space = (f) => chip(`sp-${f.s.id}`, f.s.machine ? `${f.s.name} @${f.s.machine}` : f.s.name, avatar(t, { imagen: f.e.imagen, color: this.colorOf(t, st, f), name: f.s.name, size: 22, on: f.s.active }),
       f.s.active, f.s.status, () => run("space.select", { id: f.s.id }), () => menu("space", { id: f.s.id }));
-    return E.view(st, sp).flatMap((r) => {
+    return E.view(st, sp, this.hosts()).flatMap((r) => {
       if (r.kind !== "carpeta") return [space(r)];
       const open = !this.folded.has(r.id), live = r.filas.filter((f) => f.s);
       const head = chip(`fo-${r.id}`, r.c.nombre, div().rounded(7).border_1().border_color(al(this.folderColor(t, r), open ? "00" : "88"))
@@ -223,7 +261,8 @@ export class Lista {
   }
 
   // La sección entera: el rótulo con sus botones y la lista
-  section(t) {
+  section(t, cx) {
+    if (cx) this.refreshHosts(cx, typeof machines === "function" ? machines() : []);
     const sp = spaces(), st = this.state(sp);
     this.order(st, sp);
     const rows = this.rows(t, st, sp);
@@ -240,7 +279,8 @@ export class Lista {
     ];
   }
 
-  railSection(t) {
+  railSection(t, cx) {
+    if (cx) this.refreshHosts(cx, typeof machines === "function" ? machines() : []);
     const sp = spaces(), st = this.state(sp);
     this.order(st, sp);
     return this.rail(t, st, sp);

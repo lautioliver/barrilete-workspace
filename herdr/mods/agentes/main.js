@@ -817,7 +817,7 @@ export default class Agents extends View {
 
     if (collapsed) {
       return v_flex().size_full().min_h(0).bg(t.chrome).pt(4)
-        .child(v_flex().flex_none().max_h(200).overflow_hidden().children(this.lista.railSection(t)))
+        .child(v_flex().flex_none().max_h(200).overflow_hidden().children(this.lista.railSection(t, cx)))
         .child(div().flex_none().mx(22).my(6).h(1).bg(t.border))
         .child(v_flex().id("ag-list").flex_1().min_h(0).overflow_y_scrollbar().children(rows))
         .child(h_flex().h(30).flex_none().items_center().justify_center()
@@ -830,7 +830,7 @@ export default class Agents extends View {
     return v_flex().size_full().min_h(0).bg(t.chrome).pl(8).pr(4).pt(8).text_size(12.5)
       // Soltar lo que se arrastraba de la lista de espacios fuera de ella no mueve nada
       .on_mouse_up("left", (_e, cx) => { if (this.lista.drag) { this.lista.drag = null; cx.notify(); } })
-      .children(this.lista.section(t))
+      .children(this.lista.section(t, cx))
       .child(div().h(6).flex_none())
       // ÉPICAS: una tarjeta por épica; se pliega como los grupos de AGENTES. Sin épicas, no está.
       .when(epics.length > 0, (el) => el

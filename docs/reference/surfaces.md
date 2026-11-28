@@ -11,6 +11,6 @@ No hay URLs ni usuarios: todo corre en la máquina de la persona, con sus permis
 | Pantallas de terminal (`curses`) | `bk s`, `bk monitor`, `bk palette`, `bk new`, `bk changes`, `bk stats`, `bk song ui`, `bk customize` | elegir, mirar, lanzar |
 | Herdr, layout `bk-lavanda` | `~/.config/herdr-app` | barra de agentes, franja de arriba, cabecera de cada pane, panel derecho (Estado y TODO), barra de estado |
 | Paneles de Herdr | teclas `alt+…` → mods `bk-<vista>` | issues, PRs, te esperan, épica, agentes, nuevo, sesiones, resumen, cambios, ramas, uso, hoja de teclas, radio, aspecto |
-| Comandos internos | `bk _hub`, `bk _do`, `bk _side`, `bk _epica`, `bk _todo`… | solo los llaman los mods y los hooks; el contrato de cada tema de `_hub` está en `lib/herdr_hub.py` |
+| Comandos internos | `bk _hub`, `bk _do`, `bk _side`, `bk _epica`, `bk _todo`, `bk _espacios`, `bk _logo`… | solo los llaman los mods y los hooks; el contrato de cada tema de `_hub` está en `lib/herdr_hub.py` |
 
 Lo que un agente no hace en nombre de la persona: `bk say` escribe como si fuera su teclado (responder un menú o aprobar un plan) y `bk approve` lanza una tarea propuesta. La persona los corre desde una terminal humana separada, fuera del chat o la sesión del agente; guardrails y CLI bloquean llamadas desde sesiones de agente.

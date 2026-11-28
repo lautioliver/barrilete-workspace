@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
-"""La imagen de una carpeta o de un espacio de la barra de Herdr (herdr/mods/agentes).
+"""La lista de espacios entre máquinas y las imágenes de la barra de Herdr (herdr/mods/agentes).
 
   espacios.py logo <archivo | file://…>
+  espacios.py hosts
 
-Herdr solo muestra imágenes de su carpeta (~/.config/herdr-app, o HERDR_APP_HOME): copia el archivo a
+`logo`: Herdr solo muestra imágenes de su carpeta (~/.config/herdr-app, o HERDR_APP_HOME): copia el archivo a
 mods/bk-agentes/logos/<sha256 corto>.<ext> e imprime esa ruta relativa, la que entiende image(). La misma imagen
 dos veces da la misma ruta y una sola copia. Acepta png, jpg, webp y svg de hasta 1 MB; lo demás lo rechaza con una
 línea en stderr (la barra la muestra) y sale con 1.
+
+`hosts`: imprime JSON {"host": "<hostname propio>", "hosts": {"<alias>": "<host>", …}} con el hostname de esta
+máquina (ADR-001 D4) y el `host` de cada máquina conectada en `hc machine ls` (ADR-001 D5). BK_HOSTNAME y BK_HC
+permiten aislarlo en las pruebas.
 """
-import hashlib, os, sys
+import hashlib, json, os, shutil, socket, subprocess, sys
 from urllib.parse import unquote, urlparse
 
 MAX = 1024 * 1024
@@ -54,12 +59,47 @@ def logo(src):
     return rel
 
 
+def hostname():
+    h = (os.environ.get("BK_HOSTNAME") or socket.gethostname()).strip()
+    if not h:
+        raise ValueError("sin hostname")
+    return h
+
+
+def remote_hosts():
+    hc = os.environ.get("BK_HC") or shutil.which("hc") or os.path.expanduser("~/.local/bin/hc")
+    try:
+        r = subprocess.run([hc, "machine", "ls", "--json"], capture_output=True, text=True, timeout=5)
+        data = json.loads(r.stdout or "{}") if r.returncode == 0 else {}
+    except (OSError, ValueError, TypeError, subprocess.TimeoutExpired):
+        data = {}
+    ms = data.get("machines") if isinstance(data, dict) else []
+    if not isinstance(ms, list):
+        ms = []
+    return {
+        m["name"]: m["host"]
+        for m in ms
+        if isinstance(m, dict)
+        and m.get("state") == "connected"
+        and isinstance(m.get("name"), str) and m["name"]
+        and isinstance(m.get("host"), str) and m["host"]
+    }
+
+
+def hosts_info():
+    return {"host": hostname(), "hosts": remote_hosts()}
+
+
 def main():
     if len(sys.argv) == 2 and sys.argv[1] == "hosts":
-        print("{}")
-        return 0
+        try:
+            print(json.dumps(hosts_info(), ensure_ascii=False))
+            return 0
+        except (ValueError, OSError) as e:
+            print(f"no pude leer las máquinas: {e}", file=sys.stderr)
+            return 1
     if len(sys.argv) != 3 or sys.argv[1] != "logo":
-        print("uso: espacios.py logo <archivo>", file=sys.stderr); return 2
+        print("uso: espacios.py logo <archivo> | hosts", file=sys.stderr); return 2
     try:
         print(logo(sys.argv[2]))
     except (ValueError, OSError) as e:

@@ -335,18 +335,22 @@ quedan sueltos). Un clic en la carpeta la pliega; plegada muestra lo más urgent
 que estás mirando. Cada carpeta y cada espacio puede tener color (una muestra del tema o un `#rrggbb`; el espacio
 usa el de su carpeta si no eligió uno) e imagen: en el diálogo, soltá el archivo o pegá su ruta (png, jpg, webp o
 svg, hasta 1 MB); `bk _logo` la copia a `mods/bk-agentes/logos/` de Herdr, que es de donde Herdr muestra imágenes.
-- Un espacio se recuerda por su nombre, no por su id: bk abre siempre `<proyecto>` para un proyecto, así que
-  cerrarlo y reabrirlo conserva lugar, color e imagen. Renombrarlo también.
-- Un espacio nuevo cae debajo del de su proyecto (la etiqueta `bk.project` de sus terminales), en su carpeta: el
-  worktree de una rama queda con su proyecto. Si no hay ninguno, va suelto al final.
-- Uno cerrado que acomodaste en una carpeta sigue ahí, apagado: un clic lo reabre (`bk open` en su carpeta) y
-  `Quitar de la lista` lo olvida. Los que nunca tocaste se olvidan solos al cerrarse.
+- Un espacio se recuerda por `<nombre>@<hostname>` (también los locales; repetidos `nombre#2@<hostname>`, ADR-001), no
+  por su id: bk abre siempre `<proyecto>` para un proyecto, así que cerrarlo y reabrirlo conserva lugar, color e imagen,
+  renombrarlo también, y el mismo proyecto abierto en dos máquinas son dos filas distintas (los remotos muestran
+  `@<máquina>` en la barra). Al leer una lista guardada antes (`clean`), una clave sin `@` se toma como local y
+  `<nombre>@<alias>` pasa al `host` real de ese alias si la máquina está conectada (`bk _espacios hosts`).
+- Un espacio nuevo cae debajo del de su proyecto en la misma máquina (la etiqueta `bk.project` de sus terminales), en su
+  carpeta: el worktree de una rama queda con su proyecto. Si no hay ninguno, va suelto al final.
+- Uno cerrado de esta máquina que acomodaste en una carpeta sigue ahí, apagado: un clic lo reabre (`bk open` en su
+  carpeta) y `Quitar de la lista` lo olvida. Los que nunca tocaste se olvidan solos al cerrarse.
 - El orden de Herdr sigue al de la lista (`space.move`): `space.next`/`space.prev` y los agentes "por espacio" van
   como los ves. Cada máquina queda en su bloque, como en Herdr.
 - El estado es un solo valor de Herdr, `shared` `bk.espacios` (en su `shared.json`); las carpetas plegadas, del
   panel. Las reglas están en `herdr/mods/agentes/espacios.js` (sin dibujo; el menú lleva su copia), la lista en
-  `lista.js` y el diálogo en `editar.js`. Tests: `tests/test_espacios.sh` (necesita `node`): el modelo, la lista y
-  el diálogo con un Herdr falso que hace de mouse, y `bk _logo`. Lo que no prueba: arrastrar dentro de la app.
+  `lista.js` y el diálogo en `editar.js`. Tests: `tests/test_espacios.sh` y `tests/test_espacios_maquinas.sh` (necesitan
+  `node`): el modelo, las dos máquinas con un Herdr falso, la lectura de listas viejas, la lista y el diálogo haciendo
+  de mouse, y `bk _logo`. Lo que no prueban: arrastrar dentro de la app.
 El layout nombra un par de temas, `bk-neon` con la apariencia oscura y `bk-dia` con la clara, y la fuente de la
 interfaz, SF Mono; la
 de la terminal es la tuya (`alt+,` la cambia, y también el tema, el tamaño y qué paneles se ven).

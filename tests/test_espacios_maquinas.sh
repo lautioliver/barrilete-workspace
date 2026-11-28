@@ -30,8 +30,9 @@ cat >"$TMP/bin/hc" <<EOF
 #!/bin/sh
 exec python3 "$HERE/herdr_fake.py" hc "\$@"
 EOF
-chmod +x "$TMP/bin/herdr-app" "$TMP/bin/hc"
-export BK_HERDR_APP="$TMP/bin/herdr-app" BK_HC="$TMP/bin/hc"
+printf '#!/bin/sh\nexit 1\n' >"$TMP/bin/tmux"
+chmod +x "$TMP/bin/herdr-app" "$TMP/bin/hc" "$TMP/bin/tmux"
+export PATH="$TMP/bin:$PATH" BK_HERDR_APP="$TMP/bin/herdr-app" BK_HC="$TMP/bin/hc"
 
 # Dos máquinas en Herdr: "mac" conectada (su hostname real es "macbook-de-lu") y "nas" desconectada ("nas-host")
 printf 'mac connected macbook-de-lu\nnas disconnected nas-host\n' >"$HD_FAKE/machines"

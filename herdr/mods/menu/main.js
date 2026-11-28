@@ -60,7 +60,7 @@ export function items(p, git) {
   }
   if (p.tab === "folder") return [...placing(`c:${tg.id}`), ["Borrar la carpeta", "espacios", { op: "borrar", id: tg.id }, "x"]];
   if (p.tab === "mover") {
-    const st = E.clean(shared(E.KEY)), ref = `e:${tg.key}`, now = E.folderOf(st, tg.key);
+    const h = shared(E.HOSTS), st = E.clean(shared(E.KEY), h), key = E.cleanKey(tg.key, h) ?? tg.key, ref = `e:${key}`, now = E.folderOf(st, key);
     return [
       ...st.raiz.filter((r) => r.startsWith("c:") && r.slice(2) !== now)
         .map((r) => [st.carpetas[r.slice(2)].nombre, "espacios", { op: "a", ref, id: r.slice(2) }, "folder"]),
@@ -92,7 +92,7 @@ export function items(p, git) {
     ];
   }
   if (p.tab === "space") {
-    const key = E.keyFor(E.clean(shared(E.KEY)), spaces(), tg.id);
+    const h = shared(E.HOSTS), key = E.keyFor(E.clean(shared(E.KEY), h), spaces(), tg.id, h);
     return [
       ["Renombrar", "space.rename", { id: tg.id }, "square-pen"],
       ...(key ? placing(`e:${key}`) : []),
@@ -111,25 +111,27 @@ const sepBefore = (list, i) => i > 0 && (ends(list[i]) || list[i][1] === "termin
 
 // Una opción de la lista de espacios: cambia el estado (shared "bk.espacios") o abre lo que sigue
 export function arrange(a, open = openOverlay) {
-  const st = E.clean(shared(E.KEY));
+  const h = shared(E.HOSTS), st = E.clean(shared(E.KEY), h);
+  const ref = a.ref?.startsWith("e:") ? `e:${E.cleanKey(a.ref.slice(2), h) ?? a.ref.slice(2)}` : a.ref;
+  const key = a.key ? (E.cleanKey(a.key, h) ?? a.key) : a.key;
   const save = (next) => { if (next !== st) setShared(E.KEY, next); };
-  const edit = (ref) => open({ mod: "bk-agentes", kind: "popup", width: 340, height: ref.startsWith("c:") ? 318 : 268, props: { editar: ref } });
-  if (a.op === "aspecto") return edit(a.ref);
+  const edit = (r) => open({ mod: "bk-agentes", kind: "popup", width: 340, height: r.startsWith("c:") ? 318 : 268, props: { editar: r } });
+  if (a.op === "aspecto") return edit(ref);
   if (a.op === "mover") {
-    const target = { key: a.ref.slice(2) };
+    const target = { key: ref.slice(2) };
     return open({ mod: "bk-menu", kind: "popup", width: WIDTH, height: height(items({ tab: "mover", target })), props: { tab: "mover", target } });
   }
   if (a.op === "nueva") {
     const id = "c" + Date.now().toString(36);
-    save(E.move(E.createFolder(st, id, "Carpeta nueva"), a.ref, { dentro: id }));
+    save(E.move(E.createFolder(st, id, "Carpeta nueva"), ref, { dentro: id }));
     return edit(`c:${id}`);
   }
   // Subir y bajar saltan lo que no se ve (un cerrado suelto), para que un paso sea un lugar a la vista
-  const sp = spaces(), seen = new Set(E.view(st, sp).flatMap((r) => (r.kind === "carpeta" ? [`c:${r.id}`, ...r.filas.map((f) => `e:${f.key}`)] : [`e:${r.key}`])));
-  if (a.op === "subir" || a.op === "bajar") return save(E.nudge(st, a.ref, a.op === "subir" ? -1 : 1, (r) => seen.has(r)));
-  if (a.op === "a") return save(E.move(st, a.ref, { dentro: a.id }));
-  if (a.op === "sacar") return save(E.move(st, a.ref, { despues: `c:${E.folderOf(st, a.ref.slice(2))}` }));
-  if (a.op === "quitar") return save(E.forget(st, a.key));
+  const sp = spaces(), seen = new Set(E.view(st, sp, h).flatMap((r) => (r.kind === "carpeta" ? [`c:${r.id}`, ...r.filas.map((f) => `e:${f.key}`)] : [`e:${r.key}`])));
+  if (a.op === "subir" || a.op === "bajar") return save(E.nudge(st, ref, a.op === "subir" ? -1 : 1, (r) => seen.has(r)));
+  if (a.op === "a") return save(E.move(st, ref, { dentro: a.id }));
+  if (a.op === "sacar") return save(E.move(st, ref, { despues: `c:${E.folderOf(st, ref.slice(2))}` }));
+  if (a.op === "quitar") return save(E.forget(st, key));
   if (a.op === "borrar") return save(E.removeFolder(st, a.id));
 }
 

@@ -14,7 +14,8 @@ const bin = () => shared("bk.bin") || "bk";
 
 export class Editar {
   constructor(cx) {
-    this.ref = props().editar;
+    const rawRef = props().editar ?? "";
+    this.ref = rawRef.startsWith("e:") ? `e:${E.cleanKey(rawRef.slice(2), shared(E.HOSTS)) ?? rawRef.slice(2)}` : rawRef;
     this.error = null;
     this.busy = false;
     const x = this.target();
@@ -39,7 +40,7 @@ export class Editar {
   }
 
   isFolder() { return this.ref.startsWith("c:"); }
-  state() { return E.clean(shared(E.KEY)); }
+  state() { return E.clean(shared(E.KEY), shared(E.HOSTS)); }
   target() {
     const st = this.state();
     return this.isFolder() ? st.carpetas[this.ref.slice(2)] : st.espacios[this.ref.slice(2)];
@@ -74,7 +75,7 @@ export class Editar {
       .on_key_down((e) => { if (e.key === "escape") close(); });
     if (!x) return root.child(div().text_color(t.dim).child("Eso ya no está en la lista."));
     const folder = this.isFolder();
-    const name = folder ? x.nombre : this.ref.slice(2);
+    const name = folder ? x.nombre : E.nameOf(this.ref.slice(2));
     const st = this.state();
     const own = x.color;                                                    // lo que eligió; null: sin color propio
     const shownColor = paint(t, folder ? own : E.colorOf(st, this.ref.slice(2))) ?? t.accent;
