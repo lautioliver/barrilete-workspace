@@ -135,6 +135,45 @@ es '{"harness": "agy", "model": "unknown"}' "modelName con espacios: unknown" mo
 es '{"harness": "agy", "model": "unknown"}' "modelName demasiado largo: unknown" model '{}' "$NADA" default "\"$(printf 'm%.0s' $(seq 129))\""
 es '{"harness": "agy", "model": "unknown"}' "modelName con salto de línea: unknown" model '{}' "$NADA" default '"gemini\n"'
 
+# 7. El process_info real, con ps falso: una falla de medición nunca es absent (#38, revisión de Codex).
+# pinfo.py <horas JSON> <ps de comando JSON>: horas es la secuencia que devuelve process_start_time en cada
+# llamada ("raise" = OSError); ps de comando es [rc, stdout]. Imprime session_state de una marca principal
+# y el PATH con que se llamó a ps.
+cat >"$TMP/pinfo.py" <<'PY2'
+import json, os, sys
+sys.path.insert(0, os.environ["SC_LIB"])
+import subprocess, supervisor_agy as sa
+starts, cmd = json.loads(sys.argv[1]), json.loads(sys.argv[2])
+def start_time(pid):
+    v = starts.pop(0)
+    if v == "raise":
+        raise OSError("ps falló")
+    return v
+paths = []
+def run(argv, **kw):
+    paths.append((kw.get("env") or {}).get("PATH", "heredado"))
+    return subprocess.CompletedProcess(argv, cmd[0], cmd[1], "")
+sa.supervisor.process_start_time = start_time
+sa.subprocess.run = run
+m = {"schema": 1, "harness": "agy", "session_id": "c-main", "pid": 4242, "process_start": "H",
+     "started_at": "2026-11-28T05:00:01Z", "ended_at": None, "run_id": None, "lease_id": None}
+a = sa.AgyAdapter(read_mark=lambda s: m if s == "c-main" else None, list_sessions=lambda: ["c-main"],
+                  is_main=lambda mark: True)
+print(a.session_state("c-main"), ",".join(paths))
+PY2
+r=1                                     # lo asigna igual
+# pi <horas> <ps de comando>: corre pinfo.py; igual <esperado>: r=0 si la salida es esa.
+pi() { tap_run out 0 python3 "$TMP/pinfo.py" "$@"; }
+igual() { r=1; if [ "$out" = "$1" ]; then r=0; fi; }
+pi '["H", "H"]' '[0, "/x/agy\n"]'; igual "alive /bin:/usr/bin"; tap_check "$r" "ps real: PID vivo y comando agy, con el PATH fijo de supervisor" "$out"
+pi '["H", "otra"]' '[0, "/x/agy\n"]'; igual "absent /bin:/usr/bin"; tap_check "$r" "el PID se reusó mientras se leía el comando: absent, no el comando de otro" "$out"
+pi '["H", "H"]' '[1, ""]'; igual "unknown /bin:/usr/bin"; tap_check "$r" "PID vivo y falla la lectura del comando: unknown, no absent" "$out"
+pi '["H", "H"]' '[0, ""]'; igual "unknown /bin:/usr/bin"; tap_check "$r" "PID vivo y el comando sale vacío: unknown, no absent" "$out"
+pi '["H", "raise"]' '[1, ""]'; igual "unknown /bin:/usr/bin"; tap_check "$r" "falla la lectura del comando y la nueva consulta del PID también: unknown" "$out"
+pi '["H", null]' '[1, ""]'; igual "absent /bin:/usr/bin"; tap_check "$r" "falla la lectura del comando y el PID ya no está: absent verificado" "$out"
+pi '["H", "otra"]' '[1, ""]'; igual "absent /bin:/usr/bin"; tap_check "$r" "falla la lectura del comando y el PID es de otro proceso: absent verificado" "$out"
+pi '[null]' '[0, "agy"]'; igual "absent "; tap_check "$r" "el PID no está: absent sin leer el comando" "$out"
+
 # 6. El adaptador no se registra (#38: bk run sigue sin reservar hasta el último issue de la épica).
 tap_run out 0 python3 -c 'import os,sys; sys.path.insert(0, os.environ["SC_LIB"]); import supervisor_agy, supervisor; print(sorted(supervisor.HARNESS_ADAPTERS))'
 r=1; if [ "$out" = "[]" ]; then r=0; fi
