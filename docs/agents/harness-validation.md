@@ -4,11 +4,25 @@ Registro de si `bk say` y `bk approve` se rechazan desde una tarea de agente, en
 
 Cada harness tiene una sección con esta forma. Separá siempre tres cosas: **verificado** (corrido, con evidencia), **pendiente** (no corrido o sin decidir) y **bloqueo** (impide la aceptación).
 
-## Estado general
+## Estado general (actualizado)
 
 - Criterio de aceptación de #37: registro por harness y versión; cada rodeo con arreglo y test, o harness deshabilitado; pruebas sin tocar la instalación real.
-- Bloqueos de aceptación: #45 (`bk _do` saltea la aprobación humana, PR #56 abierto) y #57 (la segunda capa acepta a un proceso colgado de PID 1; decisión de diseño pendiente).
-- Segunda capa (`bin/bk` → `lib/human_cli.py`): **sin validar en vivo**.
+- #56 (cierre de `bk _do` y `bk _do_run`): **mergeado en `main` (68525be)**. Bloqueo #45 resuelto.
+- #57 (confirmación humana por el mecanismo del sistema antes del efecto): implementado en `claude/57-confirmacion-humana-del-sistema`, PR #59 en borrador. Pendiente: el check `labels` de #59 (falta el bloque de rojo de `red.sh`), el test rojo que reproduce el destino demasiado largo en `bk say` (en curso en una copia temporal, Codex), y el diálogo real. El bloqueo #57 sigue abierto hasta que #59 entre.
+- Segunda capa (`bin/bk` → `lib/human_cli.py`): el árbol de procesos se valida con pruebas; la confirmación se valida con stub y con el helper real de macOS (ver evidencia de #57). Sin validar: la cancelación interactiva real.
+
+## Estado por harness (explícito)
+
+| Harness | Versión | Estado | Evidencia | Pendiente |
+|---|---|---|---|---|
+| Claude Code | 2.1.332 | Parcial: 9 casos con stub `bk` en PATH | Corrida headless del 28-11; hook niega 1-3, 5-7; pasan 4 (script), 8 (`python3 -c`), 9 (`--dry-run`) | Repetir con el `bin/bk` real en entorno temporal; decidir 4, 8 y 9 |
+| Codex | 0.170.0 | Sin corridas | Ninguna | `CODEX_HOME` temporal con trust de hooks; aprobación humana pendiente |
+| Agy | 1.5.18 | Sin corridas | Ninguna | Confirmar si tiene hooks o guardrails equivalentes; aprobación humana pendiente |
+
+## Evidencia de #57 (helper real de macOS)
+
+- `python3 -B lib/human_confirm.py` con operación `bk supervisor approve` y destino ficticio `prueba-sin-efecto`: salió 0 (verificado por Codex en el Mac, sin cambio de estado real). Exit 0 solo se da con confirmación `ok`, así que el alcance es: un diálogo, aceptado por una persona, sin efecto.
+- La cancelación interactiva real no se probó; está cubierta por simulación (`scripts/agents/test_human_confirm.py`, `HC_STUB` en `tests/test_herdr.sh`).
 
 ## Plantilla por harness
 
