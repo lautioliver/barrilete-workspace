@@ -20,6 +20,7 @@ const NAMES = {
   "mod.open:bk-agents": [KIT, "Agentes: ver, escribirles, cerrar"],
   "mod.open:bk-next": [KIT, "Ir al que te espera"],
   "mod.open:bk-epica": [KIT, "La épica de este chat: sub-issues, bloqueos y lanzar"],
+  "mod.open:bk-apv": [KIT, "Agentes en vivo: el árbol de sesiones con lease"],
   "mod.open:bk-todo": [KIT, "TODO del panel derecho: los pasos del issue de este chat"],
   "mod.open:bk-chat": [CHATS, "Chat nuevo en este proyecto"],
   "mod.open:bk-new": [CHATS, "Nuevo… (rama, suelto, otro proyecto)"],

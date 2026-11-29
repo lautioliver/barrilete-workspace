@@ -2121,6 +2121,7 @@ case "${1:-}" in
   _epica)      shift; exec python3 "$WS/lib/herdr_epica.py" "$@" ;;   # la épica del chat enfocado y su avance (herdr/mods/agentes)
   _todo)       shift; exec python3 "$WS/lib/herdr_todo.py" "$@" ;;    # los pasos del issue del chat enfocado (alt+t, pestaña TODO de herdr/mods/lado)
   _tasks)      shift; exec python3 "$WS/lib/herdr_tasks.py" "$@" ;;   # bk tasks --json con el título de cada issue o PR (herdr/mods/tareas)
+  _apv)        shift; exec python3 "$WS/lib/herdr_apv.py" "$@" ;;     # el árbol de sesiones con lease (alt+v, herdr/mods/hub/apv.js)
   _adopt)      shift; hd_adopt "${1:?bk _adopt <terminal>}" ;;   # la barra de Herdr: que bk conozca esa terminal y le dé su número
   # Lo que otra máquina de Herdr le pregunta a esta (hc exec --on <máquina> bk …): los estados de sus agentes
   # (lib/agents.py) y el proyecto de una carpeta (hd_adopt)

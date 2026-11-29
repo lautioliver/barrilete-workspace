@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""El árbol del APV (alt+v, herdr/mods/hub/apv.js): las sesiones con lease del supervisor y lo que pasa entre ellas.
+
+  herdr_apv.py           el árbol de esta máquina, en JSON
+  herdr_apv.py --demo    la escena de ejemplo (la épica #34 a mitad de camino), para ver el panel sin leases reales
+
+Solo entran las sesiones con lease (ADR-003): cada plan vigente del supervisor y sus asignaciones. Columnas:
+0 vos, 1 supervisor, 2 plan, 3 implementadores, 4 lo demás (revisión, documentación, lectura). El supervisor
+todavía no anota qué orquestador pidió cada plan: hasta que lo haga, la columna 2 es el plan (run_id).
+
+Lo que dice cada línea sale de una fuente con nombre: los códigos cerrados del supervisor (events.jsonl y las horas
+del lease en state.json; nunca texto libre, ADR-003 §4) y, de la sesión enlazada al lease, el estado que anota el
+hook (te pregunta, pide permiso). Solo lee: no toca el estado del supervisor ni lanza nada.
+"""
+import json
+import os
+import sys
+import time
+from datetime import datetime
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import supervisor as SV  # noqa: E402
+import agents as A  # noqa: E402
+
+RECENT = 30 * 60          # un plan cerrado o un lease terminado se ve media hora más
+HISTORY = 12              # eventos por caja
+IMPLEMENTERS = ("implementer", "implementer-light")
+
+PLAN_EVENT = {   # kind del bus → lo que dice la línea (código cerrado, en palabras)
+    "plan.proposed": "plan propuesto", "plan.approved": "aprobaste el plan", "plan.queued": "en cola, sin slot",
+    "plan.reserved": "reservó issue y slots", "plan.cancelled": "plan cancelado", "plan.closed": "plan cerrado",
+    "lease.started": "arrancó un lease", "lease.stale": "un lease sin latido", "lease.recovered": "un lease volvió",
+    "lease.completed": "terminó un lease", "lease.released": "se liberó un lease",
+}
+LEASE_STATE = {"reserved": "idle", "running": "working", "stale": "stale", "completed": "done", "released": "done"}
+LEASE_LINE = {"reserved": "reservado, sin arrancar", "running": "trabajando", "stale": "sin latido",
+              "completed": "terminó", "released": "liberado"}
+WAIT = {"question": "te pregunta", "permission": "pide permiso"}
+
+
+def parse(ts):
+    try:
+        return datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
+    except (AttributeError, ValueError):
+        return None
+
+
+def hhmm(epoch):
+    return time.strftime("%H:%M", time.localtime(epoch)) if epoch else ""
+
+
+def ago(epoch, now):
+    if not epoch:
+        return ""
+    m = int((now - epoch) // 60)
+    return "recién" if m < 1 else f"hace {m} min" if m < 60 else f"hace {m // 60} h"
+
+
+def short(run_id):
+    return run_id.split("-", 1)[0]
+
+
+def resource(a):
+    return ("PR #" if a["resource_kind"] == "pr" else "#") + str(a["resource_number"])
+
+
+def model(a):
+    return a["model_id"].rsplit("/", 1)[-1]
+
+
+def sessions_by_sid():
+    out = {}
+    for pane, st in A.local_states().items():
+        if st.get("_sid"):
+            out[st["_sid"]] = (pane, st)
+    return out
+
+
+def lease_history(lease):
+    rows = []
+    for field, code, tone in (("started_at", "lease_started", "hot"), ("stale_at", "lease_stale", "warn"),
+                              ("ended_at", "lease_" + lease["status"], "hot")):
+        at = parse(lease.get(field) or "")
+        if at and not (field == "ended_at" and lease["status"] not in SV.LEASE_TERMINAL):
+            rows.append({"t": at, "text": code, "source": "state.json", "tone": tone})
+    beat = parse(lease.get("last_heartbeat_at") or "")
+    if beat:
+        rows.append({"t": beat, "text": "último latido", "source": "state.json", "tone": ""})
+    return rows
+
+
+def snapshot(now=None):
+    now = now or time.time()
+    try:
+        state = SV.read_state()
+        events = list(SV.event_rows())
+        error = None
+    except ValueError as e:      # un estado o un bus roto no tira el panel: lo dice
+        state, events, error = SV.empty_state(), [], str(e)
+    by_sid = sessions_by_sid()
+    nodes, asks = [], 0
+    by_run = {}
+    for ev in events:
+        by_run.setdefault(ev["run_id"], []).append(ev)
+
+    def keep(record):
+        if record["status"] not in SV.PLAN_TERMINAL:
+            return True
+        closed = parse(record.get("closed_at") or "")
+        return bool(closed) and now - closed < RECENT and record["status"] == "closed"
+
+    plans = [r for r in state["plans"] if keep(r)]
+    used = len(SV.reserved_implementers(state)) if plans else 0
+    queued = sum(1 for r in plans if r["status"] == "queued")
+    for record in plans:
+        plan = record["plan"]
+        rid = plan["run_id"]
+        evs = sorted(by_run.get(rid, []), key=lambda e: e["ts"])
+        last = evs[-1] if evs else None
+        pstate = {"pending": "ask", "queued": "idle", "reserved": "working", "closed": "done"}.get(record["status"], "idle")
+        nums = " ".join(resource(a) for a in plan["assignments"])
+        nodes.append({
+            "id": "plan-" + rid, "parent": "sup", "col": 2, "state": pstate, "title": "Plan", "small": short(rid),
+            "line": {"pending": "espera tu bk approve", "queued": "en cola · " + nums}.get(record["status"], nums),
+            "role": "plan del supervisor", "meta": [rid, f"{len(plan['assignments'])} asignaciones · {record['status']}"],
+            "edge": {"text": f"{hhmm(parse(last['ts']))} {PLAN_EVENT[last['kind']]}" if last else record["status"],
+                     "tone": "ask" if record["status"] == "pending" else ""},
+            "history": [{"at": hhmm(parse(e["ts"])), "text": f"{e['kind']} · {e['reason_code']}", "source": "events.jsonl",
+                         "tone": "warn" if e["kind"] == "lease.stale" else "hot"} for e in reversed(evs)][:HISTORY],
+        })
+        if record["status"] == "pending":
+            asks += 1
+        for a in plan["assignments"]:
+            lease = (record.get("leases") or {}).get(a["lease_id"])
+            if not lease or lease["status"] == "cancelled":
+                continue          # solo las sesiones con lease
+            ended = parse(lease.get("ended_at") or "")
+            if ended and now - ended >= RECENT:
+                continue
+            st, line, tone = LEASE_STATE[lease["status"]], LEASE_LINE[lease["status"]], ""
+            pane, hook = by_sid.get(lease.get("session_id") or "", (None, {}))
+            hist = lease_history(lease)
+            if lease["status"] == "running" and hook.get("state") == "waiting":
+                why = WAIT.get(hook.get("wait"), "te espera")
+                st, line, tone = "ask", "? " + why, "ask"
+                asks += 1
+                at = hook.get("ts")
+                hist.append({"t": at if isinstance(at, (int, float)) else now, "text": why, "source": "hook · agent_state", "tone": "ask"})
+            elif lease["status"] == "stale":
+                line, tone = "sin latido " + ago(parse(lease.get("last_heartbeat_at") or ""), now).replace("hace ", ""), "warn"
+            beat = parse(lease.get("last_heartbeat_at") or "")
+            first = max(hist, key=lambda h: h["t"]) if hist else None
+            nodes.append({
+                "id": "lease-" + a["lease_id"], "parent": "plan-" + rid, "col": 3 if a["role"] in IMPLEMENTERS else 4,
+                "state": st, "title": resource(a), "small": model(a), "line": line, "pane": pane,
+                "role": a["role"] + ("" if a["role"] in IMPLEMENTERS else " · sin slot"),
+                "meta": [f"{a['provider']} · {a['model_id']} · {a['harness']}", f"lease {lease['status']}",
+                         ("latido " + ago(beat, now)) if beat else "sin latido todavía", a["worktree"]],
+                "edge": {"text": f"{hhmm(first['t'])} {first['text']}" if first else "lease reservado", "tone": tone},
+                "history": [{**h, "at": hhmm(h["t"])} for h in sorted(hist, key=lambda h: -h["t"])][:HISTORY],
+            })
+    sup_line = f"{used}/{SV.MAX_IMPLEMENTERS} slots" + (f" · cola {queued}" if queued else "")
+    head = [
+        {"id": "you", "parent": None, "col": 0, "state": "human", "title": "Vos", "small": "",
+         "line": (f"{asks} te espera{'n' if asks > 1 else ''}" if asks else "nada te espera"), "role": "persona",
+         "meta": ["bk say y bk approve, desde tu terminal"], "history": []},
+        {"id": "sup", "parent": "you", "col": 1, "state": "idle", "title": "Supervisor", "small": "",
+         "line": sup_line, "role": "supervisor", "meta": [SV.STATE, sup_line],
+         "edge": {"text": "sin planes" if not plans else f"{len(plans)} plan{'es' if len(plans) > 1 else ''}", "tone": ""},
+         "history": [{"at": hhmm(parse(e["ts"])), "text": f"{e['kind']} · {short(e['run_id'])}", "source": "events.jsonl",
+                      "tone": "warn" if e["kind"] == "lease.stale" else "hot"} for e in reversed(events)][:HISTORY]},
+    ]
+    return {"demo": False, "error": error, "slots": [used, SV.MAX_IMPLEMENTERS], "queued": queued,
+            "nodes": head + nodes}
+
+
+def demo(now=None):
+    """La escena de los bocetos: la épica #34 a mitad de camino. Horas relativas a ahora."""
+    now = now or time.time()
+    at = lambda m: hhmm(now - m * 60)  # noqa: E731
+    ev = lambda m, text, source, tone="": {"at": at(m), "text": text, "source": source, "tone": tone}  # noqa: E731
+    nodes = [
+        {"id": "you", "parent": None, "col": 0, "state": "human", "title": "Vos", "small": "", "line": "1 te espera",
+         "role": "persona", "meta": ["bk say y bk approve, desde tu terminal"],
+         "history": [ev(9, "#41 te pregunta", "hook · agent_state", "ask"), ev(14, "bk approve p-0412", "events.jsonl · plan.approved", "hot")]},
+        {"id": "sup", "parent": "you", "col": 1, "state": "idle", "title": "Supervisor", "small": "codex",
+         "line": "3/3 slots · cola 1", "role": "supervisor", "meta": ["codex · gpt-5.5", "3/3 slots · revisión 1/1 · cola #40"],
+         "edge": {"text": f"{at(14)} aprobaste el plan", "tone": ""},
+         "history": [ev(2, "lease.started · revisor #66", "events.jsonl", "hot"), ev(4, "lease.stale · heartbeat_timeout", "events.jsonl", "warn"),
+                     ev(12, "lease.started · #41", "events.jsonl", "hot"), ev(13, "lease.started · #38 #39", "events.jsonl", "hot"),
+                     ev(14, "plan.approved · human_approved", "events.jsonl", "hot")]},
+        {"id": "opus", "parent": "sup", "col": 2, "state": "working", "title": "Orquestador", "small": "opus",
+         "line": "#39 #41 · espera revisión", "role": "orquestador (con #41/#42; hoy, el plan)", "meta": ["claude · opus · sin slot", "plan p-0412"],
+         "edge": {"text": f"{at(13)} reservó #39 #41", "tone": ""},
+         "history": [ev(2, "lanzó el revisor a PR #66", "bk run", ""), ev(2, "#39: bk done pr 66", "task_events", "hot"),
+                     ev(12, "bk run 41", "bk run", ""), ev(13, "bk run 39", "bk run", "")]},
+        {"id": "agy", "parent": "sup", "col": 2, "state": "working", "title": "Orquestador", "small": "agy",
+         "line": "#38 · #40 en cola", "role": "orquestador (con #41/#42; hoy, el plan)", "meta": ["agy · neon · sin slot", "plan p-0413"],
+         "edge": {"text": f"{at(13)} reservó #38", "tone": ""},
+         "history": [ev(4, "lease.stale #38", "events.jsonl", "warn"), ev(13, "bk run 38", "bk run", "")]},
+        {"id": "i39", "parent": "opus", "col": 3, "state": "done", "title": "#39", "small": "sonnet", "line": "✓ pr 66",
+         "role": "implementer · slot 1", "meta": ["claude · sonnet · claude-code", "lease completed", "adaptador de Claude Code"],
+         "edge": {"text": f"{at(13)} bk run 39", "tone": ""},
+         "history": [ev(2, "bk done pr 66", "task_events", "hot"), ev(3, "14 casos nuevos en test_supervisor.sh", "hook · agent_state"),
+                     ev(13, "lease_started", "state.json", "hot")]},
+        {"id": "i41", "parent": "opus", "col": 3, "state": "ask", "title": "#41", "small": "haiku", "line": "? te pregunta",
+         "role": "implementer-light · slot 3", "meta": ["claude · haiku · claude-code", "lease running · latido recién", "enmiendas a ADR-004/005", "esperándote hace 9 min"],
+         "edge": {"text": f"{at(9)} te pregunta", "tone": "ask"},
+         "history": [ev(9, "te pregunta (el texto de la pregunta todavía no tiene fuente)", "hook · agent_state", "ask"),
+                     ev(11, "leyendo docs/decisions/kit/ADR-004", "hook · agent_state"), ev(12, "lease_started", "state.json", "hot")]},
+        {"id": "rev", "parent": "i39", "col": 4, "state": "working", "title": "Revisor", "small": "sonnet",
+         "line": "PR #66", "role": "reviewer · sin slot · 1 por PR", "meta": ["claude · sonnet · claude-code", "lease running"],
+         "edge": {"text": f"{at(2)} PR #66 → revisor", "tone": "hot"},
+         "history": [ev(1, "leyendo lib/supervisor.py", "hook · agent_state"), ev(2, "lease_started", "state.json", "hot")]},
+        {"id": "i38", "parent": "agy", "col": 3, "state": "stale", "title": "#38", "small": "agy", "line": "sin latido 6 min",
+         "role": "implementer · slot 2", "meta": ["agy · gemini · agy", "lease stale: retiene issue y slot", "bk supervisor reconcile"],
+         "edge": {"text": f"{at(4)} lease_stale", "tone": "warn"},
+         "history": [ev(4, "lease_stale · 5 min sin latido", "state.json", "warn"), ev(9, "último latido", "state.json"),
+                     ev(13, "lease_started", "state.json", "hot")]},
+    ]
+    return {"demo": True, "error": None, "slots": [3, 3], "queued": 1, "nodes": nodes}
+
+
+def main(argv):
+    if argv and argv[0] not in ("--demo",):
+        print("uso: bk _apv [--demo]", file=sys.stderr)
+        return 2
+    out = demo() if argv else snapshot()
+    print(json.dumps(out, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
