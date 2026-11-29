@@ -34,6 +34,9 @@ PLAN_TERMINAL = {"cancelled", "closed"}
 # running|stale -> completed|released (only with verified exit);
 # reserved -> cancelled (only before start, together with its plan).
 LEASE_STATUSES = {"reserved", "running", "stale", "completed", "released", "cancelled"}
+LAUNCH_OUTCOMES = {"claimed", "spawn_failed", "no_init", "no_mark", "started", "heartbeat_failed"}
+LAUNCH_KEYS = ("claimed_at", "launcher_pid", "launcher_start", "pid", "process_start", "conversation_id",
+               "outcome")
 LEASE_ACTIVE = {"reserved", "running", "stale"}
 LEASE_TERMINAL = {"completed", "released", "cancelled"}
 HEARTBEAT_SECONDS = 60
@@ -48,7 +51,7 @@ AREAS = {"agents", "cli", "herdr", "docs", "infra", "other", "unknown"}
 PRIORITIES = {"low", "normal", "high", "hotfix"}
 RISK_FLAGS = {"business_logic", "sensitive_path", "hotfix", "security"}
 PROVIDERS = {"claude", "codex", "agy", "unknown"}
-HARNESSES = {"claude-code", "codex", "herdr", "unknown"}
+HARNESSES = {"claude-code", "codex", "agy", "herdr", "unknown"}
 ROLES = {"implementer", "implementer-light", "reviewer", "documentation", "reader"}
 MODEL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}(?:/[A-Za-z0-9][A-Za-z0-9._-]{0,79})?$")
 MAX_IMPLEMENTERS = 3
@@ -206,10 +209,29 @@ def new_lease():
             "started_at": None, "last_heartbeat_at": None, "stale_at": None, "ended_at": None}
 
 
+def validate_launch(launch):
+    require_keys(launch, LAUNCH_KEYS)
+    timestamp(launch["claimed_at"], "launch.claimed_at")
+    integer(launch["launcher_pid"], "launch.launcher_pid")
+    enum(launch["outcome"], LAUNCH_OUTCOMES, "launch.outcome")
+    if launch["launcher_start"] is not None and not isinstance(launch["launcher_start"], str):
+        fail("valor inválido en launch.launcher_start")
+    if launch["pid"] is not None:
+        integer(launch["pid"], "launch.pid", minimum=2)
+    if launch["process_start"] is not None and not (isinstance(launch["process_start"], str)
+                                                     and 0 < len(launch["process_start"]) <= 64):
+        fail("valor inválido en launch.process_start")
+    cid = launch["conversation_id"]
+    if cid is not None and not (isinstance(cid, str) and SESSION_ID.fullmatch(cid)):
+        fail("valor inválido en launch.conversation_id")
+
+
 def validate_lease(lease):
     require_keys(lease, ("status", "pid", "process_start", "session_id", "started_at", "last_heartbeat_at",
-                         "stale_at", "ended_at"))
+                         "stale_at", "ended_at"), ("launch",))
     enum(lease["status"], LEASE_STATUSES, "lease.status")
+    if "launch" in lease:
+        validate_launch(lease["launch"])
     started = lease["status"] in ("running", "stale", "completed", "released")
     for field in ("started_at", "last_heartbeat_at"):
         if (lease[field] is not None) != started:
@@ -608,6 +630,8 @@ def require_unstarted(record):
     leases = record.get("leases") or {}
     if any(lease["status"] != "reserved" for lease in leases.values()):
         fail("el plan tiene leases iniciados; solo se cancela antes del inicio")
+    if any("launch" in lease for lease in leases.values()):
+        fail("el plan tiene lanzamientos reclamados; conserva el issue y el slot")
 
 
 # --- Lease lifecycle -------------------------------------------------------------------------------
@@ -796,6 +820,11 @@ def reconcile(dry_run=False):
             for assignment in record["plan"]["assignments"]:
                 lease = record["leases"][assignment["lease_id"]]
                 ref = {"run_id": record["plan"]["run_id"], "lease_id": assignment["lease_id"]}
+                launch = lease.get("launch")
+                if lease["status"] == "reserved" and launch is not None:
+                    if (launch["outcome"] != "claimed" or launch["launcher_start"] is None
+                            or process_state(launch["launcher_pid"], launch["launcher_start"]) != "alive"):
+                        held.append(ref)
                 if (lease["status"] == "running"
                         and (current - parse_time(lease["last_heartbeat_at"])).total_seconds() > STALE_SECONDS):
                     stale.append(ref)

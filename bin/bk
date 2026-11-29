@@ -69,6 +69,8 @@ uso: bk [comando] [--dry-run]
   open [proyecto]   abrir el workspace de otro proyecto en una ventana nueva (sin argumento: los abiertos)
   plan "<idea>"     planner: /plan-feature en la raíz del proyecto
   run <issue>       routing.py elige el rol → prepare.sh crea worktree → implementer en tmux
+  run <issue> --supervised <run_id> <lease_id>
+                    usa el plan aprobado desde su worktree; lanzamiento cerrado hasta validar ADR-003
                     (--role implementer|implementer-light para forzarlo; --orchestrated si lo lanza
                     /orchestrate: el orquestador lanza al reviewer y bk no lo propone)
   review <pr>       reviewer: /review-pr en la raíz del proyecto
@@ -1874,16 +1876,26 @@ done_release() {
 }
 
 cmd_run() {
-  local n="" role="" orch=0
+  local n="" role="" orch=0 supervised=0 run_id="" lease_id=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --role) role="${2:?--role necesita un valor}"; shift 2 ;;
       --orchestrated) orch=1; shift ;;
+      --supervised) supervised=1; run_id="${2:?--supervised necesita run_id}"; lease_id="${3:?--supervised necesita lease_id}"; shift 3 ;;
       *) n="${1#\#}"; shift ;;
     esac
   done
   [[ "$n" =~ ^[0-9]+$ ]] || die "bk run <issue>"
   local root; root=$(project_root)
+
+  if [ "$supervised" -eq 1 ]; then
+    local launcher="$WS/lib/supervisor_launch.py"
+    # Validar la barrera antes de preparar worktrees, reservar o crear procesos.
+    python3 "$launcher" gate || return $?
+    [ "$DRY" -eq 0 ] || { info "(dry-run: no se reclamó ni lanzó el lease)"; return 0; }
+    python3 "$launcher" launch "$run_id" "$lease_id" "$n" "${role:--}" "$root" "/implement-issue $n"
+    return $?
+  fi
 
   if [ -z "$role" ]; then
     local out
