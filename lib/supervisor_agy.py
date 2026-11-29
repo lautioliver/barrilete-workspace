@@ -104,6 +104,18 @@ def conversation_of(output):
     return cid if isinstance(cid, str) else None
 
 
+def init_conversation(stream):  # stub del rojo: toma el primer conversation_id que aparezca
+    import json
+    for line in stream:
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and isinstance(event.get("conversation_id"), str):
+            return event["conversation_id"]
+    return None
+
+
 def launched_main(pid, conversation_id):
     """`is_main` para AgyAdapter: la marca es de la conversación que informó el proceso que lanzó bk, y de su PID.
     Un `SessionStart` suelto no identifica a la principal: la señal sale del lanzamiento, no de la marca."""

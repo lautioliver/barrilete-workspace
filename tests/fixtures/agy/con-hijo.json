@@ -11,9 +11,19 @@
       "status": "SUCCESS",
       "num_turns": 1
     },
-    "init": {
-      "conversation_id": "0a1b2c3d-0000-4000-8000-00000000000a"
-    }
+    "stream": [
+      {
+        "event": "init",
+        "conversation_id": "0a1b2c3d-0000-4000-8000-00000000000a"
+      },
+      {
+        "event": "result",
+        "result": {
+          "conversation_id": "0a1b2c3d-0000-4000-8000-00000000000a",
+          "status": "SUCCESS"
+        }
+      }
+    ]
   },
   "marks": [
     {
