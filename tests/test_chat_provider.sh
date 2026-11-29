@@ -106,6 +106,22 @@ open_chat codex --suelto
 [ "$cmd" = "claude --resume abc" ]; tap_check $? "BK_CHAT_PROVIDER no pisa el WS_CHAT_CMD de quien llama" "$cmd"
 unset WS_CHAT_CMD
 
+# --- bk chat --proveedor P: lo mismo sin la variable (lo usa alt+n de Herdr) ---
+while IFS='|' read -r args want; do
+  # shellcheck disable=SC2086  # args son varias palabras a propósito
+  open_chat "" $args
+  [ "$cmd" = "$want" ]; tap_check $? "bk chat --proveedor abre ese proveedor" "$args → $cmd"
+done <<'EOF2'
+--proveedor codex|codex; exec $SHELL
+--suelto --proveedor cursor|cursor-agent
+--proveedor agy --suelto|agy
+EOF2
+: >"$LOG"
+export BK_CHAT_PROVIDER=""
+tap_run out 1 "$ROOT/bin/bk" chat --proveedor gpt </dev/null
+[[ "$out" == *"gpt no es un proveedor del chat"* ]]
+tap_check $? "bk chat --proveedor desconocido falla y lo dice" "$out"
+
 # --- bk (el chat del workspace del proyecto) abre el proveedor de BK_CHAT_PROVIDER, con su cuenta ---
 export BK_ACCOUNT_CODEX=cdx
 open_bk codex ws "$REPO"

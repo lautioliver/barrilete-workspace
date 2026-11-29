@@ -290,12 +290,13 @@ hd_go() {
   hd_app do pane.focus --terminal "$t" >/dev/null 2>&1 || true
 }
 
-# hd_chat_cmd: bk chat [--suelto | --rama <nombre> | --desde <chat> | --nombre <X>] con Herdr
+# hd_chat_cmd: bk chat [--suelto | --rama <nombre> | --desde <chat> | --nombre <X>] [--proveedor P] con Herdr
 hd_chat_cmd() {
   local loose=0 branch="" want_branch=0 from="" top name dir=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --suelto) loose=1; shift ;;
+      --proveedor) export BK_CHAT_PROVIDER="${2:?--proveedor necesita un proveedor (agy, codex, cc o cursor)}"; shift 2 ;;
       --desde) from="${2:-}"; [ -n "$from" ] || die "bk chat --desde <chat|sesión>   (los resumenes listos: bk handoff --listos)"; shift 2 ;;
       --nombre) export BK_WS_NAME="${2:?--nombre necesita un nombre}"; shift 2 ;;
       --rama) want_branch=1; branch="${2:-}"; if [ $# -ge 2 ]; then shift 2; else shift; fi ;;

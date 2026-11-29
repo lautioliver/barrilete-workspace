@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # alt+n (herdr/mods/hub/new.js): parado en un chat, ofrece su resumen y seguir (abre alt+h); Enter sobre un resumen
-# listo corre bk chat --desde. En node, con Herdr falso: no abre ventanas ni corre bk.
+# listo corre bk chat --desde. Un chat nuevo pregunta el proveedor y corre bk chat … --proveedor P. En node, con Herdr falso: no abre ventanas ni corre bk.
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 node --input-type=module - "$ROOT" <<'JS'
@@ -36,5 +36,36 @@ calls = []; n = new New(); n.handoffs = [{ sid: 'abcdef1234', name: '', project:
 n.enter(n.rows().find((r) => r.kind === 'handoff'), { notify() {} });
 assert.deepEqual(calls, [['close'], ['launch', 'Seguir desde abcdef12', ['chat', '--desde', 'abcdef1234'], '/h/proj']],
   'Enter sobre un resumen: bk chat --desde con su sid');
-console.log('ok - alt+n: resumen del chat y seguir desde un resumen (5 casos)');
+
+// Chat nuevo: no lanza todavía; la lista pasa a ser la de proveedores, Claude primero
+const cx = { notify() {}, stop_propagation() {} };
+focus = null; calls = []; n = new New();
+n.enter(n.rows().find((r) => r.key === 'chat'), cx);
+assert.deepEqual(calls, [], 'Chat nuevo: no cierra ni lanza antes de elegir el proveedor');
+assert.deepEqual(keys(n), ['prov-cc', 'prov-codex', 'prov-agy', 'prov-cursor'], 'Chat nuevo: ofrece los cuatro proveedores, Claude primero');
+
+// Enter sobre un proveedor: cierra y corre bk chat --proveedor P
+n.enter(n.rows().find((r) => r.key === 'prov-codex'), cx);
+assert.deepEqual(calls, [['close'], ['launch', 'Chat nuevo', ['chat', '--proveedor', 'codex'], '/h/proj']],
+  'Chat nuevo con Codex: bk chat --proveedor codex');
+
+// Chat suelto y con nombre: el proveedor va después de lo que ya pedían
+calls = []; n = new New();
+n.enter(n.rows().find((r) => r.key === 'suelto'), cx);
+n.enter(n.rows().find((r) => r.key === 'prov-agy'), cx);
+assert.deepEqual(calls.at(-1), ['launch', 'Chat suelto', ['chat', '--suelto', '--proveedor', 'agy'], '/h/proj'], 'Chat suelto con agy');
+calls = []; n = new New(); n.askFor = (a) => a.run('x');
+n.enter(n.rows().find((r) => r.key === 'nombre'), cx);
+assert.deepEqual(calls, [], 'Chat con nombre: después del nombre todavía no lanza');
+n.enter(n.rows().find((r) => r.key === 'prov-cursor'), cx);
+assert.deepEqual(calls.at(-1), ['launch', 'Chat x', ['chat', '--nombre', 'x', '--proveedor', 'cursor'], '/h/proj'], 'Chat con nombre con cursor');
+
+// escape con la lista de proveedores vuelve a la de qué crear, sin cerrar
+Panel.prototype.onKey = () => calls.push(['super-key']);
+calls = []; n = new New();
+n.enter(n.rows().find((r) => r.key === 'chat'), cx);
+n.onKey({ key: 'escape' }, cx);
+assert.ok(keys(n).includes('chat') && !keys(n).includes('prov-cc'), 'escape: vuelve a la lista de qué crear');
+assert.deepEqual(calls, [], 'escape con proveedores: ni cierra ni pasa la tecla al panel');
+console.log('ok - alt+n: resumen del chat, seguir desde un resumen y proveedor del chat nuevo (13 casos)');
 JS

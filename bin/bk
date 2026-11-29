@@ -51,10 +51,11 @@ uso: bk [comando] [--dry-run]
                     (herdr-app do layout.switch --name bk-lavanda; main vuelve al de Herdr)
   rerun [--go] [pr…]  volver a correr los checks de Actions que fallaron (sin --go: solo muestra)
   new | n           popup "Nuevo": chat nuevo en este proyecto u otro workspace (alt+n, o + en la tira)
-                    Con Herdr, alt+n abre el panel Nuevo: chat, en una rama, con nombre, suelto, una terminal,
-                    otro proyecto, seguir desde un resumen o (parado en un chat) pedir su resumen y seguir (alt+h)
+                    Con Herdr, alt+n abre el panel Nuevo: chat, en una rama, con nombre, suelto (los chats preguntan
+                    el proveedor), una terminal, otro proyecto, seguir desde un resumen o (parado en un chat) pedir
+                    su resumen y seguir (alt+h)
   chat [--suelto]   un chat nuevo en el proyecto del workspace (o sin proyecto), en el lugar del chat (alt+q vuelve);
-                    pregunta el proveedor (agy, codex, cc o cursor) y BK_CHAT_PROVIDER=<proveedor> lo elige sin preguntar
+                    pregunta el proveedor (agy, codex, cc o cursor); --proveedor P o BK_CHAT_PROVIDER=P lo elige sin preguntar
   chat --nombre X   el chat nuevo se llama X (bk ls, bk say X "…", bk go X); también con --rama
   chat --carpeta D  un chat en esa carpeta (el worktree de una rama: Enter en alt+b), en su propio espacio
   chat --desde N    seguir en un chat nuevo desde el resumen del workspace N (misma carpeta y cuenta; alt+n también)
@@ -1408,6 +1409,7 @@ cmd_chat() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --suelto) loose=1; shift ;;
+      --proveedor) export BK_CHAT_PROVIDER="${2:?--proveedor necesita un proveedor (agy, codex, cc o cursor)}"; shift 2 ;;
       --desde) chat_from "${2:-}"; return ;;
       --nombre) export BK_WS_NAME="${2:?--nombre necesita un nombre}"; shift 2 ;;
       --rama) want_branch=1; branch="${2:-}"; [ $# -ge 2 ] && shift 2 || shift ;;

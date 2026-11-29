@@ -106,9 +106,11 @@ pisan con los del repo (se editan acá).
 
 - **Un espacio por proyecto**: `bk` en la carpeta del proyecto abre (o muestra) el espacio `<proyecto>` con su
   chat en la pestaña `chat`. `bk chat` pregunta qué proveedor usar (`agy`, `codex`, `cc` o `cursor`) y suma otra pestaña (`chat-2`…); `bk chat --rama X` abre el espacio
-  `<proyecto>-<x>` en su worktree y `bk chat --suelto` va al espacio `chats`. `BK_CHAT_PROVIDER=<proveedor>` lo elige sin
+  `<proyecto>-<x>` en su worktree y `bk chat --suelto` va al espacio `chats`. `--proveedor <proveedor>` o
+  `BK_CHAT_PROVIDER=<proveedor>` lo elige sin
   preguntar y fija qué abre, con la cuenta de ese proveedor (con tmux, también el chat de `bk` y el de `--suelto`); en `bk chat`,
-  y con tmux también en `bk`, un nombre que no está en la lista falla.
+  y con tmux también en `bk`, un nombre que no está en la lista falla. Sin terminal (lo que lanza un panel de Herdr con
+  `bk _do`) no hay menú: sin proveedor elegido abre Claude. Por eso `alt+n` pregunta el proveedor en el panel.
 - **Una pestaña por agente**: `bk run`, `fix`, `review`, `plan` y `orchestrate` lanzan al agente en una pestaña
   del espacio de su proyecto (`i42`, `pr57`…) sin sacarte de la que estás mirando. Herdr muestra su estado.
 - **Nombres vivos** (`lib/names.py`): el título que Claude le pone a un chat sale del primer mensaje y no cambia más.
@@ -169,7 +171,7 @@ pisan con los del repo (se editan acá).
   | `alt+p` | La épica del chat que mirás (si no tiene y hay varias, una lista para elegir): sus sub-issues por estado, quién espera a quién y el camino más largo. Enter va al agente o, sobre uno libre, lo lanza con confirmación. En un repo donde no se puede lanzar (sin barrilete-kit 2 o más nuevo, como uno con el kit 0.9) no ofrece «Lanzar»: dice por qué, lo mismo que diría `bk run` (`lib/kit_check.py`); `g` abre GitHub | `bk run <n>` |
   | `alt+t` | El panel derecho en la pestaña TODO: los pasos del issue que trabaja el chat que mirás (el issue sale como en `alt+p`), las casillas `- [ ]` de su cuerpo por sección, tildadas o no. Solo lee; el clic en el issue lo abre en GitHub. Otra vez `alt+t` vuelve a Estado | `bk _todo` |
   | `alt+a` | Agentes: los que te esperan arriba y, al lado, lo último de la terminal del elegido. Enter va a su pestaña, Tab le escribe, ctrl+x dos veces lo cierra, ctrl+o lo espía | `bk say`, `bk stop` |
-  | `alt+n` | Nuevo: chat, chat en una rama, chat con nombre, el resumen de este chat para seguir en uno nuevo (abre `alt+h`), terminal, chat suelto, otro proyecto (o una ruta) y seguir desde un resumen listo | `bk chat …`, `bk open` |
+  | `alt+n` | Nuevo: chat, chat en una rama, chat con nombre, el resumen de este chat para seguir en uno nuevo (abre `alt+h`), terminal, chat suelto, otro proyecto (o una ruta) y seguir desde un resumen listo. Los chats preguntan después con qué proveedor abrir: Claude Code, Codex, Antigravity o Cursor Agent (escape vuelve) | `bk chat … --proveedor P`, `bk open` |
   | `alt+s` | Sesiones: saltar a una abierta o retomar una reciente en un chat nuevo; ctrl+x dos veces cierra una abierta (una que siguió de otros chats abiertos: ctrl+x una vez abre el popup de su cadena «antes») | `bk _hub session-go`, `bk stop` |
   | `alt+h` | Resumen y seguir en un chat nuevo: se lo pide al chat que mirás, dejándolo abierto o cerrándolo cuando el nuevo abre. Abajo, los resúmenes listos | `bk handoff --term <t> [--cerrar]`, `bk chat --desde` |
   | `alt+g` | El panel derecho en la pestaña Cambios: lo sin commitear del proyecto y de los worktrees de los agentes. El clic en un archivo abre su diff en un popup (esc lo cierra). Otra vez `alt+g` vuelve a Estado | |
@@ -180,7 +182,7 @@ pisan con los del repo (se editan acá).
   | `alt+,` | Aspecto: tema, paneles, tamaño y fuente de la terminal | |
   | `alt+1…9` | Ir a la ventana con ese número fijo | |
   | `alt+shift+1…9` | Ir al agente N del espacio que mirás, en el orden de las pestañas | |
-  | `alt+c` | Chat nuevo en el proyecto que mirás; pregunta el proveedor (`agy`, `codex`, `cc` o `cursor`) | `bk chat` |
+  | `alt+c` | Chat nuevo en el proyecto que mirás, sin menú: el proveedor de `BK_CHAT_PROVIDER` o Claude (para elegirlo, `alt+n`) | `bk chat` |
   | `alt+j` | Ir al próximo que te espera: primero los que preguntan, después los que terminaron; cada pulsación pasa al siguiente | |
   | `alt+0` | Volver a la pestaña donde estabas | |
   | `alt+q` | Volver al chat del espacio | |

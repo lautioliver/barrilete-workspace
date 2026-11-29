@@ -176,6 +176,8 @@ check_eq "$(st -r '.terms | to_entries[] | select(.value.labels["bk.win"] == "pr
 check_eq "$(st -r '[.spaces[0].tabs[].name] | index("Idea") != null')" "true" "bk chat --nombre: la pestaña también"
 (cd "$REPO" && bk chat --suelto >/dev/null 2>&1)
 check_eq "$(st -r '.spaces[1].name + " " + .spaces[1].folder')" "chats $HOME/.bk/chats" "bk chat --suelto: en el espacio chats, en su carpeta"
+(cd "$REPO" && bk chat --nombre Cdx --proveedor codex >/dev/null 2>&1)
+check_eq "$(st -r '.terms[] | select(.labels["bk.name"] == "Cdx") | .argv | join(" ")' | grep -cE '(^| )codex( |;|$)')" "1" "bk chat --proveedor codex (alt+n): el chat abre codex"
 cp "$HD_FAKE/state.json" "$TMP/antes.json"; : >"$HD_FAKE/log"
 out=$(cd "$REPO" && bk --dry-run chat --rama "Un cambio" 2>&1)
 check_eq "$(log | wc -l | tr -d ' ') $(cmp -s "$HD_FAKE/state.json" "$TMP/antes.json" && echo igual)" "0 igual" "bk --dry-run chat --rama: no toca Herdr"

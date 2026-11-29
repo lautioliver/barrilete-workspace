@@ -3,12 +3,21 @@
 // seguir desde un resumen listo (se ven los 3 más nuevos; buscando, todos)
 // u otro proyecto (bk muestra su espacio, o lo crea con su chat). Si escribís una ruta (/… o ~/…), la primera fila
 // abre esa carpeta. Lo hace todo bk (bk chat, bk open). Los datos: bk _hub projects y handoffs; los títulos de los
-// resúmenes salen de bk _hub sessions.
+// resúmenes salen de bk _hub sessions. Un chat nuevo (común, en una rama, con nombre o suelto) pregunta antes con qué
+// proveedor abrirlo (bk chat --proveedor); escape vuelve a la lista.
 
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { exec, run, home, focused, agents } from "herdr";
 import { Panel, rank, bk, launch, goto, cwd, tilde, lit, pill, ago } from "./kit.js";
+
+// Los proveedores del chat (chat_provider_cmd de bin/bk), Claude primero: Enter, Enter abre lo de siempre
+const PROVIDERS = [
+  { p: "cc", title: "Claude Code", hint: "claude" },
+  { p: "codex", title: "Codex", hint: "codex" },
+  { p: "agy", title: "Antigravity", hint: "agy" },
+  { p: "cursor", title: "Cursor Agent", hint: "cursor-agent" },
+];
 
 const READY = 3;   // cuántos resúmenes se ven sin buscar (los más nuevos; buscando aparecen todos)
 const last = (path) => path.replace(/\/+$/, "").split("/").pop() || "/";
@@ -47,9 +56,26 @@ export default class New extends Panel {
     this.titles = {};     // sid → título de la sesión
     const term = focused()?.terminal;   // ¿la terminal que mirás es un chat? (alt+h pide su resumen)
     this.inChat = Boolean(term) && agents().some((a) => a.address === term);
+    this.pick = null;     // {title, args}: el chat que se va a abrir, mientras se elige el proveedor
   }
 
-  subtitle() { return "desde " + tilde(this.dir); }
+  subtitle() { return this.pick ? this.pick.title + " · ¿con qué proveedor?" : "desde " + tilde(this.dir); }
+
+  // Segundo paso de un chat nuevo: la lista pasa a ser la de proveedores
+  choose(title, args) {
+    this.pick = { title, args };
+    this.input?.set_value("");
+    this.query = ""; this.at = 0; this.scroll = 0;
+  }
+
+  // escape con la lista de proveedores (sin buscar): vuelve a la lista de qué crear, no cierra
+  onKey(e, cx) {
+    if (e.key === "escape" && this.pick && !this.ask && !this.query) {
+      this.pick = null; this.at = 0; this.scroll = 0;
+      cx.stop_propagation(); return cx.notify();
+    }
+    return super.onKey(e, cx);
+  }
 
   async load() {
     const get = (topic) => bk(["_hub", topic], { json: true, timeout: 10000 });
@@ -69,34 +95,38 @@ export default class New extends Panel {
     return this.projects.find((p) => p.path === this.top) ?? { name: nameOf(this.top), path: this.top };
   }
 
-  // Pide un nombre y, con él, cierra el panel y sigue
+  // Pide un nombre y, con él, sigue (a elegir el proveedor)
   named(label, title, help, then) {
-    this.askFor({ label, title, help, verb: "abrir el chat", run: (text) => { this.close(); then(text); } });
+    this.askFor({ label, title, help, verb: "elegir el proveedor", run: (text) => then(text) });
   }
 
   actions() {
     const dir = this.dir;
     return [
-      { key: "chat", group: 0, title: "Chat nuevo", hint: "bk chat", words: "claude otro pestaña", verb: "abrir el chat",
-        go: () => { this.close(); launch("Chat nuevo", ["chat"], dir); } },
+      { key: "chat", group: 0, title: "Chat nuevo…", hint: "bk chat", words: "claude codex agy cursor proveedor otro pestaña", verb: "elegir el proveedor",
+        go: () => this.choose("Chat nuevo", ["chat"]) },
       // Parado en un chat: su resumen y seguir en uno nuevo. Es alt+h (bk handoff --term), acá porque se busca en alt+n
       ...(this.inChat ? [{ key: "resumen", group: 0, title: "Resumen de este chat y seguir en uno nuevo…", hint: "alt+h",
         words: "handoff seguir contexto largo continuar", verb: "elegir cómo seguir", go: () => goto("bk-handoff") }] : []),
       { key: "rama", group: 0, title: "Chat en una rama aparte…", hint: "bk chat --rama", words: "branch worktree cambio", verb: "ponerle nombre a la rama",
         go: () => this.named("rama", "¿Cómo se llama el cambio?", "Queda en la rama chat/<nombre>, con su worktree y su espacio, desde la rama principal al día.",
-          (text) => launch("Chat en la rama " + text, ["chat", "--rama", text], dir)) },
+          (text) => this.choose("Chat en la rama " + text, ["chat", "--rama", text])) },
       { key: "nombre", group: 0, title: "Chat con nombre…", hint: "bk chat --nombre", words: "llamar titulo pestaña", verb: "ponerle nombre al chat",
         go: () => this.named("nombre", "¿Cómo se llama el chat?", "Es el nombre de su pestaña; también sirve para bk go y bk say.",
-          (text) => launch("Chat " + text, ["chat", "--nombre", text], dir)) },
+          (text) => this.choose("Chat " + text, ["chat", "--nombre", text])) },
       { key: "term", group: 0, title: "Terminal en una pestaña", hint: "", words: "shell consola tab", verb: "abrir la terminal",
         go: () => { this.close(); run("tab.new"); } },
-      { key: "suelto", group: 1, title: "Chat suelto", hint: "bk chat --suelto", words: "sin proyecto claude libre", verb: "abrir el chat",
-        go: () => { this.close(); launch("Chat suelto", ["chat", "--suelto"], dir); } },
+      { key: "suelto", group: 1, title: "Chat suelto…", hint: "bk chat --suelto", words: "sin proyecto claude codex agy cursor proveedor libre", verb: "elegir el proveedor",
+        go: () => this.choose("Chat suelto", ["chat", "--suelto"]) },
     ];
   }
 
   rows() {
     const q = this.query.trim();
+    if (this.pick) {
+      const provs = PROVIDERS.map((x) => ({ key: "prov-" + x.p, kind: "prov", ...x, text: [x.title, `${x.hint} ${x.p}`] }));
+      return [{ head: "Proveedor" }, ...(q ? rank(provs, q, (r) => r.text).map(({ item, hits }) => ({ ...item, hits })) : provs)];
+    }
     const here = this.here();
     const acts = this.actions().map((a) => ({ ...a, kind: "act", text: [a.title, `${a.hint} ${a.words}`] }));
     // (ho y no h: Panel lee r.h como el alto de la fila)
@@ -147,13 +177,15 @@ export default class New extends Panel {
       : row.kind === "project" ? (row.p.open ? "ir a su espacio" : "abrir su espacio con un chat")
       : row.kind === "handoff" ? "seguir en un chat nuevo"
       : row.kind === "path" ? "abrir esa carpeta"
+      : row.kind === "prov" ? "abrir el chat"
       : row.verb;
-    return [["enter", what], ["escape", "cerrar"]];
+    return [["enter", what], ["escape", this.pick ? "volver" : "cerrar"]];
   }
 
   enter(r, cx) {
     if (r.kind === "act") { r.go(); return cx.notify(); }
     this.close();
+    if (r.kind === "prov") return launch(this.pick.title, [...this.pick.args, "--proveedor", r.p], this.dir);
     if (r.kind === "path") return launch("Abrir " + tilde(r.path), ["open", r.path], this.dir);
     if (r.kind === "project") return launch("Abrir " + r.p.name, ["open", r.p.path], this.dir);
     launch("Seguir desde " + r.title, ["chat", "--desde", r.ho.sid], this.dir);
