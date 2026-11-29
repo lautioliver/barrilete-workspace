@@ -23,3 +23,7 @@ Cada archivo de `lib/` dice en su encabezado qué hace y cómo se usa; esta tabl
 | Barandas | `lib/tmux_guard.py`, `lib/check_test_fns.py`, `lib/human_cli.py`, `scripts/agents/guardrails.py` | no tirar el tmux real; que un test no corra el `bk` real; impedir `bk say` y `bk approve` desde procesos de agentes |
 | Varios | `lib/song.sh`, `lib/agent_sound.sh`, `lib/layout.conf`, `dotfiles/` | radio, sonidos, proporciones del workspace, configs de tmux y Ghostty |
 | Tests | `tests/test_*.sh`, `tests/herdr_fake.py`, `tests/herdr_stub/` | un test por área; Herdr falso |
+
+### Marcas de sesión
+
+`lib/harness_marks.py` lee las marcas de sesión en la ruta validada por cada harness. Exige claves exactas y rechaza enlaces y FIFO. Lo usan `lib/harness_claude_code.py` y `lib/supervisor_codex.py`. El adaptador de Codex devuelve `unknown` hasta verificar la evidencia que exige el ADR-003. Su registro en el supervisor queda pendiente de esa evidencia.

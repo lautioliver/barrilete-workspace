@@ -110,6 +110,23 @@ def app(args):
     out({"ok": True})   # tab.rename, pane.focus, terminal.open…: solo quedan en el log
 
 
+def disconnected():
+    down = set()
+    try:
+        with open(os.path.join(FAKE, "machines")) as f:
+            for ln in f:
+                p = ln.split()
+                if len(p) > 1 and p[1] != "connected":
+                    down.add(p[0])
+    except OSError:
+        pass
+    return down
+
+
+def remote_down(addr):
+    return "/" in addr and addr.split("/", 1)[0] in disconnected()
+
+
 def hc(args):
     st = load()
     cmd = args[0] if args else ""
@@ -139,13 +156,20 @@ def hc(args):
         log("hc label " + " ".join(rest))
         out({"address": rest[0]})
     if cmd == "read":
-        try:
-            with open(os.path.join(FAKE, "screen-" + rest[0])) as f:
-                sys.stdout.write(f.read())
-        except OSError:
-            pass
+        if rest and remote_down(rest[0]):
+            sys.stderr.write("hc: machine disconnected\n")
+            sys.exit(1)
+        for p in (os.path.join(FAKE, "screen-" + rest[0]), os.path.join(FAKE, "screen-" + rest[0].replace("/", "-"))):
+            if os.path.isfile(p):
+                with open(p) as f:
+                    sys.stdout.write(f.read())
+                break
         sys.exit(0)
     if cmd == "send":
+        if rest and remote_down(rest[0]):
+            log("hc send-fail " + " ".join(rest))
+            sys.stderr.write("hc: machine disconnected\n")
+            sys.exit(1)
         log("hc send " + " ".join(rest))
         if rest[1:] == ["/exit"] and rest[0] in st["terms"] and not os.path.exists(os.path.join(FAKE, "stuck")):   # Claude sale: la terminal queda en la shell
             st["terms"][rest[0]]["status"] = None
@@ -166,10 +190,15 @@ def hc(args):
     if cmd == "exec":   # hc exec --on <m> <programa> <sub> …: imprime $HD_FAKE/exec-<m>-<sub>; si no está, falla
         a, on = list(args[1:]), ""
         while a and a[0].startswith("--"):
+            if a[0] == "--":
+                a = a[1:]
+                break
             if a[0] == "--on":
                 on = a[1]
             a = a[1:] if a[0] in ("--json", "--stdin") else a[2:]
         log("hc exec --on %s %s" % (on, " ".join(a)))
+        if on in disconnected():
+            sys.exit(1)
         try:
             with open(os.path.join(FAKE, "exec-%s-%s" % (on, a[1] if len(a) > 1 else ""))) as f:
                 sys.stdout.write(f.read())

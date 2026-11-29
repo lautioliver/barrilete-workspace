@@ -63,7 +63,8 @@ def sh(*args, timeout=5):
 # herdr-core con etiquetas bk.* y su "pane" es la dirección de la terminal (t7), la misma que anota el hook.
 # hc por su ruta si no está en el PATH: el hook de estado (hooks/agent_state.sh) corre con un PATH corto.
 HC = os.environ.get("BK_HC") or shutil.which("hc") or os.path.expanduser("~/.local/bin/hc")
-_HC_CWD = {}   # dirección -> carpeta, de la última consulta
+_HC_CWD = {}      # dirección -> carpeta, de la última consulta
+_HC_LABELS = {}   # dirección -> etiquetas bk.* de la terminal
 
 
 def backend():
@@ -78,15 +79,23 @@ def backend():
     return "herdr" if b == "herdr" else "tmux"
 
 
+def pane_machine(pane):
+    """Nombre de la otra máquina de Herdr si la terminal es <máquina>/<t>; "" si corre en esta."""
+    return pane.split("/", 1)[0] if backend() == "herdr" and "/" in (pane or "") else ""
+
+
 def hc_terms(kind):
     """Terminales vivas de Herdr con bk.kind=<kind>: [(dirección, etiquetas)]. Vacío si Herdr no responde."""
     try:
         ls = json.loads(sh(HC, "ls", "--json", "--label", f"bk.kind={kind}") or "{}")
     except ValueError:
         return []
+    no_remote = os.environ.get("BK_REMOTE") == "0"
     out = []
     for t in ls.get("terminals") or []:
         addr = t.get("address") or ""
+        if no_remote and "/" in addr:
+            continue
         try:
             g = json.loads(sh(HC, "get", addr, "--json") or "{}")
         except ValueError:
@@ -95,6 +104,7 @@ def hc_terms(kind):
         if not addr or not labels.get("bk.win"):
             continue
         _HC_CWD[addr] = (g.get("foreground") or {}).get("cwd") or g.get("cwd") or t.get("cwd") or ""
+        _HC_LABELS[addr] = labels
         out.append((addr, labels))
     return out
 
@@ -102,6 +112,13 @@ def hc_terms(kind):
 def pane_text(pane, lines=40):
     """Lo último que se ve en el pane (tmux) o en la terminal (Herdr)."""
     if backend() == "herdr":
+        if "/" in (pane or ""):   # que una máquina remota tarde no marca como colgado al Herdr local
+            try:
+                r = subprocess.run([HC, "read", pane, "--lines", str(lines)],
+                                   capture_output=True, text=True, timeout=float(REMOTE_TIMEOUT))
+                return r.stdout if r.returncode == 0 else ""
+            except Exception:
+                return ""
         return sh(HC, "read", pane, "--lines", str(lines))
     return sh("tmux", "capture-pane", "-p", "-J", "-t", pane, "-S", f"-{lines}")
 
@@ -276,12 +293,14 @@ def subagents(sid):
 
 
 def chats(sts):
-    """Los chats de los workspaces (bk-<proyecto>, bk-<proyecto>-2…): {sesión: (pane, nombre)}.
-    Con Herdr: las terminales con bk.kind=chat, por su nombre (<proyecto>, <proyecto>-2…); no tienen número."""
+    """Los chats de los workspaces (bk-<proyecto>, bk-<proyecto>-2…): {sesión: (pane, nombre, wid)}.
+    Con Herdr: las terminales con bk.kind=chat, por su nombre (<proyecto>, o <máquina>/<proyecto> si corre en otra)."""
     out = {}
     if backend() == "herdr":
         for addr, labels in hc_terms("chat"):
-            out.setdefault(labels["bk.win"], (addr, labels.get("bk.name", ""), ""))
+            m = addr.split("/", 1)[0] if "/" in addr else ""
+            k = f"{m}/{labels['bk.win']}" if m else labels["bk.win"]
+            out.setdefault(k, (addr, labels.get("bk.name", ""), ""))
         return out
     raw = sh("tmux", "list-sessions", "-F", "#{session_name}")
     for ws in raw.split():
@@ -310,11 +329,13 @@ def chats(sts):
 # ---------- agentes ----------
 def windows():
     """{ventana: pane del agente}. Si el agente está de visita en un workspace (alt+shift+N), su pane real.
-    Con Herdr: las terminales con bk.kind=agent, por su etiqueta bk.win."""
+    Con Herdr: las terminales con bk.kind=agent, por bk.win (<máquina>/<bk.win> si es de otra máquina)."""
     out = {}
     if backend() == "herdr":
         for addr, labels in hc_terms("agent"):
-            out.setdefault(labels["bk.win"], addr)
+            m = addr.split("/", 1)[0] if "/" in addr else ""
+            k = f"{m}/{labels['bk.win']}" if m else labels["bk.win"]
+            out.setdefault(k, addr)
         return out
     raw = sh("tmux", "list-panes", "-s", "-t", SESSION, "-F", "#{window_name}\t#{pane_id}\t#{@bk_ws}")
     for line in raw.splitlines():
@@ -474,19 +495,56 @@ def task_note(t):
     return None
 
 
+def pane_state_of(pane):
+    """Estado fresco de una terminal: local o <máquina>/<t> (para que bk say sepa si trabaja ahora)."""
+    if "/" not in (pane or ""):
+        return (local_states().get(pane) or {}).get("state", "")
+    if backend() != "herdr" or os.environ.get("BK_REMOTE") == "0":
+        return ""
+    m, sub = pane.split("/", 1)
+    if m not in machines():
+        return ""
+    c = _remote_ask(m, time.time())
+    try:
+        cache = json.load(open(REMOTE))
+        if not isinstance(cache, dict):
+            cache = {}
+    except (OSError, ValueError):
+        cache = {}
+    cache[m] = c
+    try:
+        os.makedirs(os.path.dirname(REMOTE), exist_ok=True)
+        tmp = f"{REMOTE}.{os.getpid()}"
+        json.dump(cache, open(tmp, "w"), ensure_ascii=False)
+        os.replace(tmp, REMOTE)
+    except OSError:
+        pass
+    best = None
+    for st in c.get("states") or []:
+        if isinstance(st, dict) and st.get("pane") == sub:
+            if best is None or st.get("ts", 0) >= best.get("ts", 0):
+                best = st
+    return (best or {}).get("state", "")
+
+
 def gather(fetch_titles=True, look=True, chats_too=True):
-    """Lista de agentes de la sesión `agents`, con lo necesario para nombrarlos."""
+    """Lista de agentes de la sesión `agents` (y otras máquinas de Herdr), con lo necesario para nombrarlos."""
     titles, sts, now, tks = load_titles(), states(), time.time(), task_by_window()
+    conn = set(machines()) if backend() == "herdr" and os.environ.get("BK_REMOTE") != "0" else set()
     out = []
-    for win, pane in windows().items():
+    for key, pane in windows().items():
+        machine = pane_machine(pane)
+        win = key.split("/", 1)[1] if machine and "/" in key else key
+        target = f"{machine}/{win}" if machine else win
+        lab = _HC_LABELS.get(pane, {}) if backend() == "herdr" else {}
         st = sts.get(pane, {})
         m = WIN_RE.match(win)
         kind, num = (m.group(1), m.group(2)) if m else ("", "")
-        ref = (st.get("ref") or "").lstrip("#")
+        ref = (st.get("ref") or lab.get("bk.ref") or "").lstrip("#")
         cwd = st.get("cwd") or pane_cwd(pane)
         # el título del número de la ventana (pr241 → PR #241; f240 → PR #240; i218 → issue #218)
         title = title_for(cwd, num or ref, titles, fetch_titles)
-        pr = num if kind in ("pr", "f") else (pr_of_branch(cwd, titles, fetch_titles) if kind == "i" else "")
+        pr = num if kind in ("pr", "f") else (pr_of_branch(cwd, titles, fetch_titles) if kind == "i" and not machine else "")
         state = st.get("state", "")
         why = ""
         if state == "waiting":
@@ -494,36 +552,46 @@ def gather(fetch_titles=True, look=True, chats_too=True):
                 or ("confiar en la carpeta" if st.get("tool") == "confianza" else "te espera")
         elif st.get("phase") == "plan_pending" and state in ("done", "idle"):
             why = "plan esperando tu sí"
-        q = last_question(pane) if look and (why or state in ("done", "idle")) else ""
+        can_look = look and (not machine or machine in conn)
+        q = last_question(pane) if can_look and (why or state in ("done", "idle")) else ""
         if state in ("done", "idle") and not why and q:
             why = "te pregunta"
-        if task_note(tks.get(win)):   # su tarea ya cerró: no puede estar preguntándote nada (un estado viejo del pane)
+        tk = None if machine else tks.get(win)
+        if task_note(tk):   # su tarea ya cerró: no puede estar preguntándote nada (un estado viejo del pane)
             why, q = "", ""
         out.append({
-            "win": win, "pane": pane, "kind": kind, "num": num, "ref": ref, "pr": pr, "title": title,
-            "role": st.get("role", ""), "model": re.sub(r"^claude-|-\d{8}$", "", st.get("model") or ""),
+            "win": win, "target": target, "machine": machine, "hid": str(lab.get("bk.id") or ""),
+            "pane": pane, "kind": kind, "num": num, "ref": ref, "pr": pr, "title": title,
+            "role": st.get("role") or lab.get("bk.role", ""),
+            "model": re.sub(r"^claude-|-\d{8}$", "", st.get("model") or ""),
             "state": state, "asks": bool(why), "why": why, "question": q if why else "",
             "mins": int((now - st.get("ts", now)) // 60) if st else 0,
             "project": project_label(cwd),
-            "task": (tks.get(win) or {}).get("status", ""), "note": (task_note(tks.get(win)) or ("", ""))[1],
-            "queued": queued(tks[win]) if win in tks else 0,
+            "task": (tk or {}).get("status", ""), "note": (task_note(tk) or ("", ""))[1],
+            "queued": queued(tk) if tk else 0,
         })
     for a in out:
-        a["subs"] = subagents(sts.get(a["pane"], {}).get("_sid"))
+        a["subs"] = [] if a["machine"] else subagents(sts.get(a["pane"], {}).get("_sid"))
     if chats_too:
-        for ws, (pane, name, wid) in chats(sts).items():
+        for key, (pane, name, wid) in chats(sts).items():
+            machine = pane_machine(pane)
+            ws = key.split("/", 1)[1] if machine and "/" in key else key
+            target = f"chat:{machine}/{ws}" if machine else f"chat:{ws}"
+            lab = _HC_LABELS.get(pane, {}) if backend() == "herdr" else {}
             st = sts.get(pane, {})
             state = st.get("state", "")
             why = ""
             if state == "waiting":
                 why = {"question": "te pregunta", "permission": "pide permiso"}.get(st.get("wait"), "te espera")
-            title = name or session_title(st.get("_sid"))
+            title = name or ("" if machine else session_title(st.get("_sid")))
             out.append({
-                "win": "chat:" + ws, "pane": pane, "kind": "chat", "num": "", "ref": "", "pr": "",
+                "win": "chat:" + ws, "target": target, "machine": machine, "hid": str(lab.get("bk.id") or ""),
+                "pane": pane, "kind": "chat", "num": "", "ref": "", "pr": "",
                 "title": title, "ws": ws, "short": ws[3:] if ws.startswith("bk-") else ws, "id": wid,
                 "role": "chat", "model": "", "state": state, "asks": bool(why), "why": why, "question": "",
                 "mins": int((now - st.get("ts", now)) // 60) if st else 0,
-                "project": project_label(st.get("cwd") or ""), "subs": subagents(st.get("_sid")),
+                "project": project_label(st.get("cwd") or pane_cwd(pane)),
+                "subs": [] if machine else subagents(st.get("_sid")),
             })
     out.sort(key=lambda a: (a["kind"] == "chat", not a["asks"], a["mins"]))
     return out
@@ -569,12 +637,13 @@ def line(a, i=None, color=True):
     if len(tag + name) > 14:   # el final distingue: barrilete-workspace-2 → …workspace-2
         name = "…" + name[-(13 - len(tag)):]
     name = tag + name
+    mach = short(a.get("machine") or "local", 12)
     if a["kind"] == "chat" and not a["asks"]:
         mark = "◇"
     if not color:
-        return f"{num}{mark} {name:<14} {label(a):<46}  {status}"
+        return f"{num}{mark} {name:<14} {mach:<12} {label(a):<46}  {status}"
     col = tcol
-    return f"{BOLD}{num}{R}{col}{mark}{R} {BOLD}{name:<14}{R} {label(a):<46}  {col}{status}{R}"
+    return f"{BOLD}{num}{R}{col}{mark}{R} {BOLD}{name:<14}{R} {DIM}{mach:<12}{R} {label(a):<46}  {col}{status}{R}"
 
 
 def sub_lines(a, color=True):
@@ -583,21 +652,47 @@ def sub_lines(a, color=True):
 
 
 # ---------- elegir ----------
-def match(agents, q):
-    """Agentes que corresponden a <q>: nombre exacto, número (de la ventana o del issue) o palabra."""
-    exact = [a for a in agents if q in (a["win"], a.get("ws"), a.get("short"))]
+def _match_pool(pool, q):
+    if q.isdigit() and len(q) <= 2:
+        by_id = [a for a in pool if (a.get("hid") or a.get("id")) == q]
+        if by_id:
+            return by_id
+    exact = [a for a in pool if q in (a["win"], a.get("ws"), a.get("short"))]
     if exact:
         return exact
     n = q.lstrip("#")
     if n.isdigit():
-        return [a for a in agents if n in (a["num"], a["ref"], a["pr"])]
+        return [a for a in pool if n in (a["num"], a["ref"], a["pr"])]
     f = fold(q)
-    return [a for a in agents if any(f in fold(a.get(k) or "") for k in ("title", "win", "project", "question"))]
+    return [a for a in pool
+            if any(f in fold(a.get(k) or "") for k in ("title", "win", "project", "question"))
+            or f in fold(a.get("machine") or "local")]
+
+
+def match(agents, q):
+    """Agentes que corresponden a <q>: <máquina>/<n|nombre>, nombre exacto, número (fijo o issue) o palabra."""
+    by_pane = [a for a in agents if a.get("pane") == q]
+    if by_pane:
+        return by_pane
+    if "/" in q:
+        m_part, sub = q.split("/", 1)
+        sub = sub.strip()
+        if not sub:
+            return []
+        pool = [a for a in agents if (not a.get("machine") if m_part == "local" else a.get("machine") == m_part)]
+        return _match_pool(pool, sub) if pool else []
+    return _match_pool(agents, q)
 
 
 def prefer_asking(cands):
+    if len({a.get("machine", "") for a in cands}) > 1:   # mismo nombre en dos máquinas: siempre preguntar cuál
+        return cands
     asking = [a for a in cands if a["asks"]]
     return asking if len(asking) == 1 else cands
+
+
+def target_of(a):
+    return a.get("target") or a["win"]
 
 
 def tty_ok():
@@ -627,7 +722,7 @@ def pick(agents, prompt="¿a quién?"):
         # 1–2 cifras: el número de la lista; más largo (218, #240): el issue o PR
         if ans.isdigit() and len(ans) <= 2 and 1 <= int(ans) <= len(shown):
             return shown[int(ans) - 1]
-        got = match(agents, ans)
+        got = match(shown, ans) or match(agents, ans)
         if len(got) == 1:
             return got[0]
         shown = got or agents
@@ -679,6 +774,17 @@ def main():
         print(json.dumps(list(local_states().values()), ensure_ascii=False))
         return
 
+    if cmd == "all-states":   # bk ls --all: los de esta máquina y las remotas de Herdr
+        print(json.dumps(list(states().values()), ensure_ascii=False))
+        return
+
+    if cmd == "state":   # estado fresco de una terminal (local o <máquina>/<t>)
+        pane = args[1] if len(args) > 1 else ""
+        st = pane_state_of(pane)
+        if st:
+            print(st)
+        return
+
     if cmd == "warm":   # llenar la cache de títulos (lo corre bk después de lanzar un agente)
         gather(fetch_titles=True, look=False)
         return
@@ -702,19 +808,19 @@ def main():
         a = pick(agents)
         if not a:
             sys.exit(4)
-        print(a["win"])
+        print(target_of(a))
         return
 
     if cmd == "auto":   # solo agentes: un chat tuyo no se elige solo
         agents = [a for a in agents if a["kind"] != "chat"]
         asking = [a for a in agents if a["asks"]]
         if len(asking) == 1:
-            print(asking[0]["win"])
+            print(target_of(asking[0]))
             return
         if tty_ok():
             a = pick(asking or agents, "¿a quién le escribís?")
             if a:
-                print(a["win"])
+                print(target_of(a))
                 return
             sys.exit(4)
         if not asking:
@@ -727,16 +833,22 @@ def main():
         q = " ".join(args[1:]).strip()
         cands = prefer_asking(match(agents, q)) if q else []
         if len(cands) == 1:
-            print(cands[0]["win"])
+            print(target_of(cands[0]))
             return
         if tty_ok():
             a = pick(cands or agents, f"«{q}» no alcanza:" if cands else f"no encontré «{q}»:")
             if a:
-                print(a["win"])
+                print(target_of(a))
                 return
             sys.exit(4)
         if cands:
-            explain(cands, f"«{q}» corresponde a {len(cands)} agentes:", "usá el nombre de la ventana (la primera columna)")
+            if len({a.get("machine", "") for a in cands}) > 1:
+                ex_a = next((a for a in cands if a.get("machine")), cands[0])
+                ex_w = ex_a["short"] if ex_a["kind"] == "chat" else ex_a["win"]
+                hint = f"usá <máquina>/<agente> (por ejemplo {ex_a.get('machine') or 'local'}/{ex_w})"
+            else:
+                hint = "usá el nombre de la ventana (la primera columna)"
+            explain(cands, f"«{q}» corresponde a {len(cands)} agentes:", hint)
             sys.exit(3)
         explain(agents, f"no encontré un agente para «{q}». Los que hay:", "")
         sys.exit(4)

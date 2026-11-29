@@ -105,7 +105,9 @@ pisan con los del repo (se editan acá).
 
 - **Un espacio por proyecto**: `bk` en la carpeta del proyecto abre (o muestra) el espacio `<proyecto>` con su
   chat en la pestaña `chat`. `bk chat` pregunta qué proveedor usar (`agy`, `codex`, `cc` o `cursor`) y suma otra pestaña (`chat-2`…); `bk chat --rama X` abre el espacio
-  `<proyecto>-<x>` en su worktree y `bk chat --suelto` va al espacio `chats`.
+  `<proyecto>-<x>` en su worktree y `bk chat --suelto` va al espacio `chats`. `BK_CHAT_PROVIDER=<proveedor>` lo elige sin
+  preguntar y fija qué abre, con la cuenta de ese proveedor (con tmux, también el chat de `bk` y el de `--suelto`); en `bk chat`,
+  y con tmux también en `bk`, un nombre que no está en la lista falla.
 - **Una pestaña por agente**: `bk run`, `fix`, `review`, `plan` y `orchestrate` lanzan al agente en una pestaña
   del espacio de su proyecto (`i42`, `pr57`…) sin sacarte de la que estás mirando. Herdr muestra su estado.
 - **Nombres vivos** (`lib/names.py`): el título que Claude le pone a un chat sale del primer mensaje y no cambia más.
@@ -136,9 +138,15 @@ pisan con los del repo (se editan acá).
   a esa máquina; los números de ventana se reparten acá, así no se repiten). El estado lo anota el hook de allá:
   bk lo trae con `hc exec --on <máquina> bk _states`, lo guarda 5 s (`BK_REMOTE_TTL`) y a una máquina que no
   responde le vuelve a preguntar recién a los 30 s, con un tope de 4 s por consulta (`BK_REMOTE_TIMEOUT`). A todas a la vez: dos colgadas no suman dos esperas.
+  `bk ls` lista los agentes y chats de todas las máquinas (aunque dos máquinas repitan el nombre de ventana) con su
+  columna de máquina (`local` o el nombre de `hc machine ls`). `bk say`, `bk peek` y `bk go` aceptan `<máquina>/<n>`
+  (el número fijo de ventana o el del issue/PR en esa máquina, o `<máquina>/<nombre>`) o un nombre que se busca en
+  todas las máquinas: si coincide en más de una, pregunta cuál en la terminal (o sale con 3 sin terminal). `bk say`
+  entrega con `hc send <máquina>/<t>` respetando la misma protección de menú abierto; si el agente remoto trabaja,
+  `hc exec --on <máquina> bk say` lo encola en su tarea allá (`--now` escribe directo).
   Para eso la otra máquina necesita `bk` en el PATH con el backend en herdr y los hooks de Claude registrados.
-  `BK_REMOTE=0` lo apaga. Lo que depende de archivos de esa máquina todavía sale vacío para sus agentes: el
-  título del issue, los subagentes, las tareas y la cola de `bk say`.
+  `BK_REMOTE=0` lo apaga. En `bk ls`, lo que depende de otros archivos de esa máquina todavía sale vacío para sus
+  agentes: el título del issue, los subagentes, las tareas y cuántos mensajes tiene en cola.
 - **Todo con teclas**: `herdr/keys.json` se suma al `keys.json` de Herdr sin pisar las teclas que ya hacen otra
   cosa (dice cuáles quedaron ocupadas) y con respaldo en `keys.json.antes-de-bk`. Las que había puesto una versión
   anterior de bk y siguen igual se actualizan: `alt+1…9` iba al espacio N y ahora va a la ventana N; `alt+,` abría
@@ -227,7 +235,8 @@ pisan con los del repo (se editan acá).
   es su dirección (`t7`), que el hook de estado toma de `HC_TERMINAL_ID`.
 - **Qué está probado**: con un Herdr falso (`tests/herdr_fake.py`), `tests/test_herdr.sh` prueba los comandos de
   `lib/herdr.sh`, el instalador (teclas, mods, paneles, temas, layout y vista previa), los números fijos, la
-  adopción y `bk handoff --term/--cerrar`; `tests/test_side.sh`, los datos del lado derecho; `tests/test_hub.sh`,
+  adopción y `bk handoff --term/--cerrar`; `tests/test_herdr_remoto.sh`, `bk ls`, `say`, `peek` y `go` entre varias
+  máquinas (nombres repetidos, encolado remoto, menú abierto y máquina caída); `tests/test_side.sh`, los datos del lado derecho; `tests/test_hub.sh`,
   los de los paneles. Partes de algunos mods corren en `node`, sin Herdr (`tests/test_herdr_subagents.sh`,
   `tests/test_herdr_tasks.sh`, `tests/test_herdr_lineage.sh`, `tests/test_herdr_cerrar.sh`, `tests/test_herdr_epica.sh`). Lo que no está probado: apretar las teclas. macOS no deja mandarle teclas a Herdr
   desde un script, así que ninguna prueba recorre tecla → mod → acción dentro de la app.
@@ -254,7 +263,12 @@ caída, así que la lista puede traer chats que cerraste a propósito: para eso 
 - `bk peek [ventana]`: la pantalla de un agente (sin ventana: las últimas líneas de todos).
 - `bk say <ventana> "…"`: escribe en su ventana como si fuera tu teclado; sirve para responder un menú o aprobar un plan.
   Corré `bk say` desde una terminal humana separada, fuera del chat o la sesión del agente. Los guardrails bloquean el
-  comando dentro de herramientas de agentes y el CLI verifica el proceso que lo invoca.
+  comando dentro de herramientas de agentes (también dentro de `bk _do` y `bk _do_run`) y el CLI verifica el proceso
+  que lo invoca.
+  Desde #57, `bk say`, `bk approve` y `bk supervisor approve|cancel` piden además la confirmación de una persona con
+  Touch ID o la contraseña del sistema (macOS LocalAuthentication), antes de ejecutar nada. Si cancelás, el mecanismo
+  no está disponible o hay error, la operación se deniega. No hay alternativa por terminal. El diálogo muestra solo la
+  operación y el destino (la ventana, la tarea o el run), nunca el texto del mensaje.
 - `bk watch [ventana]`: espejo en vivo de un agente; sin ventana toma el próximo libre.
 - `bk fix <pr> "instrucción"`: implementer sobre la rama de un PR abierto, reusando su worktree.
 
@@ -448,7 +462,7 @@ dice qué haría y solo mira.
 ## Supervisión local (`bk supervisor`)
 `bk supervisor propose` lee un `bk.supervisor-plan.v1` cerrado desde stdin. `bk supervisor approve <run_id>` presenta el plan en una terminal humana separada y reserva issues/PRs y slots bajo un lock atómico: máximo tres implementadores, una review por PR. Si no hay slots, queda en cola; los hotfix van primero y no interrumpen. `bk supervisor status` muestra el estado local, con los leases de cada plan, y `cancel` libera una propuesta o reserva con confirmación humana, solo si ningún lease arrancó. El store y el bus están bajo `~/.local/state/bk/supervisor/` (o `XDG_STATE_HOME`); los planes terminados y los eventos se retienen 30 días. Una alta del bus cortada a mitad (la última línea sin fin de línea) se descarta; cualquier otra línea inválida frena sin modificar nada.
 
-Al reservar, cada asignación (incluidos subagentes y relanzamientos) recibe un lease `reserved`. El ciclo es `reserved → running → stale → completed|released`: un adaptador de harness confirma el inicio (PID con su hora de inicio y sesión del harness) y renueva el heartbeat cada 60 s en el estado, sin escribir eventos. `bk supervisor reconcile` marca `stale` un lease sin heartbeat por más de 5 minutos, sin soltar issue ni slot; si después llega un heartbeat con la misma identidad (PID, hora de inicio y sesión) y el adaptador confirma el proceso y la sesión vivos, vuelve a `running` y deja un evento `lease.recovered`. Lo libera (`released`) solo si verifica que el proceso y la sesión del harness ya no existen; si no puede verificarlo, lo informa en `needs_human`. No hay liberación forzada. Un plan se cierra cuando todos sus leases terminan, y eso promueve la cola. Hoy no hay ningún adaptador verificado (`verified_harnesses` vacío en `status`): ningún lease puede arrancar ni cerrarse, y `bk supervisor` no lanza agentes. `--dry-run` solo valida o muestra (`reconcile --dry-run` informa sin escribir).
+Al reservar, cada asignación (relanzamientos incluidos; los subagentes implementadores no se habilitan por ahora, ver ADR-003) recibe un lease `reserved`. El ciclo es `reserved → running → stale → completed|released`: un adaptador de harness confirma el inicio (PID con su hora de inicio y sesión del harness) y renueva el heartbeat cada 60 s en el estado, sin escribir eventos. `bk supervisor reconcile` marca `stale` un lease sin heartbeat por más de 5 minutos, sin soltar issue ni slot; si después llega un heartbeat con la misma identidad (PID, hora de inicio y sesión) y el adaptador confirma el proceso y la sesión vivos, vuelve a `running` y deja un evento `lease.recovered`. Lo libera (`released`) solo si verifica que el proceso y la sesión del harness ya no existen; si no puede verificarlo, lo informa en `needs_human`. No hay liberación forzada. Un plan se cierra cuando todos sus leases terminan, y eso promueve la cola. Hoy no hay ningún adaptador verificado (`verified_harnesses` vacío en `status`): ningún lease puede arrancar ni cerrarse, y `bk supervisor` no lanza agentes. `--dry-run` solo valida o muestra (`reconcile --dry-run` informa sin escribir).
 
 ## Retroalimentación (`bk learn`)
 `bk routing dispatch` y `bk routing outcome` leen un objeto JSON por stdin y anexan eventos validados al store local
@@ -500,6 +514,17 @@ generada (`lib/bitacora.py` y el `scripts/agents/bitacora.py` del kit, que #343 
   a ese archivo (day), a `Shades Of Purple` (night) o a los dos según macOS (auto), y recarga Ghostty con SIGUSR2.
 
 `~/.config/tmux/tmux.conf` es un enlace simbólico a este repo: se edita acá y queda versionado.
+
+## OpenCode (v2.3.2) + guardrails BK
+
+El repo incluye integración local para OpenCode: `opencode.jsonc` + plugin `.opencode/plugins/bk-guardrails/`.
+Reutiliza `scripts/agents/guardrails.py`, `lib/land.py hook` y `scripts/agents/task_events.py` (sin duplicar lógica).
+
+- **Denegado por config**: `git push`, `git tag`, `gh release create`, `gh pr merge`, `bk say`, `bk approve`, `--no-verify`, `.env*`.
+- **Falla cerrado**: si el guardrail no puede correr, el plugin frena el shell; un deny de `lib/land.py hook` frena la edición.
+- **Pide confirmación**: `.github/**`, `package.json`, `gh workflow *`, los archivos del propio guardrail y los intérpretes (`bash`, `sh`, `python3`, `node`).
+- **Límites**: con `opencode run --auto` se auto-aprueban asks no denegados; sin `--auto` en no interactivo se rechazan; en TUI el ask debe confirmarlo una persona. `BK_TASK_DIR` controla eventos de tarea; sin él no se escriben. No reemplaza `githooks/reference-transaction`.
+- Detalle: `docs/agents/opencode.md`.
 
 ## Hook de estado (`hooks/agent_state.sh`)
 Un hook de Claude Code anota el estado de cada sesión (trabajando, te espera, terminó, en segundo plano), su rol, modelo,
@@ -600,8 +625,11 @@ tema está en el encabezado de `lib/herdr_hub.py`.
 con la salida en `~/.cache/bk/hub/do/<fecha>-<pid>.log`, y vuelve en el acto con `{"ok": true, "log": …}`. Al
 terminar deja un aviso de Herdr con la última línea de la salida: `success` si salió con 0, `error` si no (si esa
 línea es un JSON, como el de `bk _hub session-go`, el aviso lo dice en palabras). Con `--dry-run` dice qué
-correría y no deja log ni aviso. Los avisos de bk (`hd_notice`) van a una cola, un archivo por aviso en
-`~/.cache/bk/herdr-avisos/`, para que dos casi juntos no se pisen; `~/.cache/bk/herdr-aviso.json` sigue quedando
-con el último. El mod `bk-aviso` muestra la cola en orden, cada aviso con su nivel (uno de error queda 15 s a la
+correría y no deja log ni aviso. Lo que es de una persona (`say`, `approve`, `supervisor approve|cancel`, también
+dentro de otro `_do`, `_hub _do` o `_do_run`) se chequea antes de soltarlo, con el proceso que pidió `bk _do`: desde
+un agente se niega; desde Herdr (el botón de aprobar del hub) se lanza. Los avisos de bk (`hd_notice`) van a una
+cola, un archivo por aviso en `~/.cache/bk/herdr-avisos/`, para que dos casi juntos no se pisen;
+`~/.cache/bk/herdr-aviso.json` sigue quedando con el último.
+El mod `bk-aviso` muestra la cola en orden, cada aviso con su nivel (uno de error queda 15 s a la
 vista, el resto 5 s; el que abre un mod con el clic, diez minutos), y la vacía; uno de hace más de diez minutos
 se borra sin mostrarse. Tests: `tests/test_hub.sh` y `tests/test_herdr_mods.sh`.
