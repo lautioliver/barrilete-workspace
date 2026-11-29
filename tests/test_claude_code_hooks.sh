@@ -110,6 +110,15 @@ elif scenario == "end":
          "order": m and sv.parse_time(m["ended_at"]) >= sv.parse_time(m["started_at"]),
          "same": m and m["pid"] == ME and (m["run_id"], m["lease_id"]) == (R, L),
          "state": cc.ClaudeCodeAdapter().session_state("s-1"), "link": cc.ClaudeCodeAdapter().link_mark(R, L)}
+elif scenario == "end-future":     # reloj atrasado: la marca nació "en el futuro"
+    write_mark("s-1", started_at="2099-01-01T00:00:00Z")
+    end("s-1")
+    m = mark("s-1")
+    f = {"ok": m is not None and m["ended_at"] == "2099-01-01T00:00:00Z"}
+elif scenario == "start-predir":   # sessions ya existe y está abierta
+    os.makedirs(SESS, mode=0o755); os.chmod(SESS, 0o755)
+    start("s-1")
+    f = {"dir_mode": oct(stat.S_IMODE(os.stat(SESS).st_mode))}
 elif scenario == "end-nomark":
     r = end("s-1")
     f = {"files": files(), "rc": r.returncode}
@@ -186,6 +195,7 @@ es '"alive"' "session_state de esa sesión es alive" start state
 es true "un BK_RUN_ID o BK_LEASE_ID inválido se escribe null" start-env bad
 es true "sin BK_RUN_ID ni BK_LEASE_ID (sesión que no lanzó bk) se escribe null" start-env none
 es '[]' "un session_id que no pasa SESSION_ID no escribe marca" start-badsid files
+es '"0o700"' "una carpeta sessions que ya existía abierta (0755) queda en 0700" start-predir dir_mode
 es true "un segundo SessionStart del mismo proceso y sesión conserva started_at" start-twice kept
 es true "una marca vieja de otro proceso con ese session_id se reemplaza" start-stale replaced
 
@@ -198,6 +208,7 @@ es true "SessionEnd no cambia PID, run_id ni lease_id" end same
 es '"unknown"' "SessionEnd con el proceso vivo: session_state es unknown (no se libera)" end state
 es null "una marca terminada ya no se enlaza" end link
 es '[]' "SessionEnd sin marca previa no crea una" end-nomark files
+es true "SessionEnd con started_at en el futuro (reloj atrasado): ended_at no queda antes y la marca sigue válida" end-future ok
 es true "un segundo SessionEnd conserva el primer ended_at" end-twice kept
 es true "SessionEnd con una marca de otra hora de inicio no la toca" end-other untouched
 es null "/clear: SessionEnd de la vieja y SessionStart de la nueva no se enlaza" clear link

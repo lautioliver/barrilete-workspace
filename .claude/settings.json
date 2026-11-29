@@ -18,6 +18,15 @@
             "command": "python3 \"$(git rev-parse --path-format=absolute --git-common-dir)/../lib/land.py\" hook"
           }
         ]
+      },
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"${CLAUDE_PROJECT_DIR:-.}/scripts/agents/implementer_guard.py\"; [ -f \"$f\" ] || f=\"$(git rev-parse --show-toplevel 2>/dev/null)/scripts/agents/implementer_guard.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
+          }
+        ]
       }
     ],
     "PostToolUse": [
@@ -48,6 +57,14 @@
             "command": "[ -n \"${BK_TASK_DIR:-}\" ] || exit 0; f=\"${CLAUDE_PROJECT_DIR:-.}/scripts/agents/task_events.py\"; [ -f \"$f\" ] || f=\"$(git rev-parse --show-toplevel 2>/dev/null)/scripts/agents/task_events.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"${CLAUDE_PROJECT_DIR:-.}/scripts/agents/session_mark.py\"; [ -f \"$f\" ] || f=\"$(git rev-parse --show-toplevel 2>/dev/null)/scripts/agents/session_mark.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
+          }
+        ]
       }
     ],
     "UserPromptSubmit": [
@@ -66,6 +83,16 @@
           {
             "type": "command",
             "command": "[ -n \"${BK_TASK_DIR:-}\" ] || exit 0; f=\"${CLAUDE_PROJECT_DIR:-.}/scripts/agents/task_events.py\"; [ -f \"$f\" ] || f=\"$(git rev-parse --show-toplevel 2>/dev/null)/scripts/agents/task_events.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"${CLAUDE_PROJECT_DIR:-.}/scripts/agents/session_mark.py\"; [ -f \"$f\" ] || f=\"$(git rev-parse --show-toplevel 2>/dev/null)/scripts/agents/session_mark.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\""
           }
         ]
       }
