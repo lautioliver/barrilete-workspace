@@ -41,17 +41,17 @@ store, hook = sys.argv[1:]
 now = datetime.now(timezone.utc)
 iso = lambda m: (now - timedelta(minutes=m)).isoformat(timespec="seconds").replace("+00:00", "Z")
 u = lambda: str(uuid.uuid4())
-def asg(num, role="implementer", kind="issue"):
+def asg(num, role="implementer", kind="issue", provider="claude", model="anthropic/sonnet"):
     return {"task_id": u(), "lease_id": u(), "resource_kind": kind, "resource_number": num, "task_type": "feature",
-            "area": "herdr", "priority": "normal", "critical": False, "risk_flags": [], "provider": "claude",
-            "model_id": "anthropic/sonnet", "harness": "claude-code", "role": role, "worktree": f"/wt/{num}"}
+            "area": "herdr", "priority": "normal", "critical": False, "risk_flags": [], "provider": provider,
+            "model_id": model, "harness": "claude-code", "role": role, "worktree": f"/wt/{num}"}
 def lease(status, sid=None, started=None, beat=None, stale=None, ended=None):
     run = started is not None
     return {"status": status, "pid": 4242 if run else None, "process_start": "x" if run else None,
             "session_id": sid if run else None, "started_at": iso(started) if run else None,
             "last_heartbeat_at": iso(beat) if run else None, "stale_at": iso(stale) if stale is not None else None,
             "ended_at": iso(ended) if ended is not None else None}
-a = [asg(38), asg(39), asg(40), asg(66, "reviewer", "pr")]
+a = [asg(38, model="anthropic/haiku"), asg(39), asg(40), asg(66, "reviewer", "pr", "codex", "openai/gpt-5.5")]
 c = [asg(42)]
 p = [asg(41)]
 ra, rc, rp = u(), u(), u()
@@ -98,6 +98,11 @@ tap_check $? "apv: el plan pendiente espera tu approve; la línea del plan dice 
 [ "$(printf '%s' "$out" | q '(d["slots"], N["sup"]["line"], N["you"]["line"])')" = "([2, 3], '2/3 slots', '2 te esperan')" ]
 tap_check $? "apv: el stale retiene su slot (2/3) y vos tenés dos cosas esperando" "$(printf '%s' "$out" | q '(d["slots"], N["sup"]["line"], N["you"]["line"])')"
 
+[ "$(printf '%s' "$out" | q '(N["'"$L38"'"]["models"], N["'"$L39"'"]["models"][0]["text"])')" = "([{'provider': 'claude', 'text': 'claude · haiku'}], 'claude · sonnet')" ]
+tap_check $? "apv: cada tarea lleva la etiqueta proveedor · modelo" "$(printf '%s' "$out" | q 'N["'"$L38"'"].get("models")')"
+[ "$(printf '%s' "$out" | q 'N["'"$PA"'"]["models"]')" = "[{'provider': 'claude', 'text': 'haiku · sonnet'}, {'provider': 'codex', 'text': 'gpt-5.5'}]" ]
+tap_check $? "apv: el plan lleva los modelos de sus tareas, uno por proveedor y sin repetir" "$(printf '%s' "$out" | q 'N["'"$PA"'"].get("models")')"
+
 # Si el hook dice que trabaja, ya no te pregunta
 python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["state"]="working"; json.dump(d, open(p,"w"))' "$BK_STATE_DIR/sid-ask.json"
 out=$(trap - ERR; apv | q 'N["'"$L38"'"]["state"]') || true
@@ -123,7 +128,7 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 const src = fs.readFileSync(process.argv[2], 'utf8').replace(/^import [\s\S]*?;$/gm, '')
   .replace(/export default class Apv extends View/, 'class Apv').replace(/export function/g, 'function');
-const { layout, edges, fit, splitLabel } = new Function('View', src + '\nreturn { layout, edges, fit, splitLabel };')(class {});
+const { layout, edges, fit, splitLabel, providerColor } = new Function('View', src + '\nreturn { layout, edges, fit, splitLabel, providerColor };')(class {});
 const nodes = [
   { id: 'you', parent: null, col: 0 }, { id: 'sup', parent: 'you', col: 1 },
   { id: 'p', parent: 'sup', col: 2 }, { id: 'a', parent: 'p', col: 3, edge: { text: 'te pregunta', tone: 'ask' } },
@@ -155,10 +160,13 @@ const wide = layout(nodes, 200, 100, 1200);
 assert.ok(wide.pos.a.x > 14 && wide.pos.b.x + 200 < 1200 - 14, 'si sobra ancho, el árbol queda centrado');
 assert.equal(wide.pos.b.x - wide.pos.a.x, 218, 'las columnas usan el ancho calculado');
 assert.deepEqual(splitLabel('lease reservado'), { at: '', what: 'lease reservado' }, 'sin hora, la línea no lleva nada');
+const th = { ansi11: 'naranja', ansi2: 'verde', ansi4: 'azul', dim: 'gris' };
+assert.deepEqual(['claude', 'codex', 'agy', 'unknown'].map((p) => providerColor(th, p)), ['naranja', 'verde', 'azul', 'gris'],
+  'la etiqueta del modelo toma el color de su proveedor; uno desconocido, gris');
 process.stdout.write('ok');
 JS
 ) || true
 [ "$out" = ok ]
-tap_check $? "apv.js: el árbol vertical ubica hojas, padres, barras, tramos y horas" "$out"
+tap_check $? "apv.js: el árbol vertical ubica hojas, padres, barras, tramos y horas; el color de cada proveedor" "$out"
 
 tap_done

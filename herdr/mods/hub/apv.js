@@ -16,6 +16,12 @@ const W_MIN = 150, W_MAX = 230, HGAP = 18; // ancho de las cajas: el que entre, 
 const LEVEL = 84, LEVEL_MAX = 130;        // alto de cada nivel: crece hasta llenar el panel
 const DRAWER = 270;
 const LEVELS = ["vos", "supervisor", "plan", "implementadores", "revisión"];
+// El color de la etiqueta del modelo, por proveedor (los de lib/supervisor.py PROVIDERS); otro, gris
+const PROVIDER = { claude: "ansi11", codex: "ansi2", agy: "ansi4" };
+
+export function providerColor(t, provider) {
+  return t[PROVIDER[provider]] ?? t.dim;
+}
 
 // El ancho de las cajas y el alto de los niveles para que `leaves` hojas y los 5 niveles llenen el lienzo
 export function fit(leaves, availW, availH) {
@@ -162,8 +168,15 @@ export default class Apv extends View {
       .on_click((_e, cx) => { if (this.sel === n.id) { const term = this.terminalOf(n); if (term) { this.close(); reveal(term); return; } } this.sel = n.id; cx.notify(); })
       .child(h_flex().gap(6).items_center().text_size(12).font_semibold().text_color(t.foreground)
         .child(dot).child(div().min_w(0).truncate().child(n.title))
-        .when(Boolean(n.small), (el) => el.child(div().flex_1()).child(div().flex_none().text_size(10).text_color(t.dim).child(n.small))))
+        .when(Boolean(n.small), (el) => el.child(div().flex_1()).child(div().flex_none().text_size(10).text_color(t.dim).child(n.small)))
+        .when(Boolean(n.models?.length), (el) => el.child(div().flex_1()).children(this.tags(t, n.models))))
       .child(div().truncate().text_size(10.5).text_color(n.state === "ask" ? t.blocked : t.muted).child(n.line ?? ""));
+  }
+
+  // Las etiquetas del modelo: fondo del color del proveedor, texto del fondo del panel
+  tags(t, models) {
+    return (models ?? []).map((m) => div().flex_none().px(5).rounded(4).bg(providerColor(t, m.provider))
+      .text_size(10).font_semibold().text_color(t.background).child(m.text));
   }
 
   lines(t, es) {
@@ -192,6 +205,7 @@ export default class Apv extends View {
       .child(h_flex().gap(8).items_center().child(div().size(8).rounded_full().bg(this.color(t, n.state)))
         .child(div().text_size(16).font_bold().text_color(t.foreground).child(n.title))
         .when(Boolean(n.small), (el) => el.child(div().text_size(12).text_color(t.dim).child(n.small))))
+      .when(Boolean(n.models?.length), (el) => el.child(h_flex().gap(4).flex_wrap().children(this.tags(t, n.models))))
       .child(v_flex().gap(2).children((n.meta ?? []).map((m) => div().truncate().text_size(11).text_color(t.muted).child(m))))
       .child(div().text_size(11).text_color(term ? t.accent : t.dim).child(term ? "enter: ir a su terminal" : n.pane === undefined ? "" : "sin terminal enlazada"))
       .child(div().pt(4).text_size(10).font_semibold().text_color(t.dim).child("HISTORIAL"))

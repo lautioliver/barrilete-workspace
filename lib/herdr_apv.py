@@ -68,6 +68,21 @@ def model(a):
     return a["model_id"].rsplit("/", 1)[-1]
 
 
+def task_models(a):
+    """La etiqueta de una tarea: su proveedor (que da el color) y «proveedor · modelo»."""
+    return [{"provider": a["provider"], "text": f"{a['provider']} · {model(a)}"}]
+
+
+def plan_models(assignments):
+    """Las etiquetas de un plan: una por proveedor, con los modelos de sus tareas sin repetir y en orden."""
+    by = {}
+    for a in assignments:
+        ms = by.setdefault(a["provider"], [])
+        if model(a) not in ms:
+            ms.append(model(a))
+    return [{"provider": p, "text": " · ".join(ms)} for p, ms in by.items()]
+
+
 def sessions_by_sid():
     out = {}
     for pane, st in A.local_states().items():
@@ -120,7 +135,8 @@ def snapshot(now=None):
         pstate = {"pending": "ask", "queued": "idle", "reserved": "working", "closed": "done"}.get(record["status"], "idle")
         nums = " ".join(resource(a) for a in plan["assignments"])
         nodes.append({
-            "id": "plan-" + rid, "parent": "sup", "col": 2, "state": pstate, "title": "Plan", "small": short(rid),
+            "id": "plan-" + rid, "parent": "sup", "col": 2, "state": pstate, "title": "Plan", "small": "",
+            "models": plan_models(plan["assignments"]),
             "line": {"pending": "espera tu bk approve", "queued": "en cola · " + nums}.get(record["status"], nums),
             "role": "plan del supervisor", "meta": [rid, f"{len(plan['assignments'])} asignaciones · {record['status']}"],
             "edge": {"text": f"{hhmm(parse(last['ts']))} {PLAN_EVENT[last['kind']]}" if last else record["status"],
@@ -152,7 +168,7 @@ def snapshot(now=None):
             first = max(hist, key=lambda h: h["t"]) if hist else None
             nodes.append({
                 "id": "lease-" + a["lease_id"], "parent": "plan-" + rid, "col": 3 if a["role"] in IMPLEMENTERS else 4,
-                "state": st, "title": resource(a), "small": model(a), "line": line, "pane": pane,
+                "state": st, "title": resource(a), "small": "", "models": task_models(a), "line": line, "pane": pane,
                 "role": a["role"] + ("" if a["role"] in IMPLEMENTERS else " · sin slot"),
                 "meta": [f"{a['provider']} · {a['model_id']} · {a['harness']}", f"lease {lease['status']}",
                          ("latido " + ago(beat, now)) if beat else "sin latido todavía", a["worktree"]],
@@ -183,36 +199,36 @@ def demo(now=None):
         {"id": "you", "parent": None, "col": 0, "state": "human", "title": "Vos", "small": "", "line": "1 te espera",
          "role": "persona", "meta": ["bk say y bk approve, desde tu terminal"],
          "history": [ev(9, "#41 te pregunta", "hook · agent_state", "ask"), ev(14, "bk approve p-0412", "events.jsonl · plan.approved", "hot")]},
-        {"id": "sup", "parent": "you", "col": 1, "state": "idle", "title": "Supervisor", "small": "codex",
+        {"id": "sup", "parent": "you", "col": 1, "state": "idle", "title": "Supervisor", "small": "", "models": [{"provider": "codex", "text": "codex · gpt-5.5"}],
          "line": "3/3 slots · cola 1", "role": "supervisor", "meta": ["codex · gpt-5.5", "3/3 slots · revisión 1/1 · cola #40"],
          "edge": {"text": f"{at(14)} aprobaste el plan", "tone": ""},
          "history": [ev(2, "lease.started · revisor #66", "events.jsonl", "hot"), ev(4, "lease.stale · heartbeat_timeout", "events.jsonl", "warn"),
                      ev(12, "lease.started · #41", "events.jsonl", "hot"), ev(13, "lease.started · #38 #39", "events.jsonl", "hot"),
                      ev(14, "plan.approved · human_approved", "events.jsonl", "hot")]},
-        {"id": "opus", "parent": "sup", "col": 2, "state": "working", "title": "Orquestador", "small": "opus",
+        {"id": "opus", "parent": "sup", "col": 2, "state": "working", "title": "Orquestador", "small": "", "models": [{"provider": "claude", "text": "sonnet · haiku"}],
          "line": "#39 #41 · espera revisión", "role": "orquestador (con #41/#42; hoy, el plan)", "meta": ["claude · opus · sin slot", "plan p-0412"],
          "edge": {"text": f"{at(13)} reservó #39 #41", "tone": ""},
          "history": [ev(2, "lanzó el revisor a PR #66", "bk run", ""), ev(2, "#39: bk done pr 66", "task_events", "hot"),
                      ev(12, "bk run 41", "bk run", ""), ev(13, "bk run 39", "bk run", "")]},
-        {"id": "agy", "parent": "sup", "col": 2, "state": "working", "title": "Orquestador", "small": "agy",
+        {"id": "agy", "parent": "sup", "col": 2, "state": "working", "title": "Orquestador", "small": "", "models": [{"provider": "agy", "text": "gemini"}],
          "line": "#38 · #40 en cola", "role": "orquestador (con #41/#42; hoy, el plan)", "meta": ["agy · neon · sin slot", "plan p-0413"],
          "edge": {"text": f"{at(13)} reservó #38", "tone": ""},
          "history": [ev(4, "lease.stale #38", "events.jsonl", "warn"), ev(13, "bk run 38", "bk run", "")]},
-        {"id": "i39", "parent": "opus", "col": 3, "state": "done", "title": "#39", "small": "sonnet", "line": "✓ pr 66",
+        {"id": "i39", "parent": "opus", "col": 3, "state": "done", "title": "#39", "small": "", "models": [{"provider": "claude", "text": "claude · sonnet"}], "line": "✓ pr 66",
          "role": "implementer · slot 1", "meta": ["claude · sonnet · claude-code", "lease completed", "adaptador de Claude Code"],
          "edge": {"text": f"{at(13)} bk run 39", "tone": ""},
          "history": [ev(2, "bk done pr 66", "task_events", "hot"), ev(3, "14 casos nuevos en test_supervisor.sh", "hook · agent_state"),
                      ev(13, "lease_started", "state.json", "hot")]},
-        {"id": "i41", "parent": "opus", "col": 3, "state": "ask", "title": "#41", "small": "haiku", "line": "? te pregunta",
+        {"id": "i41", "parent": "opus", "col": 3, "state": "ask", "title": "#41", "small": "", "models": [{"provider": "claude", "text": "claude · haiku"}], "line": "? te pregunta",
          "role": "implementer-light · slot 3", "meta": ["claude · haiku · claude-code", "lease running · latido recién", "enmiendas a ADR-004/005", "esperándote hace 9 min"],
          "edge": {"text": f"{at(9)} te pregunta", "tone": "ask"},
          "history": [ev(9, "te pregunta (el texto de la pregunta todavía no tiene fuente)", "hook · agent_state", "ask"),
                      ev(11, "leyendo docs/decisions/kit/ADR-004", "hook · agent_state"), ev(12, "lease_started", "state.json", "hot")]},
-        {"id": "rev", "parent": "i39", "col": 4, "state": "working", "title": "Revisor", "small": "sonnet",
+        {"id": "rev", "parent": "i39", "col": 4, "state": "working", "title": "Revisor", "small": "", "models": [{"provider": "claude", "text": "claude · sonnet"}],
          "line": "PR #66", "role": "reviewer · sin slot · 1 por PR", "meta": ["claude · sonnet · claude-code", "lease running"],
          "edge": {"text": f"{at(2)} PR #66 → revisor", "tone": "hot"},
          "history": [ev(1, "leyendo lib/supervisor.py", "hook · agent_state"), ev(2, "lease_started", "state.json", "hot")]},
-        {"id": "i38", "parent": "agy", "col": 3, "state": "stale", "title": "#38", "small": "agy", "line": "sin latido 6 min",
+        {"id": "i38", "parent": "agy", "col": 3, "state": "stale", "title": "#38", "small": "", "models": [{"provider": "agy", "text": "agy · gemini"}], "line": "sin latido 6 min",
          "role": "implementer · slot 2", "meta": ["agy · gemini · agy", "lease stale: retiene issue y slot", "bk supervisor reconcile"],
          "edge": {"text": f"{at(4)} lease_stale", "tone": "warn"},
          "history": [ev(4, "lease_stale · 5 min sin latido", "state.json", "warn"), ev(9, "último latido", "state.json"),
