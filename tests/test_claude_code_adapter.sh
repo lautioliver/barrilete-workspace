@@ -49,7 +49,7 @@ try:
     elif cmd == "lease":      # lease <run> <step>: ciclo real de supervisor.py con el adaptador registrado acá
         sv.HARNESS_ADAPTERS["claude-code"] = cc.ClaudeCodeAdapter()
         sv.require_terminal = lambda action: None
-        sv.require_human = lambda action: None
+        sv.require_human = lambda action, run_id: None
         name, step = args
         if step == "plan":
             builtins.input = lambda prompt: f"APROBAR {rid(name)}"
