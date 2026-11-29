@@ -8,8 +8,9 @@ Lo propio de Agy (evidencia de agy 1.5.18 en ADR-003):
   `BK_RUN_ID` y `BK_LEASE_ID`: tener el lease no alcanza para atribuir una marca a la sesión principal. Sin
   señal (`is_main` por defecto) no se enlaza ninguna marca y toda sesión es "unknown": el lease sigue `reserved`
   con issue y slot. La señal candidata es `launched_main`: el `conversation_id` que informa el proceso que lanzó
-  bk, cruzado con el PID de ese proceso (agy 1.5.19, dos corridas headless; ver tests/fixtures/agy/). No cubre
-  el modo interactivo, y el `init` temprano de stream-json falta medirlo en vivo.
+  bk (`init_conversation` en stream-json, temprano; `conversation_of` en la salida JSON, al final), cruzado con
+  el PID de ese proceso (agy 1.5.19, tres corridas headless; ver tests/fixtures/agy/). No cubre el modo
+  interactivo.
 - No hay evento de fin de sesión (`Stop` es por turno): solo la ausencia del proceso `agy` prueba el fin, y una
   marca con `ended_at` no es de este harness.
 - El modelo es el `modelName` que trae cada hook, tal cual, o "unknown". Puede cambiar dentro de una sesión, así
@@ -18,6 +19,7 @@ Lo propio de Agy (evidencia de agy 1.5.18 en ADR-003):
 La lectura de las marcas (ruta, JSON, escritura atómica) es genérica y la trae #39: acá llega por `read_mark` y
 `list_sessions`. Este módulo no se registra en `supervisor.HARNESS_ADAPTERS` ni agrega "agy" a `HARNESSES`.
 """
+import json
 import os
 import re
 import subprocess
@@ -29,6 +31,7 @@ MARK_SCHEMA = 1
 MARK_KEYS = {"schema", "harness", "session_id", "pid", "process_start", "started_at", "ended_at",
              "run_id", "lease_id"}
 PS_ENV = {"PATH": "/bin:/usr/bin", "LC_ALL": "C", "TZ": "UTC"}  # el mismo que supervisor.process_start_time
+MAX_INIT_BYTES = 4096
 MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}")
 
 
@@ -97,22 +100,33 @@ def conversation_of(output):
     """El `conversation_id` de la salida del proceso que lanzó bk, o None si falta. Una marca solo existe con un
     id válido (valid_mark), así que uno inválido no enlaza nada.
 
-    Sirve el resultado de `--output-format json` (verificado con agy 1.5.19: llega al final, coincide con el
-    `SessionStart` del padre y no con el del hijo) y el evento `init` de `--output-format stream-json`
-    (documentado con `conversation_id` arriba, sin medir en vivo). No cubre el modo interactivo."""
+    Es para el resultado de `--output-format json` (verificado con agy 1.5.19: llega al final, coincide con el
+    `SessionStart` del padre y no con el del hijo). En stream-json, la identidad temprana sale solo de
+    `init_conversation`. No cubre el modo interactivo."""
     cid = output.get("conversation_id") if isinstance(output, dict) else None
     return cid if isinstance(cid, str) else None
 
 
-def init_conversation(stream):  # stub del rojo: toma el primer conversation_id que aparezca
-    import json
+def init_conversation(stream):
+    """El `conversation_id` del evento `init` de `--output-format stream-json`, o None.
+
+    `stream` son las líneas del stdout que abrió el lanzador para el proceso agy que lanzó (no un archivo ni otra
+    fuente). Solo vale si la primera línea es ese `init` (`{"event": "init", "conversation_id": …}`): lee esa
+    sola línea y deja el resto al lanzador. Verificado con agy 1.5.19 en headless (2026-11-29, tercera corrida):
+    el `init` llegó 64,4 ms antes del `SessionStart` del padre y unos 6 s antes del del hijo, y su id coincidió
+    con el del padre y el del resultado, no con el del hijo. Cualquier otra cosa da None y el lease sigue
+    `reserved`. No cubre el modo interactivo."""
     for line in stream:
+        if len(line) > MAX_INIT_BYTES:
+            return None
         try:
             event = json.loads(line)
         except ValueError:
-            continue
-        if isinstance(event, dict) and isinstance(event.get("conversation_id"), str):
-            return event["conversation_id"]
+            return None
+        if not isinstance(event, dict) or event.get("event") != "init":
+            return None
+        cid = event.get("conversation_id")
+        return cid if isinstance(cid, str) and supervisor.SESSION_ID.fullmatch(cid) else None
     return None
 
 
