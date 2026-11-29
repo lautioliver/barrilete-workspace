@@ -453,7 +453,8 @@ plan aprobado. Reclama el lease antes de crear el proceso. Para Agy headless, en
 `stream-json` con su marca de sesión principal y comprueba PID y hora de inicio. Si falta evidencia, el lease
 conserva issue y slot y `bk supervisor reconcile` informa el caso en `needs_human`. Esta entrada permanece cerrada
 mientras se completan las barandas del ADR-003. `/orchestrate` usa esta entrada cuando despacha una asignación
-de Agy de un plan aprobado por el supervisor, con el worktree y el lease de esa asignación.
+de Agy de un plan aprobado por el supervisor, con el worktree y el lease de esa asignación. Herdr comparte el estado de los
+agentes entre máquinas. El store y el bus del supervisor quedan en la máquina que reserva el lease.
 
 ## Retroalimentación (`bk learn`)
 `bk routing dispatch` y `bk routing outcome` leen un objeto JSON por stdin y anexan eventos validados al store local
