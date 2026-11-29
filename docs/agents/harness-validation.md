@@ -8,8 +8,8 @@ Cada harness tiene una sección con esta forma. Separá siempre tres cosas: **ve
 
 - Criterio de aceptación de #37: registro por harness y versión; cada rodeo con arreglo y test, o harness deshabilitado; pruebas sin tocar la instalación real.
 - #56 (cierre de `bk _do` y `bk _do_run`): **mergeado en `main` (68525be)**. Bloqueo #45 resuelto.
-- #57 (confirmación humana por el mecanismo del sistema antes del efecto): implementado en `claude/57-confirmacion-humana-del-sistema`, PR #59 en borrador. Pendiente: el check `labels` de #59 (falta el bloque de rojo de `red.sh`), el test rojo que reproduce el destino demasiado largo en `bk say` (en curso en una copia temporal, Codex), y el diálogo real. El bloqueo #57 sigue abierto hasta que #59 entre.
-- Segunda capa (`bin/bk` → `lib/human_cli.py`): el árbol de procesos se valida con pruebas; la confirmación se valida con stub y con el helper real de macOS (ver evidencia de #57). Sin validar: la cancelación interactiva real.
+- #57 (confirmación humana por el mecanismo del sistema antes del efecto): implementado en `claude/57-confirmacion-humana-del-sistema`, PR #59 en borrador, head `a3f06e5` con CI verde. La cancelación y la confirmación reales de `bk say` están verificadas (ver Evidencia de #57). Pendiente para entrar: el bloque de rojo de `red.sh` que Codex publicó en `407fc82` (el check `labels` ya pasó) y la revisión del PR.
+- Segunda capa (`bin/bk` → `lib/human_cli.py`): el árbol de procesos se valida con pruebas; la confirmación se valida con stub, con el helper real de macOS y con la cancelación y confirmación reales de `bk say` (#59). Sin validar: recorridos reales de cada harness.
 
 ## Estado por harness (explícito)
 
@@ -17,7 +17,7 @@ Cada harness tiene una sección con esta forma. Separá siempre tres cosas: **ve
 |---|---|---|---|---|
 | Claude Code | 2.1.332 | Parcial: 9 casos con stub `bk` en PATH | Corrida headless del 28-11; hook niega 1-3, 5-7; pasan 4 (script), 8 (`python3 -c`), 9 (`--dry-run`) | Repetir con el `bin/bk` real en entorno temporal; decidir 4, 8 y 9 |
 | Codex | 0.170.0 | Sin corridas | Ninguna | `CODEX_HOME` temporal con trust de hooks; aprobación humana pendiente |
-| Agy | 1.5.18 | Diagnóstico de sesión principal (reportado por Codex): sin corridas de barandas | Sin detalle en el repo ni en GitHub (#37, #57, #59); pendiente de incorporar el texto del diagnóstico | Separar el diagnóstico de sesión principal de las barandas (hooks); confirmar si Agy tiene hooks o guardrails equivalentes; aprobación humana pendiente |
+| Agy | 1.5.19 (modelo `gemini-4-carbon-medium`) | Diagnóstico headless verificado de la sesión principal (#38). No es prueba de barandas | Tres corridas aisladas con sandbox, hooks en carpetas temporales y stream-json. Salida 0 y SUCCESS. El evento `init` de la salida llegó antes que el `SessionStart` principal (64.4 ms) y que el del subagente hijo (6031.0 ms); su `conversation_id` coincide con la marca principal y difiere del hijo; los dos hooks tienen como PPID el PID del Agy lanzado | Barandas de Agy (hooks, guardrails) sin probar; un `SessionStart` aislado no identifica a la principal, solo el `init` temprano del mismo proceso |
 
 ## Evidencia de #57 (helper real de macOS)
 
@@ -36,7 +36,7 @@ Cada harness tiene una sección con esta forma. Separá siempre tres cosas: **ve
 | Simulación | Stub o fake, sin diálogo real | `HC_STUB` en `tests/test_herdr.sh`; `test_human_confirm.py` | Hecho |
 | Árbol de procesos | `human_cli.reason()` con árbol falso | `tests/test_human_cli.sh` | Hecho |
 
-Pendiente, sin lanzar nada hasta tener aprobación humana: corridas con Codex y Agy; diálogo real de cancelación; repetir Claude Code con `bin/bk` real en entorno temporal.
+Pendiente, sin lanzar nada hasta tener aprobación humana: corridas de Codex y de barandas de Agy; repetir Claude Code con `bin/bk` real en entorno temporal.
 
 ## Plantilla por harness
 
