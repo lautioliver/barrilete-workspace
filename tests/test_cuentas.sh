@@ -5,6 +5,7 @@
 # Lo de la cuenta por espacio en sí lo prueba tests/test_herdr_cuenta_espacio.sh.
 # Con un Herdr falso (tests/herdr_fake.py) y claude/codex falsos: nada toca tu Herdr, tus cuentas ni el llavero.
 set -u
+exec </dev/null   # bk chat pregunta el proveedor si ve una terminal: corrido a mano, el test se quedaba esperando
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 TMP=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "$TMP"' EXIT
 unset TMUX TMUX_PANE HC_TERMINAL_ID BK_BACKEND BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_ACCOUNT_CODEX CLAUDE_CONFIG_DIR CODEX_HOME \

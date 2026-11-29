@@ -4,6 +4,7 @@
 # archivo y anotan lo que les piden; también un tmux, un gh y un open falsos. Nada toca el Herdr
 # real ni tu config: HOME es un directorio temporal.
 set -u
+exec </dev/null   # bk chat pregunta el proveedor si ve una terminal: corrido a mano, el test se quedaba esperando
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 TMP=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "$TMP"' EXIT
 unset TMUX TMUX_PANE HC_TERMINAL_ID BK_BACKEND BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_TASK_DIR BK_PROJECT BK_WS_NAME \

@@ -11,6 +11,7 @@ export PYTHONPYCACHEPREFIX="${TMPDIR:-/tmp}/bk-checks-pycache"
 for f in lib/*.py; do python3 -m py_compile "$f" || rc=1; done
 # Un test que corre su función bk con env, command, exec, xargs o sh -c ejecuta el bk real (pasó el 2026-11-10)
 python3 lib/check_test_fns.py tests/*.sh || rc=1
-for t in tests/test_*.sh; do [ -f "$t" ] && { bash "$t" >/dev/null 2>&1 || { echo "falló $t"; rc=1; }; }; done
+# Sin la terminal de quien corre los checks: un test que pregunta algo (el menú de bk chat) no se queda esperando
+for t in tests/test_*.sh; do [ -f "$t" ] && { bash "$t" </dev/null >/dev/null 2>&1 || { echo "falló $t"; rc=1; }; }; done
 [ $rc -eq 0 ] && echo "checks ok"
 exit $rc

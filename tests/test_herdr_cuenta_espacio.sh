@@ -2,6 +2,7 @@
 # bk account use con Herdr: la cuenta va por espacio (el proyecto), no por sesión de tmux. bk ve un herdr-app y un hc
 # falsos (tests/herdr_fake.py); las cuentas, el estado y HOME están en una carpeta temporal. Nada toca Herdr ni tu config.
 set -u
+exec </dev/null   # bk chat pregunta el proveedor si ve una terminal: corrido a mano, el test se quedaba esperando
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 TMP=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "$TMP"' EXIT
 unset TMUX TMUX_PANE HC_TERMINAL_ID BK_BACKEND BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_ACCOUNT_CODEX BK_TASK_DIR BK_PROJECT BK_WS_NAME \
