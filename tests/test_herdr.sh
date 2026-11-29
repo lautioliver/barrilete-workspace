@@ -149,7 +149,7 @@ check_eq "$(grep -c 'hola confirmado' "$TMP/confirm.log")" "0" "bk say --now i7:
 check_eq "$(cat "$TMP/confirm.log")" "bk say i7" "bk say --now i7: el destino confirmado es la ventana resuelta"
 check_eq "$(log | grep -c send)" "1" "bk say --now i7 confirmado: escribe una vez"
 : >"$TMP/confirm.log"; : >"$HD_FAKE/log"; out=$(hbk say --now "destino automatico" 2>&1); rc=$?
-check_eq "$rc $(wc -l <"$TMP/confirm.log" | tr -d ' ') $(log | grep -c send) $(has "$out" "te esperan")" "1 0 0 si" "bk say automático ambiguo: no confirma ni escribe, y lista a quién"
+check_eq "$rc $(wc -l <"$TMP/confirm.log" | tr -d ' ') $(log | grep -c send) $(has "$out" "te esperan")" "3 0 0 si" "bk say automático ambiguo: sale con 3, no confirma ni escribe, y lista a quién"
 : >"$TMP/confirm.log"; : >"$HD_FAKE/log"; out=$(HC_STUB=cancel hbk say --now i7 "no debe salir" 2>&1); rc=$?
 check_eq "$rc $(log | grep -c send) $(grep -c 'no debe salir' "$HD_FAKE/log" 2>/dev/null) $(has "$out" "confirmación denegada")" "1 0 0 si" "bk say cancelado: no escribe, no encola y lo dice"
 # #69: cancelado con el agente trabajando (sin --now) tampoco encola: el _drain de abajo solo escribe "para después"
