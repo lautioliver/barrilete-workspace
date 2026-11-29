@@ -11,6 +11,13 @@ TMP=$(mktemp -d); tap_at_exit 'rm -rf "$TMP"'
 export XDG_STATE_HOME="$TMP/state" BK_STATE_DIR="$TMP/hook" PYTHONPYCACHEPREFIX="$TMP/pycache"
 mkdir -p "$BK_STATE_DIR"
 STORE="$XDG_STATE_HOME/bk/supervisor"
+# Un hc falso: «read» imprime $TMP/screen y cualquier otra cosa se anota en $TMP/hc.log (no hay terminal real)
+cat >"$TMP/hc" <<'SH'
+#!/bin/sh
+if [ "$1" = read ]; then cat "$(dirname "$0")/screen" 2>/dev/null; else echo "$*" >>"$(dirname "$0")/hc.log"; fi
+SH
+chmod +x "$TMP/hc"; : >"$TMP/screen"
+export BK_HC="$TMP/hc"
 apv() { python3 "$ROOT/lib/herdr_apv.py" "$@"; }
 q() {   # $1: expresión sobre d (el JSON) y N (nodos por id); sin JSON o con un error imprime ERROR (el caso falla, no corta)
   python3 -c 'import json,sys
@@ -26,6 +33,59 @@ out=$(apv --demo)
 tap_check $? "apv --demo: los ids de la escena de ejemplo"
 [ "$(printf '%s' "$out" | q '(d["demo"], [n["id"] for n in d["nodes"] if n["state"] == "ask"])')" = "(True, ['i41'])" ]
 tap_check $? "apv --demo: marca demo y una sola caja ask (#41)"
+
+# La pantalla de una pregunta de Claude Code (copiada del formato real): pestañas, la pregunta, opciones con
+# descripción y las dos que piden escribir. Arriba, una lista numerada de la charla que no es del menú.
+cat >"$TMP/screen" <<'TXT'
+● Hice esto:
+  1. una lista de la charla
+  2. que no es una opción
+────────────────────────────────────────
+←  ☐ Permisos  ☐ Sin latido  ✔ Submit  →
+
+│ ¿La bandeja deja aprobar permisos
+│ con una tecla?
+
+❯ 1. Solo mostrar (Recomendado)
+     Para aprobarlo vas a su terminal.
+  2. Sí, 1-3 también
+     1 sí, 3 no.
+  3. Type something.
+────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · Tab/Arrow keys to navigate · Esc to cancel
+TXT
+pq() { python3 -c 'import sys,json; sys.path.insert(0, sys.argv[1]); import herdr_apv as H
+print(eval(sys.argv[2], {"H": H, "T": open(sys.argv[3]).read()}))' "$ROOT/lib" "$1" "$TMP/screen"; }
+[ "$(pq 'H.parse_question(T)["tabs"], H.parse_question(T)["question"]')" = "(['Permisos', 'Sin latido', 'Submit'], '¿La bandeja deja aprobar permisos con una tecla?')" ]
+tap_check $? "parse_question: las pestañas y la pregunta de varias líneas" "$(pq 'H.parse_question(T)')"
+[ "$(pq '[(o["n"], o["label"], o["desc"], o["free"]) for o in H.parse_question(T)["options"]]')" = "[(1, 'Solo mostrar (Recomendado)', 'Para aprobarlo vas a su terminal.', False), (2, 'Sí, 1-3 también', '1 sí, 3 no.', False), (3, 'Type something.', '', True), (4, 'Chat about this', '', True)]" ]
+tap_check $? "parse_question: las opciones con su descripción; las que piden escribir, marcadas" "$(pq 'H.parse_question(T)')"
+[ "$(pq '[o["label"] for o in H.parse_question("charla\n  1. de la charla\ntexto\nReady to submit?\n\n❯ 1. Submit answers\n  2. Cancel\n\nEnter to select · Esc to cancel")["options"]]')" = "['Submit answers', 'Cancel']" ]
+tap_check $? "parse_question: sin bloque de pregunta, no levanta listas de la charla"
+[ "$(pq 'H.parse_question("● listo\n  1. hecho\n> "), H.parse_question("")')" = "(None, None)" ]
+tap_check $? "parse_question: sin «Enter to select» no hay pregunta"
+[ "$(pq 'H.parse_permission("x\n────────────\n Bash command\n   rm -rf build\n Do you want to proceed?\n ❯ 1. Yes\n")')" = "{'text': 'Bash command\nrm -rf build', 'prompt': 'Do you want to proceed?'}" ]
+tap_check $? "parse_permission: lo que pide, entre la raya y «Do you want…»"
+
+# --key: relee la pantalla y aprieta la tecla solo si es una opción que se elige
+: >"$TMP/hc.log"
+[ "$(apv --key t7 2 | q '(d["ok"], d["chose"])')" = "(True, 'Sí, 1-3 también')" ] && [ "$(cat "$TMP/hc.log")" = "keys t7 2" ]
+tap_check $? "apv --key: aprieta la opción en esa terminal" "$(cat "$TMP/hc.log")"
+: >"$TMP/hc.log"
+r3=$(apv --key t7 3 | q 'd["ok"]'); r9=$(apv --key t7 9 | q 'd["ok"]'); rx=$(apv --key t7 01 | q 'd["ok"]')
+rs=$(apv --key t7 " 1" | q 'd["ok"]')
+[ "$r3 $r9 $rx $rs" = "False False False False" ] && [ ! -s "$TMP/hc.log" ]
+tap_check $? "apv --key: no manda nada si la opción pide escribir, no existe o no es un número" "$r3 $r9 $rx $rs $(cat "$TMP/hc.log")"
+cp "$TMP/screen" "$TMP/screen.q"; printf '● listo\n> \n' >"$TMP/screen"
+[ "$(apv --key t7 1 | q 'd["ok"]')" = False ] && [ ! -s "$TMP/hc.log" ]
+tap_check $? "apv --key: si la pantalla ya no muestra la pregunta, no manda nada"
+cp "$TMP/screen.q" "$TMP/screen"
+
+# --reconcile: sin estado, nada que cambiar
+[ "$(apv --reconcile | q '(d["ok"], d["text"])')" = "(True, 'reconcile: nada que cambiar')" ]
+tap_check $? "apv --reconcile: corre el reconcile del supervisor y lo dice en una línea"
 
 # Sin supervisor: vos y el supervisor, 0/3 slots
 code=0; out=$(trap - ERR; apv) || code=$?
@@ -103,11 +163,17 @@ tap_check $? "apv: cada tarea lleva la etiqueta proveedor · modelo" "$(printf '
 [ "$(printf '%s' "$out" | q 'N["'"$PA"'"]["models"]')" = "[{'provider': 'claude', 'text': 'haiku · sonnet'}, {'provider': 'codex', 'text': 'gpt-5.5'}]" ]
 tap_check $? "apv: el plan lleva los modelos de sus tareas, uno por proveedor y sin repetir" "$(printf '%s' "$out" | q 'N["'"$PA"'"].get("models")')"
 
+[ "$(printf '%s' "$out" | q '(N["'"$L38"'"]["ask"]["kind"], N["'"$L38"'"]["ask"]["question"], len(N["'"$L38"'"]["ask"]["options"]))')" = "('question', '¿La bandeja deja aprobar permisos con una tecla?', 4)" ]
+tap_check $? "apv: la caja que te pregunta trae la pregunta leída de su pantalla" "$(printf '%s' "$out" | q 'N["'"$L38"'"].get("ask")')"
+[ "$(printf '%s' "$out" | q 'd["waiting"] == ["'"$L38"'", "'"$PP"'", "'"$L39"'"]')" = True ]
+tap_check $? "apv: te espera primero la pregunta, después el plan por aprobar y después el sin latido" "$(printf '%s' "$out" | q 'd["waiting"]')"
+
 # Si el hook dice que trabaja, ya no te pregunta
 python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["state"]="working"; json.dump(d, open(p,"w"))' "$BK_STATE_DIR/sid-ask.json"
-out=$(trap - ERR; apv | q 'N["'"$L38"'"]["state"]') || true
-[ "$out" = working ]
-tap_check $? "apv: con el hook en working, el lease running trabaja" "$out"
+python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["tool"]="Edit"; json.dump(d, open(p,"w"))' "$BK_STATE_DIR/sid-ask.json"
+out=$(trap - ERR; apv | q '(N["'"$L38"'"]["state"], N["'"$L38"'"]["line"], N["'"$L38"'"]["ask"])') || true
+[ "$out" = "('working', 'editando · hace 1 min', None)" ]
+tap_check $? "apv: con el hook en working, el lease trabaja y dice qué está haciendo" "$out"
 
 # Un state.json roto no tira el panel: lo dice y sale con 0
 printf '{roto' >"$STORE/state.json"
@@ -128,7 +194,7 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 const src = fs.readFileSync(process.argv[2], 'utf8').replace(/^import [\s\S]*?;$/gm, '')
   .replace(/export default class Apv extends View/, 'class Apv').replace(/export function/g, 'function');
-const { layout, edges, fit, splitLabel, providerColor } = new Function('View', src + '\nreturn { layout, edges, fit, splitLabel, providerColor };')(class {});
+const { layout, edges, fit, providerColor, since, pickable } = new Function('View', src + '\nreturn { layout, edges, fit, providerColor, since, pickable };')(class {});
 const nodes = [
   { id: 'you', parent: null, col: 0 }, { id: 'sup', parent: 'you', col: 1 },
   { id: 'p', parent: 'sup', col: 2 }, { id: 'a', parent: 'p', col: 3, edge: { text: 'te pregunta', tone: 'ask' } },
@@ -147,19 +213,20 @@ assert.equal(toA.y + toA.len, P.a.y, 'el tramo baja hasta la caja del hijo');
 assert.equal(toA.x, P.a.x + P.a.w / 2, 'por el centro del hijo');
 assert.equal(es.filter((e) => e.kind === 'h').length, 1, 'una sola barra horizontal: la de la familia con dos hijos');
 assert.equal(es.filter((e) => e.child).length, 5, 'un tramo por hijo');
-const two = [{ id: 'x', parent: null, col: 0 }, { id: 'y', parent: 'x', col: 1, edge: { text: '19:24 aprobaste el plan' } }];
-const g2 = layout(two), lbl = edges(two, g2.pos, g2.kids).find((e) => e.child === 'y');
-assert.equal(lbl.label, '19:24', 'la línea lleva solo la hora');
 const lone = layout([{ id: 'x', parent: 'nadie', col: 3 }]);
 assert.ok(lone.pos.x, 'un nodo sin padre igual se ubica');
 const roomy = fit(2, 1000, 800);
-assert.equal(roomy.w, 230, 'con pocas hojas, cajas anchas hasta el tope');
-assert.ok(roomy.level > 84 && roomy.level <= 130, 'con alto de sobra, niveles más altos, con tope');
-assert.deepEqual(fit(8, 600, 300), { w: 150, level: 84 }, 'con poco lugar, los mínimos');
+assert.equal(roomy.w, 250, 'con pocas hojas, cajas anchas hasta el tope');
+assert.ok(roomy.level > 82 && roomy.level <= 120, 'con alto de sobra, niveles más altos, con tope');
+assert.deepEqual(fit(8, 600, 300), { w: 160, level: 82 }, 'con poco lugar, los mínimos');
 const wide = layout(nodes, 200, 100, 1200);
 assert.ok(wide.pos.a.x > 14 && wide.pos.b.x + 200 < 1200 - 14, 'si sobra ancho, el árbol queda centrado');
-assert.equal(wide.pos.b.x - wide.pos.a.x, 218, 'las columnas usan el ancho calculado');
-assert.deepEqual(splitLabel('lease reservado'), { at: '', what: 'lease reservado' }, 'sin hora, la línea no lleva nada');
+assert.equal(wide.pos.b.x - wide.pos.a.x, 216, 'las columnas usan el ancho calculado');
+assert.equal(since(1000, 1000 + 9 * 60), '9 min'); assert.equal(since(1000, 1030), 'recién'); assert.equal(since(0), '');
+const q = { kind: 'question', multi: false, options: [{ n: 1, free: false }, { n: 2, free: true }, { n: 3, free: false }] };
+assert.deepEqual(pickable(q).map((o) => o.n), [1, 3], 'con una tecla, solo las opciones que no piden escribir');
+assert.deepEqual(pickable({ ...q, multi: true }), [], 'una pregunta de varias respuestas va a la terminal');
+assert.deepEqual(pickable({ kind: 'permission' }), [], 'un permiso no se aprueba con una tecla');
 const th = { ansi11: 'naranja', ansi2: 'verde', ansi4: 'azul', dim: 'gris' };
 assert.deepEqual(['claude', 'codex', 'agy', 'unknown'].map((p) => providerColor(th, p)), ['naranja', 'verde', 'azul', 'gris'],
   'la etiqueta del modelo toma el color de su proveedor; uno desconocido, gris');
@@ -167,6 +234,6 @@ process.stdout.write('ok');
 JS
 ) || true
 [ "$out" = ok ]
-tap_check $? "apv.js: el árbol vertical ubica hojas, padres, barras, tramos y horas; el color de cada proveedor" "$out"
+tap_check $? "apv.js: el árbol ubica hojas, padres, barras y tramos; colores, «hace» y las opciones que se eligen con tecla" "$out"
 
 tap_done

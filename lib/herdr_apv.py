@@ -3,6 +3,8 @@
 
   herdr_apv.py           el árbol de esta máquina, en JSON
   herdr_apv.py --demo    la escena de ejemplo (la épica #34 a mitad de camino), para ver el panel sin leases reales
+  herdr_apv.py --key <terminal> <n>   elige la opción n de la pregunta que esa terminal muestra (la vuelve a leer antes)
+  herdr_apv.py --reconcile            bk supervisor reconcile, con el resultado en una línea
 
 Solo entran las sesiones con lease (ADR-003): cada plan vigente del supervisor y sus asignaciones. Columnas:
 0 vos, 1 supervisor, 2 plan, 3 implementadores, 4 lo demás (revisión, documentación, lectura). El supervisor
@@ -10,10 +12,14 @@ todavía no anota qué orquestador pidió cada plan: hasta que lo haga, la colum
 
 Lo que dice cada línea sale de una fuente con nombre: los códigos cerrados del supervisor (events.jsonl y las horas
 del lease en state.json; nunca texto libre, ADR-003 §4) y, de la sesión enlazada al lease, el estado que anota el
-hook (te pregunta, pide permiso). Solo lee: no toca el estado del supervisor ni lanza nada.
+hook (te pregunta, pide permiso). La pregunta o el permiso que una sesión te pide se leen de su pantalla (hc read)
+en el momento y solo viajan al panel: no se guardan en ningún archivo (ADR-002 §5, ADR-003). Sin --key ni
+--reconcile solo lee.
 """
+import re
 import json
 import os
+import subprocess
 import sys
 import time
 from datetime import datetime
@@ -36,6 +42,76 @@ LEASE_STATE = {"reserved": "idle", "running": "working", "stale": "stale", "comp
 LEASE_LINE = {"reserved": "reservado, sin arrancar", "running": "trabajando", "stale": "sin latido",
               "completed": "terminó", "released": "liberado"}
 WAIT = {"question": "te pregunta", "permission": "pide permiso"}
+DOING = {   # la última herramienta que anotó el hook → qué está haciendo, en palabras
+    "Read": "leyendo", "Grep": "buscando en el código", "Glob": "buscando en el código", "Edit": "editando",
+    "Write": "editando", "MultiEdit": "editando", "NotebookEdit": "editando", "Bash": "corriendo comandos",
+    "Agent": "con subagentes", "Task": "con subagentes", "WebSearch": "buscando en la web", "WebFetch": "leyendo la web",
+    "Skill": "siguiendo una skill", "AskUserQuestion": "te pregunta",
+}
+OPTION = re.compile(r"^\s*(?:❯\s*)?(\d+)\.\s+(.+?)\s*$")
+RULE = re.compile(r"^\s*[─━]{8,}\s*$")
+FREE = ("Type something.", "Chat about this")   # opciones que piden escribir: se contestan en la terminal
+
+
+def screen(pane):
+    """La pantalla de la terminal (hc read), sin colores; "" si Herdr no responde."""
+    if not pane:
+        return ""
+    return re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", A.sh(A.HC, "read", pane, timeout=3)).replace("\r", "")
+
+
+def parse_question(text):
+    """La pregunta que Claude Code muestra abajo de todo (AskUserQuestion), o None.
+    {"tabs": ["Permisos", …], "question": "…", "options": [{"n", "label", "desc", "free"}], "multi": bool}"""
+    lines = text.split("\n")
+    foot = max((i for i, l in enumerate(lines) if "Enter to select" in l), default=None)
+    if foot is None:
+        return None
+    first = None
+    options = []
+    for i in range(foot - 1, -1, -1):          # de abajo hacia arriba: las opciones, hasta el texto de la pregunta
+        line = lines[i]
+        if line.lstrip().startswith("│") or ("☐" in line or "✔" in line or "☒" in line) and "Submit" in line:
+            break
+        m = OPTION.match(line)
+        if not m and options and line.strip() and not RULE.match(line) and not line.startswith("     "):
+            break                              # algo que no es del menú: lo de más arriba es la conversación
+        if m:
+            first = i
+            options.insert(0, {"n": int(m.group(1)), "label": m.group(2), "desc": "", "free": m.group(2) in FREE})
+    if not options:
+        return None
+    for o in options:                          # la descripción: las líneas con sangría que siguen a la opción
+        at = next(i for i in range(first, foot) if (OPTION.match(lines[i]) or [None, None])[1] == str(o["n"]))
+        desc = []
+        for line in lines[at + 1:foot]:
+            if OPTION.match(line) or RULE.match(line) or not line.startswith("     "):
+                break
+            desc.append(line.strip())
+        o["desc"] = " ".join(desc)
+    q, i = [], first - 1
+    while i >= 0 and (not lines[i].strip() or not lines[i].lstrip().startswith("│")) and first - i < 4:
+        i -= 1
+    while i >= 0 and lines[i].lstrip().startswith("│"):
+        q.insert(0, lines[i].lstrip()[1:].strip())
+        i -= 1
+    tabs = []
+    for line in lines[max(0, i - 3):i + 1]:
+        if "☐" in line or "✔" in line or "☒" in line:
+            tabs = [t.strip() for t in re.split(r"[☐✔☒]", line.replace("←", "").replace("→", ""))[1:] if t.strip()]
+    multi = any(re.match(r"^\[[ ✔x]\]", o["label"]) for o in options)
+    return {"tabs": tabs, "question": " ".join(q), "options": options, "multi": multi}
+
+
+def parse_permission(text):
+    """Lo que pide un permiso de Claude Code: las líneas entre la última raya y «Do you want…», o None."""
+    lines = text.split("\n")
+    ask = max((i for i, l in enumerate(lines) if re.search(r"Do you want to", l)), default=None)
+    if ask is None:
+        return None
+    top = max((i for i in range(ask) if RULE.match(lines[i])), default=-1)
+    body = [l.strip(" │") for l in lines[top + 1:ask] if l.strip(" │")]
+    return {"text": "\n".join(body[:8]), "prompt": lines[ask].strip(" │")} if body else None
 
 
 def parse(ts):
@@ -156,12 +232,23 @@ def snapshot(now=None):
             st, line, tone = LEASE_STATE[lease["status"]], LEASE_LINE[lease["status"]], ""
             pane, hook = by_sid.get(lease.get("session_id") or "", (None, {}))
             hist = lease_history(lease)
+            ask, since = None, None
             if lease["status"] == "running" and hook.get("state") == "waiting":
                 why = WAIT.get(hook.get("wait"), "te espera")
                 st, line, tone = "ask", "? " + why, "ask"
                 asks += 1
                 at = hook.get("ts")
-                hist.append({"t": at if isinstance(at, (int, float)) else now, "text": why, "source": "hook · agent_state", "tone": "ask"})
+                since = at if isinstance(at, (int, float)) else now
+                hist.append({"t": since, "text": why, "source": "hook · agent_state", "tone": "ask"})
+                text = screen(pane)
+                if hook.get("wait") == "question":
+                    ask = {"kind": "question", **(parse_question(text) or {"question": "", "options": [], "tabs": [], "multi": False})}
+                else:
+                    ask = {"kind": "permission", **(parse_permission(text) or {"text": "", "prompt": ""})}
+            elif lease["status"] == "running" and hook.get("state") in ("working", "background"):
+                at = hook.get("ts")
+                doing = DOING.get(hook.get("tool") or "", "trabajando")
+                line = doing + (f" · {ago(at, now)}" if isinstance(at, (int, float)) else "")
             elif lease["status"] == "stale":
                 line, tone = "sin latido " + ago(parse(lease.get("last_heartbeat_at") or ""), now).replace("hace ", ""), "warn"
             beat = parse(lease.get("last_heartbeat_at") or "")
@@ -173,6 +260,7 @@ def snapshot(now=None):
                 "meta": [f"{a['provider']} · {a['model_id']} · {a['harness']}", f"lease {lease['status']}",
                          ("latido " + ago(beat, now)) if beat else "sin latido todavía", a["worktree"]],
                 "edge": {"text": f"{hhmm(first['t'])} {first['text']}" if first else "lease reservado", "tone": tone},
+                "ask": ask, "since": since,
                 "history": [{**h, "at": hhmm(h["t"])} for h in sorted(hist, key=lambda h: -h["t"])][:HISTORY],
             })
     sup_line = f"{used}/{SV.MAX_IMPLEMENTERS} slots" + (f" · cola {queued}" if queued else "")
@@ -187,7 +275,43 @@ def snapshot(now=None):
                       "tone": "warn" if e["kind"] == "lease.stale" else "hot"} for e in reversed(events)][:HISTORY]},
     ]
     return {"demo": False, "error": error, "slots": [used, SV.MAX_IMPLEMENTERS], "queued": queued,
-            "nodes": head + nodes}
+            "nodes": head + nodes, "waiting": waiting(nodes)}
+
+
+def waiting(nodes):
+    """Lo que te espera, primero lo que más tiempo lleva: preguntas y permisos, planes por aprobar, sin latido."""
+    rank = lambda n: (0 if n.get("ask") else 1 if n["state"] == "ask" else 2, n.get("since") or 0)  # noqa: E731
+    return [n["id"] for n in sorted((n for n in nodes if n["state"] in ("ask", "stale")), key=rank)]
+
+
+def key(pane, n):
+    """Elige la opción n de la pregunta que muestra la terminal. Vuelve a leer la pantalla justo antes: si la pregunta
+    ya no está, la opción no existe o pide escribir, no manda nada."""
+    if not re.fullmatch(r"[1-9]", n):
+        return {"ok": False, "error": "la opción es un número del 1 al 9"}
+    q = parse_question(screen(pane))
+    if not q:
+        return {"ok": False, "error": "esa terminal ya no muestra una pregunta"}
+    opt = next((o for o in q["options"] if o["n"] == int(n)), None)
+    if not opt or opt["free"] or q["multi"]:
+        return {"ok": False, "error": "esa opción se contesta en la terminal"}
+    try:
+        r = subprocess.run([A.HC, "keys", pane, n], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError) as e:
+        return {"ok": False, "error": f"hc keys: {e}"}
+    if r.returncode:
+        return {"ok": False, "error": (r.stderr or r.stdout).strip().splitlines()[-1:] or "hc keys falló"}
+    return {"ok": True, "chose": opt["label"]}
+
+
+def reconcile():
+    try:
+        r = SV.reconcile()
+    except (ValueError, OSError, subprocess.SubprocessError) as e:
+        return {"ok": False, "error": str(e)}
+    parts = [f"{len(r[k])} {w}" for k, w in (("stale", "sin latido"), ("released", "liberados"),
+                                              ("needs_human", "te necesitan")) if r[k]]
+    return {"ok": True, "text": "reconcile: " + (", ".join(parts) if parts else "nada que cambiar")}
 
 
 def demo(now=None):
@@ -214,18 +338,25 @@ def demo(now=None):
          "line": "#38 · #40 en cola", "role": "orquestador (con #41/#42; hoy, el plan)", "meta": ["agy · neon · sin slot", "plan p-0413"],
          "edge": {"text": f"{at(13)} reservó #38", "tone": ""},
          "history": [ev(4, "lease.stale #38", "events.jsonl", "warn"), ev(13, "bk run 38", "bk run", "")]},
-        {"id": "i39", "parent": "opus", "col": 3, "state": "done", "title": "#39", "small": "", "models": [{"provider": "claude", "text": "claude · sonnet"}], "line": "✓ pr 66",
+        {"id": "i39", "parent": "opus", "col": 3, "state": "done", "title": "#39", "small": "", "models": [{"provider": "claude", "text": "claude · sonnet"}], "line": "✓ abrió PR #66",
          "role": "implementer · slot 1", "meta": ["claude · sonnet · claude-code", "lease completed", "adaptador de Claude Code"],
          "edge": {"text": f"{at(13)} bk run 39", "tone": ""},
          "history": [ev(2, "bk done pr 66", "task_events", "hot"), ev(3, "14 casos nuevos en test_supervisor.sh", "hook · agent_state"),
                      ev(13, "lease_started", "state.json", "hot")]},
         {"id": "i41", "parent": "opus", "col": 3, "state": "ask", "title": "#41", "small": "", "models": [{"provider": "claude", "text": "claude · haiku"}], "line": "? te pregunta",
+         "since": now - 9 * 60,
+         "ask": {"kind": "question", "tabs": [], "multi": False,
+                 "question": "¿Enmiendo ADR-004 o abro un ADR nuevo para el freno del implementador?",
+                 "options": [{"n": 1, "label": "Enmendar ADR-004 (Recomendado)", "desc": "Suma la sección D9; el resto queda igual", "free": False},
+                             {"n": 2, "label": "ADR nuevo", "desc": "ADR-008, que referencia al 004", "free": False},
+                             {"n": 3, "label": "Frenar y comentar en el issue", "desc": "", "free": False},
+                             {"n": 4, "label": "Type something.", "desc": "", "free": True}]},
          "role": "implementer-light · slot 3", "meta": ["claude · haiku · claude-code", "lease running · latido recién", "enmiendas a ADR-004/005", "esperándote hace 9 min"],
          "edge": {"text": f"{at(9)} te pregunta", "tone": "ask"},
          "history": [ev(9, "te pregunta (el texto de la pregunta todavía no tiene fuente)", "hook · agent_state", "ask"),
                      ev(11, "leyendo docs/decisions/kit/ADR-004", "hook · agent_state"), ev(12, "lease_started", "state.json", "hot")]},
         {"id": "rev", "parent": "i39", "col": 4, "state": "working", "title": "Revisor", "small": "", "models": [{"provider": "claude", "text": "claude · sonnet"}],
-         "line": "PR #66", "role": "reviewer · sin slot · 1 por PR", "meta": ["claude · sonnet · claude-code", "lease running"],
+         "line": "leyendo · hace 1 min", "role": "reviewer · sin slot · 1 por PR", "meta": ["claude · sonnet · claude-code", "lease running"],
          "edge": {"text": f"{at(2)} PR #66 → revisor", "tone": "hot"},
          "history": [ev(1, "leyendo lib/supervisor.py", "hook · agent_state"), ev(2, "lease_started", "state.json", "hot")]},
         {"id": "i38", "parent": "agy", "col": 3, "state": "stale", "title": "#38", "small": "", "models": [{"provider": "agy", "text": "agy · gemini"}], "line": "sin latido 6 min",
@@ -234,14 +365,19 @@ def demo(now=None):
          "history": [ev(4, "lease_stale · 5 min sin latido", "state.json", "warn"), ev(9, "último latido", "state.json"),
                      ev(13, "lease_started", "state.json", "hot")]},
     ]
-    return {"demo": True, "error": None, "slots": [3, 3], "queued": 1, "nodes": nodes}
+    return {"demo": True, "error": None, "slots": [3, 3], "queued": 1, "nodes": nodes, "waiting": ["i41", "i38"]}
 
 
 def main(argv):
-    if argv and argv[0] not in ("--demo",):
-        print("uso: bk _apv [--demo]", file=sys.stderr)
+    if argv[:1] == ["--key"] and len(argv) == 3:
+        out = key(argv[1], argv[2])
+    elif argv == ["--reconcile"]:
+        out = reconcile()
+    elif argv in ([], ["--demo"]):
+        out = demo() if argv else snapshot()
+    else:
+        print("uso: bk _apv [--demo | --key <terminal> <n> | --reconcile]", file=sys.stderr)
         return 2
-    out = demo() if argv else snapshot()
     print(json.dumps(out, ensure_ascii=False))
     return 0
 
