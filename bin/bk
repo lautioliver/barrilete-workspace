@@ -165,6 +165,7 @@ uso: bk [comando] [--dry-run]
 Con Herdr (bk backend herdr) cada chat y cada agente tiene un número fijo de ventana, y todo tiene tecla:
   alt+k comandos · alt+i implementar un issue · alt+r revisar o corregir un PR · alt+e te esperan
   alt+t el panel derecho en TODO: los pasos del issue de este chat
+  alt+v agentes en vivo: el árbol de las sesiones con lease del supervisor (bk _apv)
   alt+a agentes: ver, escribirles, cerrar · alt+n nuevo · alt+c chat nuevo · alt+s sesiones
   alt+h resumen y seguir en un chat nuevo · alt+g cambios · alt+u uso y costo · alt+m radio
   alt+, aspecto · alt+/ la hoja de teclas · alt+1…9 la ventana N · alt+shift+1…9 el agente N del espacio

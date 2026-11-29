@@ -110,7 +110,7 @@ def snapshot(now=None):
         return bool(closed) and now - closed < RECENT and record["status"] == "closed"
 
     plans = [r for r in state["plans"] if keep(r)]
-    used = len(SV.reserved_implementers(state)) if plans else 0
+    used = SV.reserved_implementers(state) if plans else 0
     queued = sum(1 for r in plans if r["status"] == "queued")
     for record in plans:
         plan = record["plan"]

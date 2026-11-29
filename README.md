@@ -176,6 +176,7 @@ pisan con los del repo (se editan acá).
   | `alt+h` | Resumen y seguir en un chat nuevo: se lo pide al chat que mirás, dejándolo abierto o cerrándolo cuando el nuevo abre. Abajo, los resúmenes listos | `bk handoff --term <t> [--cerrar]`, `bk chat --desde` |
   | `alt+g` | El panel derecho en la pestaña Cambios: lo sin commitear del proyecto y de los worktrees de los agentes. El clic en un archivo abre su diff en un popup (esc lo cierra). Otra vez `alt+g` vuelve a Estado | |
   | `alt+b` | Ramas de todos los proyectos, separadas por proyecto (el que mirás primero): si ya entró (PR mergeado o `bk land`), su PR, su worktree y lo sin commitear. Enter abre un chat en su worktree (o le crea uno); ctrl+x dos veces la borra, solo si no se pierde nada; ctrl+o abre su PR | `bk chat --carpeta`, `bk _hub branch-rm` |
+  | `alt+v` | Agentes en vivo: un árbol acostado de las sesiones con lease del supervisor (vos → supervisor → plan → implementadores → revisión, ADR-003). Cada línea dice lo último que pasó por ella con un código cerrado del supervisor (`events.jsonl`, las horas del lease en `state.json`) o el estado del hook de la sesión enlazada (te pregunta, pide permiso); nunca texto libre. Un lease cancelado no aparece; uno terminado o un plan cerrado se ven media hora más. A la derecha, el historial de la caja elegida. Flechas para moverse, Enter va a su terminal, `d` muestra una escena de ejemplo (`--demo`) y ctrl+r relee. Solo lee; un `state.json` roto se dice arriba y no cierra el panel | `bk _apv [--demo]` |
   | `alt+u` | Uso y costo: hoy, el mes, los últimos 30 días, por modelo y por proyecto (un chat en una subcarpeta cuenta para su repo o worktree) | |
   | `alt+/` | Hoja de teclas: lee el `keys.json` de Herdr y dice qué hace cada una; Enter la corre | |
   | `alt+m` | Radio | `bk song …` |
@@ -241,7 +242,7 @@ pisan con los del repo (se editan acá).
   adopción y `bk handoff --term/--cerrar`; `tests/test_herdr_remoto.sh`, `bk ls`, `say`, `peek` y `go` entre varias
   máquinas (nombres repetidos, encolado remoto, menú abierto y máquina caída); `tests/test_side.sh`, los datos del lado derecho; `tests/test_hub.sh`,
   los de los paneles. Partes de algunos mods corren en `node`, sin Herdr (`tests/test_herdr_subagents.sh`,
-  `tests/test_herdr_tasks.sh`, `tests/test_herdr_lineage.sh`, `tests/test_herdr_cerrar.sh`, `tests/test_herdr_epica.sh`). Lo que no está probado: apretar las teclas. macOS no deja mandarle teclas a Herdr
+  `tests/test_herdr_tasks.sh`, `tests/test_herdr_lineage.sh`, `tests/test_herdr_cerrar.sh`, `tests/test_herdr_epica.sh`, `tests/test_herdr_apv.sh`). Lo que no está probado: apretar las teclas. macOS no deja mandarle teclas a Herdr
   desde un script, así que ninguna prueba recorre tecla → mod → acción dentro de la app.
 
 ## Sesiones (`bk s` · `C-a s`)
