@@ -34,6 +34,24 @@ Mostrale a la persona el **plan**: una tabla (issue, título, rol, modelo, modo,
 
 ## 3. Lanzar
 
+### Si la corrida tiene un plan del supervisor
+
+Para una asignación de implementación de Agy con base en la rama por defecto, usá el plan que la persona
+aprobó con `bk supervisor approve <run_id>`. Confirmá que el plan esté reservado. Tomá el número de issue,
+el rol, el worktree, el `run_id` y el `lease_id` de esa misma asignación. Corré desde el checkout del orquestador:
+
+```bash
+.claude/skills/orchestrate/launch-supervised.sh <worktree> <issue> <rol> <run_id> <lease_id>
+```
+
+El despachador entra al worktree aprobado y pasa esos datos a `bk run <issue> --role <rol>
+--orchestrated --supervised <run_id> <lease_id>`. El supervisor valida la asignación, aplica la reserva de issue
+y slot y toma el modelo del plan. Si falta una reserva, la barrera está cerrada o el comando falla, registrá la
+asignación en «No lanzados» y frená su despacho. Para un relanzamiento, pedí una nueva asignación aprobada.
+Para seguir la corrida headless usá la salida del despachador y `bk supervisor status`.
+
+### Corridas sin plan del supervisor
+
 ```bash
 git -C <raíz> fetch -q origin        # una sola vez, antes de lanzar: fetch en paralelo choca en .git/*.lock
 WORKTREE_LOCK_AGENT=orquestador .claude/skills/implement-issue/prepare.sh <n> --worktree   # uno por issue cuyo modo es `sub`, de a uno

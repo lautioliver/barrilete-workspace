@@ -452,7 +452,8 @@ Al reservar, cada asignación (relanzamientos incluidos; los subagentes implemen
 plan aprobado. Reclama el lease antes de crear el proceso. Para Agy headless, enlaza el ID del `init` de
 `stream-json` con su marca de sesión principal y comprueba PID y hora de inicio. Si falta evidencia, el lease
 conserva issue y slot y `bk supervisor reconcile` informa el caso en `needs_human`. Esta entrada permanece cerrada
-mientras se completan las barandas del ADR-003.
+mientras se completan las barandas del ADR-003. `/orchestrate` usa esta entrada cuando despacha una asignación
+de Agy de un plan aprobado por el supervisor, con el worktree y el lease de esa asignación.
 
 ## Retroalimentación (`bk learn`)
 `bk routing dispatch` y `bk routing outcome` leen un objeto JSON por stdin y anexan eventos validados al store local
