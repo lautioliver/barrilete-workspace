@@ -119,6 +119,7 @@ uso: bk [comando] [--dry-run]
                     --forget los saca de la lista sin retomarlos; bk --dry-run revive solo los lista
   peek [ventana] [n] ver qué hace un agente sin entrar (también <máquina>/<n>; sin ventana: todos, últimas líneas)
   say [agente] "…"  responder a un agente desde una terminal humana separada, fuera de chats de agente
+                    Pide confirmación de una persona (Touch ID o contraseña del sistema) antes de escribir o encolar
                     Si el agente está trabajando, se encola y se escribe al terminar su turno (--now: ya; si corre
                     en otra máquina de Herdr, hc exec --on <m> bk say lo encola allá)
                     Con Herdr, también por su número fijo o por máquina: bk say 3 "…", bk say pc/3 "…", bk say i42 "…"
@@ -865,6 +866,12 @@ say() {
   [ -n "$msg" ] || die "falta el mensaje"
   local tp disp="${win#chat:}"; tp=$(win_pane "$win")
   [ -n "$tp" ] || die "no encuentro dónde corre $disp"
+  # #57/#69: la persona confirma el destino resuelto antes de cualquier efecto (encolar acá o en otra máquina,
+  # escribir). El mensaje no va al diálogo. Un nombre de chat fuera del identificador validado se confirma por su
+  # terminal (t<n> o <máquina>/t<n>), que sí lo cumple
+  local dest="$win"; case "$dest" in *[!A-Za-z0-9._:/-]*|"") dest="$tp" ;; esac
+  [ "${#dest}" -le 64 ] || dest="$tp"
+  confirmar_humano "bk say" "$dest"
   # Trabajando en esta máquina (ADR-005 D8): se encola acá y el hook lo escribe cuando el agente termina el turno
   case "$win:$tp" in chat:*|*:*"/"*) ;; *)
     local td; td=$(python3 "$TASKS" find --window "$win" 2>/dev/null || true)
