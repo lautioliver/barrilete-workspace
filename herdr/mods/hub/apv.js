@@ -11,14 +11,15 @@ import { theme, props, closeOverlay, terminals, settings } from "herdr";
 import { bk, chips, reveal } from "./kit.js";
 
 const EVERY = 5000;                      // cada cuánto relee
-const NODE_W = [92, 124, 150, 140, 150];  // ancho de las cajas por columna
-const NODE_H = 46, ROW = 62, TOP = 30, PAD = 14, STUB = 12;
-const GAP_MIN = 64, GAP_MAX = 150;
-const DRAWER = 290;
+const NODE_W = [88, 150, 150, 130, 140];  // ancho de las cajas por columna
+const NODE_H = 46, ROW = 62, ROW_MAX = 110, TOP = 30, PAD = 14, STUB = 12;
+const GAP_MIN = 56, GAP_MAX = 150;
+const DRAWER = 250;
 const COLS = ["vos", "supervisor", "plan", "implementadores", "revisión"];
 
 // Ubica cada nodo: las hojas en filas seguidas, en el orden en que llegan; un padre, a la altura media de sus hijos.
-export function layout(nodes, gap) {
+// rowH y top dejan que el árbol llene el alto del panel (render los calcula con fit()).
+export function layout(nodes, gap, rowH = ROW, top = TOP) {
   const kids = {}, byId = {};
   for (const n of nodes) { byId[n.id] = n; (kids[n.parent ?? ""] ??= []).push(n); }
   const x = (c) => PAD + NODE_W.slice(0, c).reduce((a, b) => a + b, 0) + c * gap;
@@ -27,16 +28,30 @@ export function layout(nodes, gap) {
   const place = (n) => {
     const ch = (kids[n.id] ?? []).filter((k) => byId[k.id]);
     let y;
-    if (!ch.length) y = TOP + row++ * ROW + (ROW - NODE_H) / 2;
+    if (!ch.length) y = top + row++ * rowH + (rowH - NODE_H) / 2;
     else { const ys = ch.map(place); y = (Math.min(...ys) + Math.max(...ys)) / 2; }
     pos[n.id] = { x: x(n.col), y, w: NODE_W[n.col] ?? 140 };
     return y;
   };
   for (const root of kids[""] ?? []) place(root);
   // un nodo cuyo padre no vino (no debería pasar) igual se ve
-  for (const n of nodes) if (!pos[n.id]) pos[n.id] = { x: x(n.col), y: TOP + row++ * ROW + (ROW - NODE_H) / 2, w: NODE_W[n.col] ?? 140 };
-  const width = x(4) + NODE_W[4] + PAD, height = TOP + Math.max(row, 1) * ROW + PAD;
-  return { pos, kids, width, height };
+  for (const n of nodes) if (!pos[n.id]) pos[n.id] = { x: x(n.col), y: top + row++ * rowH + (rowH - NODE_H) / 2, w: NODE_W[n.col] ?? 140 };
+  const width = x(4) + NODE_W[4] + PAD, height = top + Math.max(row, 1) * rowH + PAD;
+  return { pos, kids, width, height, rows: Math.max(row, 1) };
+}
+
+// El alto de cada fila y el margen de arriba para que `rows` filas llenen `avail` px: filas más altas hasta ROW_MAX y,
+// si igual sobra, el árbol centrado. Con poco alto, las filas de siempre (ROW) y se recorta abajo.
+export function fit(rows, avail) {
+  const room = avail - TOP - PAD;
+  const rowH = Math.max(ROW, Math.min(ROW_MAX, Math.floor(room / rows)));
+  return { rowH, top: TOP + Math.max(0, Math.floor((room - rows * rowH) / 2)) };
+}
+
+// "19:24 aprobaste el plan" → la hora y lo que pasó, para ponerlos arriba y abajo de la línea
+export function splitLabel(text) {
+  const m = /^(\d{1,2}:\d{2}) (.*)$/.exec(text ?? "");
+  return m ? { at: m[1], what: m[2] } : { at: "", what: text ?? "" };
 }
 
 // Los tramos de cada familia: del padre al tronco, el tronco y del tronco a cada hijo (con su etiqueta encima)
@@ -65,6 +80,7 @@ export default class Apv extends View {
     this.demo = false;
     this.sel = null;
     this.width = 1200;
+    this.height = 700;
     this.handle = cx.focus_handle();
     cx.timer.after(30, () => this.handle.focus?.());
     this.load(cx);
@@ -152,9 +168,11 @@ export default class Apv extends View {
       const c = s.tone === "hot" ? t.accent : s.tone === "ask" ? t.blocked : s.tone === "warn" ? t.ansi3 : t.border;
       out.push(div().id(`apv-l${i}`).absolute().left(s.kind === "h" ? s.x : s.x - 1).top(s.kind === "h" ? s.y - 1 : s.y)
         .w(s.kind === "h" ? s.len : 2).h(s.kind === "h" ? 2 : s.len).bg(c));
-      if (s.label && s.len > 24) {
-        out.push(div().absolute().left(s.x + 5).top(s.y - 16).w(s.len - 9).truncate().text_size(10)
-          .text_color(s.tone ? c : t.dim).child(s.label));
+      if (s.label && s.len > 24) {   // la hora arriba de la línea; lo que pasó abajo, en hasta dos renglones
+        const { at, what } = splitLabel(s.label);
+        if (at) out.push(div().absolute().left(s.x + 5).top(s.y - 15).w(s.len - 9).truncate().text_size(9.5).text_color(t.dim).child(at));
+        out.push(div().absolute().left(s.x + 5).top(s.y + 4).w(s.len - 9).max_h(28).overflow_hidden().whitespace_normal()
+          .text_size(10).text_color(s.tone ? c : t.muted).child(what));
       }
       if (s.tone === "hot" && s.len > 24) {   // un pulso que va y vuelve por la línea
         out.push(div().absolute().top(s.y - 3).size(6).rounded_full().bg(c).loop("left", { from: s.x, to: s.x + s.len - 6, period: 2200 }));
@@ -187,17 +205,20 @@ export default class Apv extends View {
     const t = theme();
     const nodes = this.data?.nodes ?? [];
     const sum = NODE_W.reduce((a, b) => a + b, 0) + 2 * PAD;
-    const gap = Math.max(GAP_MIN, Math.min(GAP_MAX, Math.floor((this.width - DRAWER - 24 - sum) / 4)));
-    this.geo = layout(nodes, gap);
+    const gap = Math.max(GAP_MIN, Math.min(GAP_MAX, Math.floor((this.width - DRAWER - 2 * 14 - 12 - 4 - sum) / 4)));
+    // el alto del lienzo: el del panel menos el encabezado, el pie, los márgenes y los bordes
+    const avail = Math.max(200, this.height - 2 * 14 - 22 - 24 - 2 * 10 - 2);
+    const { rowH, top } = fit(layout(nodes, gap).rows, avail);
+    this.geo = layout(nodes, gap, rowH, top);
     const es = edges(nodes, this.geo.pos, this.geo.kids);
     const s = this.data?.slots ?? [0, 3];
     const sub = this.data?.demo ? "EJEMPLO · d vuelve a lo real" : `${s[0]}/${s[1]} slots${this.data?.queued ? ` · cola ${this.data.queued}` : ""}`;
     const heads = COLS.map((name, c) => div().absolute().left(this.geo.pos && nodes.length ? PAD + NODE_W.slice(0, c).reduce((a, b) => a + b, 0) + c * gap : 0)
       .top(6).text_size(9.5).font_semibold().text_color(t.dim).child(name.toUpperCase()));
     const empty = nodes.length <= 2 && !this.data?.demo;
-    const canvas = div().id("apv-tree").relative().flex_none().w(this.geo.width).h(Math.max(this.geo.height, 200))
+    const canvas = div().id("apv-tree").relative().flex_none().w(this.geo.width).h(Math.max(this.geo.height, avail))
       .children([...heads, ...this.lines(t, es), ...nodes.map((n) => this.box(t, n, this.geo.pos[n.id]))])
-      .when(empty, (el) => el.child(div().absolute().left(PAD).top(TOP + ROW * 1.4).w(520).text_size(12).text_color(t.dim)
+      .when(empty, (el) => el.child(div().absolute().left(PAD).top(top + rowH + 8).w(520).text_size(12).text_color(t.dim)
         .child("El supervisor no tiene planes con lease. Cuando bk run reserve con el supervisor (#42), cada sesión aparece acá. «d» muestra un ejemplo.")));
     const foot = h_flex().flex_none().h(24).gap(14).items_center().text_size(11).text_color(t.dim)
       .children([["←↑↓→", "moverse"], ["enter", "ir a la terminal"], ["d", this.data?.demo ? "datos reales" : "ejemplo"], ["ctrl-r", "recargar"], ["escape", "cerrar"]]
@@ -206,7 +227,8 @@ export default class Apv extends View {
       .on_key_down((e, cx) => this.onKey(e, cx))
       .on_size_change((size, cx) => {
         const w = Math.floor(size.width / (settings().zoom ?? 1));
-        if (Math.abs(w - this.width) > 4) { this.width = w; cx.notify(); }
+        const h = Math.floor(size.height / (settings().zoom ?? 1));
+        if (Math.abs(w - this.width) > 4 || Math.abs(h - this.height) > 4) { this.width = w; this.height = h; cx.notify(); }
       })
       .child(h_flex().flex_none().h(22).gap(8).items_center()
         .child(div().size(8).rounded_full().bg(t.accent))

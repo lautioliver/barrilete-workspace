@@ -123,7 +123,7 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 const src = fs.readFileSync(process.argv[2], 'utf8').replace(/^import [\s\S]*?;$/gm, '')
   .replace(/export default class Apv extends View/, 'class Apv').replace(/export function/g, 'function');
-const { layout, edges } = new Function('View', src + '\nreturn { layout, edges };')(class {});
+const { layout, edges, fit, splitLabel } = new Function('View', src + '\nreturn { layout, edges, fit, splitLabel };')(class {});
 const nodes = [
   { id: 'you', parent: null, col: 0 }, { id: 'sup', parent: 'you', col: 1 },
   { id: 'p', parent: 'sup', col: 2 }, { id: 'a', parent: 'p', col: 3, edge: { text: 'te pregunta', tone: 'ask' } },
@@ -143,10 +143,18 @@ assert.equal(es.filter((e) => e.kind === 'v').length, 1, 'un solo tronco vertica
 assert.equal(es.filter((e) => e.child).length, 5, 'un tramo por hijo');
 const lone = layout([{ id: 'x', parent: 'nadie', col: 3 }], 100);
 assert.ok(lone.pos.x, 'un nodo sin padre igual se ubica');
+const roomy = fit(2, 700);
+assert.ok(roomy.rowH > 62 && roomy.rowH <= 110, 'con alto de sobra, filas más altas, con tope');
+assert.ok(roomy.top > 30, 'y el árbol centrado');
+const tall = layout(nodes, 100, roomy.rowH, roomy.top);
+assert.ok(tall.height <= 700 && tall.pos.b.y - tall.pos.a.y === roomy.rowH, 'las filas usan el alto calculado y entran');
+assert.deepEqual(fit(20, 400), { rowH: 62, top: 30 }, 'con poco alto, las filas de siempre desde arriba');
+assert.deepEqual(splitLabel('19:24 aprobaste el plan'), { at: '19:24', what: 'aprobaste el plan' });
+assert.deepEqual(splitLabel('lease reservado'), { at: '', what: 'lease reservado' }, 'sin hora, todo es lo que pasó');
 process.stdout.write('ok');
 JS
 ) || true
 [ "$out" = ok ]
-tap_check $? "apv.js: layout y edges ubican hojas, padres, troncos y etiquetas" "$out"
+tap_check $? "apv.js: layout, edges, fit y splitLabel ubican hojas, padres, troncos, filas y etiquetas" "$out"
 
 tap_done
