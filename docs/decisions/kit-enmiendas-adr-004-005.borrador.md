@@ -51,7 +51,7 @@ Por lautioliver/barrilete-workspace ADR-003, decidido por @lautioliver en el cha
 
 ## Recorrido con Agy (para el PR del kit, como ejemplo)
 
-Lo que pasa hoy, con el contrato de ADR-003 en `main`, cuando el plan asigna un issue a un implementador de Agy:
+Recorrido propuesto para un issue asignado a un implementador de Agy. El lanzamiento supervisado está en el [PR #67](https://github.com/lautioliver/barrilete-workspace/pull/67), con la activación deshabilitada. La prueba conjunta usó un proceso simulado. El piloto real y la validación de barandas por harness siguen pendientes.
 
 1. La persona aprueba el plan en su terminal. El supervisor reserva issue y slot juntos; el lease queda `reserved`.
 2. `bk run` lanza `agy` como proceso propio con `BK_TASK_DIR`, `BK_RUN_ID` y `BK_LEASE_ID`. Nunca como subagente de una sesión Neon.
@@ -71,10 +71,10 @@ Lo que pasa hoy, con el contrato de ADR-003 en `main`, cuando el plan asigna un 
 
 This amendment applies to projects running the workspace supervisor described in lautioliver/barrilete-workspace ADR-003.
 
-- The supervisor coordinates provider orchestrators and reserves the issue and slot together when a person approves an execution plan.
-- Launch each `implementer` or `implementer-light` as a separate `bk` process with its own lease. A task whose pull request targets a branch other than the repository default stays unlaunched.
+- The supervisor coordinates provider orchestrators and reserves the issue and slot together when a person approves an execution plan. The supervisor may pause or replan work. Orchestrators report milestones and receive distinct issues.
+- Launch each `implementer` or `implementer-light` as a separate `bk` process with its own lease. Reviewers and subagents that do not implement keep their existing subagent mode without a lease. A task whose pull request targets a branch other than the repository default stays unlaunched and is reported to the person.
 - The person answers through `bk say` or `bk approve` in a separate human terminal. The orchestrator surfaces the question and its options.
-- Count up to three active implementers per machine across providers and orchestrators, including relaunches. Reviews have their own limit of one active review per pull request.
+- Count up to three active implementers per machine across providers and orchestrators, including relaunches. An orchestrator does not occupy a slot. Reviews have their own limit of one active review per pull request. A hotfix waits for a slot in the priority queue without interrupting active work.
 ```
 
 ### ADR-005
@@ -84,9 +84,10 @@ This amendment applies to projects running the workspace supervisor described in
 
 This amendment applies to projects running the workspace supervisor described in lautioliver/barrilete-workspace ADR-003.
 
-- Reserve the issue and slot before creating or launching an implementation task. The approved plan and its lease identify the execution.
+- Reserve the issue and slot before creating or launching an implementation task. The approved plan and its lease identify the execution. A pending task does not establish that a person approved the plan.
 - Pass `BK_RUN_ID` and `BK_LEASE_ID` to the launched process. A harness startup hook records both IDs along with the session ID, PID and process start time. The supervisor links the lease only when the launch and the session mark identify the same primary session.
-- Attribute provider, harness and exact model from verified evidence. Record `unknown` when the evidence cannot establish them.
+- Record `run_id`, `lease_id`, `worktree` and `last_heartbeat_at` for implementation tasks. Attribute provider, harness and exact model from verified evidence. Record `unknown` when the evidence cannot establish them. Subagents that do not implement carry attribution without a lease.
 - `bk done` closes the task. A lease ends only after the adapter and supervisor verify process and session exit. Agy headless has no session-end hook, so a turn ending does not release the lease.
-- Write lease events to the local supervisor bus. A heartbeat updates the state and keeps the slot reserved. An unverified exit keeps the issue and slot reserved.
+- Write lease events to the local supervisor bus rather than the task event log. A heartbeat updates the state without adding an event. An unverified exit keeps the issue and slot reserved.
+- Codex remains unregistered until the session hook payload and app-server PID have been verified.
 ```
