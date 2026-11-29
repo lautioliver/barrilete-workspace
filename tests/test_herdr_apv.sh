@@ -129,32 +129,36 @@ const nodes = [
   { id: 'p', parent: 'sup', col: 2 }, { id: 'a', parent: 'p', col: 3, edge: { text: 'te pregunta', tone: 'ask' } },
   { id: 'b', parent: 'p', col: 3 }, { id: 'r', parent: 'a', col: 4 },
 ];
-const g = layout(nodes, 100), P = g.pos;
-assert.ok(P.r.y === P.a.y && P.b.y > P.a.y, 'las hojas van en filas seguidas');
-assert.equal(P.p.y, (P.a.y + P.b.y) / 2, 'el padre, a la altura media de sus hijos');
-assert.equal(P.sup.y, P.p.y);
-assert.ok(P.sup.x > P.you.x && P.p.x > P.sup.x && P.r.x > P.a.x, 'cada columna más a la derecha');
-assert.ok(g.width >= P.r.x + P.r.w && g.height > P.b.y, 'el lienzo contiene todo');
+const g = layout(nodes), P = g.pos;
+assert.ok(P.a.y === P.b.y && P.b.x > P.a.x, 'las hojas del mismo nivel van en columnas seguidas');
+assert.equal(P.p.x, (P.a.x + P.b.x) / 2, 'el padre, centrado sobre sus hijos');
+assert.equal(P.sup.x, P.p.x);
+assert.ok(P.sup.y > P.you.y && P.p.y > P.sup.y && P.r.y > P.a.y, 'cada nivel más abajo');
+assert.ok(g.width >= P.b.x + P.b.w && g.height >= P.r.y + 46, 'el lienzo contiene todo');
 const es = edges(nodes, P, g.kids);
 const toA = es.find((e) => e.child === 'a');
-assert.equal(toA.kind, 'h'); assert.equal(toA.label, 'te pregunta'); assert.equal(toA.tone, 'ask');
-assert.equal(toA.x + toA.len, P.a.x, 'el tramo termina en la caja del hijo');
-assert.equal(es.filter((e) => e.kind === 'v').length, 1, 'un solo tronco vertical: el de la familia con dos hijos');
+assert.equal(toA.kind, 'v'); assert.equal(toA.tone, 'ask');
+assert.equal(toA.y + toA.len, P.a.y, 'el tramo baja hasta la caja del hijo');
+assert.equal(toA.x, P.a.x + P.a.w / 2, 'por el centro del hijo');
+assert.equal(es.filter((e) => e.kind === 'h').length, 1, 'una sola barra horizontal: la de la familia con dos hijos');
 assert.equal(es.filter((e) => e.child).length, 5, 'un tramo por hijo');
-const lone = layout([{ id: 'x', parent: 'nadie', col: 3 }], 100);
+const two = [{ id: 'x', parent: null, col: 0 }, { id: 'y', parent: 'x', col: 1, edge: { text: '19:24 aprobaste el plan' } }];
+const g2 = layout(two), lbl = edges(two, g2.pos, g2.kids).find((e) => e.child === 'y');
+assert.equal(lbl.label, '19:24', 'la línea lleva solo la hora');
+const lone = layout([{ id: 'x', parent: 'nadie', col: 3 }]);
 assert.ok(lone.pos.x, 'un nodo sin padre igual se ubica');
-const roomy = fit(2, 700);
-assert.ok(roomy.rowH > 62 && roomy.rowH <= 110, 'con alto de sobra, filas más altas, con tope');
-assert.ok(roomy.top > 30, 'y el árbol centrado');
-const tall = layout(nodes, 100, roomy.rowH, roomy.top);
-assert.ok(tall.height <= 700 && tall.pos.b.y - tall.pos.a.y === roomy.rowH, 'las filas usan el alto calculado y entran');
-assert.deepEqual(fit(20, 400), { rowH: 62, top: 30 }, 'con poco alto, las filas de siempre desde arriba');
-assert.deepEqual(splitLabel('19:24 aprobaste el plan'), { at: '19:24', what: 'aprobaste el plan' });
-assert.deepEqual(splitLabel('lease reservado'), { at: '', what: 'lease reservado' }, 'sin hora, todo es lo que pasó');
+const roomy = fit(2, 1000, 800);
+assert.equal(roomy.w, 230, 'con pocas hojas, cajas anchas hasta el tope');
+assert.ok(roomy.level > 84 && roomy.level <= 130, 'con alto de sobra, niveles más altos, con tope');
+assert.deepEqual(fit(8, 600, 300), { w: 150, level: 84 }, 'con poco lugar, los mínimos');
+const wide = layout(nodes, 200, 100, 1200);
+assert.ok(wide.pos.a.x > 14 && wide.pos.b.x + 200 < 1200 - 14, 'si sobra ancho, el árbol queda centrado');
+assert.equal(wide.pos.b.x - wide.pos.a.x, 218, 'las columnas usan el ancho calculado');
+assert.deepEqual(splitLabel('lease reservado'), { at: '', what: 'lease reservado' }, 'sin hora, la línea no lleva nada');
 process.stdout.write('ok');
 JS
 ) || true
 [ "$out" = ok ]
-tap_check $? "apv.js: layout, edges, fit y splitLabel ubican hojas, padres, troncos, filas y etiquetas" "$out"
+tap_check $? "apv.js: el árbol vertical ubica hojas, padres, barras, tramos y horas" "$out"
 
 tap_done

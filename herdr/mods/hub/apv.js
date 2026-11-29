@@ -1,73 +1,77 @@
-// alt+v: el Agent Progress View. Un árbol acostado de las sesiones con lease del supervisor (ADR-003): vos →
-// supervisor → plan (el orquestador, cuando el supervisor lo anote) → implementadores → revisión. Cada línea lleva lo
-// último que pasó por ella; la caja elegida muestra su historial a la derecha. Los datos son los de `bk _apv`
-// (lib/herdr_apv.py): códigos cerrados del supervisor y el estado del hook de la sesión, nunca texto libre.
-// «d» cambia a la escena de ejemplo (bk _apv --demo), para verlo mientras ningún lease pase de reserved.
-// Herdr no dibuja curvas: las líneas son divs rectos de 2 px puestos con posición absoluta.
+// alt+v: el Agent Progress View. Un árbol vertical de las sesiones con lease del supervisor (ADR-003), de arriba hacia
+// abajo: vos, supervisor, plan (el orquestador, cuando el supervisor lo anote), implementadores y revisión. Cada línea
+// lleva la hora de lo último que pasó por ella; qué pasó lo dicen la caja y el historial de la caja elegida, a la
+// derecha. Los datos son los de `bk _apv` (lib/herdr_apv.py): códigos cerrados del supervisor y el estado del hook de
+// la sesión, nunca texto libre. «d» cambia a la escena de ejemplo (bk _apv --demo), para verlo mientras ningún lease
+// pase de reserved. Herdr no dibuja curvas: las líneas son divs rectos de 2 px puestos con posición absoluta.
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, props, closeOverlay, terminals, settings } from "herdr";
 import { bk, chips, reveal } from "./kit.js";
 
-const EVERY = 5000;                      // cada cuánto relee
-const NODE_W = [88, 150, 150, 130, 140];  // ancho de las cajas por columna
-const NODE_H = 46, ROW = 62, ROW_MAX = 110, TOP = 30, PAD = 14, STUB = 12;
-const GAP_MIN = 56, GAP_MAX = 150;
-const DRAWER = 250;
-const COLS = ["vos", "supervisor", "plan", "implementadores", "revisión"];
+const EVERY = 5000;                       // cada cuánto relee
+const NODE_H = 46, PAD = 14, TOP = 24;    // TOP: lugar para el nombre del primer nivel
+const W_MIN = 150, W_MAX = 230, HGAP = 18; // ancho de las cajas: el que entre, entre esos dos
+const LEVEL = 84, LEVEL_MAX = 130;        // alto de cada nivel: crece hasta llenar el panel
+const DRAWER = 270;
+const LEVELS = ["vos", "supervisor", "plan", "implementadores", "revisión"];
 
-// Ubica cada nodo: las hojas en filas seguidas, en el orden en que llegan; un padre, a la altura media de sus hijos.
-// rowH y top dejan que el árbol llene el alto del panel (render los calcula con fit()).
-export function layout(nodes, gap, rowH = ROW, top = TOP) {
+// El ancho de las cajas y el alto de los niveles para que `leaves` hojas y los 5 niveles llenen el lienzo
+export function fit(leaves, availW, availH) {
+  const n = Math.max(leaves, 1);
+  const w = Math.max(W_MIN, Math.min(W_MAX, Math.floor((availW - 2 * PAD - (n - 1) * HGAP) / n)));
+  const level = Math.max(LEVEL, Math.min(LEVEL_MAX, Math.floor((availH - TOP - PAD) / LEVELS.length)));
+  return { w, level };
+}
+
+// Ubica cada nodo: las hojas en columnas seguidas, en el orden en que llegan; un padre, centrado sobre sus hijos.
+// El nivel (col, de 0 a 4) da la altura. El árbol queda centrado en el ancho si sobra lugar.
+export function layout(nodes, w = W_MIN, level = LEVEL, availW = 0) {
   const kids = {}, byId = {};
   for (const n of nodes) { byId[n.id] = n; (kids[n.parent ?? ""] ??= []).push(n); }
-  const x = (c) => PAD + NODE_W.slice(0, c).reduce((a, b) => a + b, 0) + c * gap;
-  const pos = {};
-  let row = 0;
+  const raw = {};
+  let slot = 0;
   const place = (n) => {
     const ch = (kids[n.id] ?? []).filter((k) => byId[k.id]);
-    let y;
-    if (!ch.length) y = top + row++ * rowH + (rowH - NODE_H) / 2;
-    else { const ys = ch.map(place); y = (Math.min(...ys) + Math.max(...ys)) / 2; }
-    pos[n.id] = { x: x(n.col), y, w: NODE_W[n.col] ?? 140 };
-    return y;
+    let x;
+    if (!ch.length) x = slot++ * (w + HGAP);
+    else { const xs = ch.map(place); x = (Math.min(...xs) + Math.max(...xs)) / 2; }
+    raw[n.id] = x;
+    return x;
   };
   for (const root of kids[""] ?? []) place(root);
-  // un nodo cuyo padre no vino (no debería pasar) igual se ve
-  for (const n of nodes) if (!pos[n.id]) pos[n.id] = { x: x(n.col), y: top + row++ * rowH + (rowH - NODE_H) / 2, w: NODE_W[n.col] ?? 140 };
-  const width = x(4) + NODE_W[4] + PAD, height = top + Math.max(row, 1) * rowH + PAD;
-  return { pos, kids, width, height, rows: Math.max(row, 1) };
+  for (const n of nodes) if (raw[n.id] === undefined) raw[n.id] = slot++ * (w + HGAP);   // un nodo cuyo padre no vino
+  const cols = Math.max(slot, 1), treeW = cols * w + (cols - 1) * HGAP;
+  const left = PAD + Math.max(0, Math.floor((availW - 2 * PAD - treeW) / 2));
+  const pos = {};
+  for (const n of nodes) pos[n.id] = { x: left + raw[n.id], y: TOP + (n.col ?? 0) * level, w };
+  return { pos, kids, width: Math.max(availW, treeW + 2 * PAD), height: TOP + (LEVELS.length - 1) * level + NODE_H + PAD, leaves: cols };
 }
 
-// El alto de cada fila y el margen de arriba para que `rows` filas llenen `avail` px: filas más altas hasta ROW_MAX y,
-// si igual sobra, el árbol centrado. Con poco alto, las filas de siempre (ROW) y se recorta abajo.
-export function fit(rows, avail) {
-  const room = avail - TOP - PAD;
-  const rowH = Math.max(ROW, Math.min(ROW_MAX, Math.floor(room / rows)));
-  return { rowH, top: TOP + Math.max(0, Math.floor((room - rows * rowH) / 2)) };
-}
-
-// "19:24 aprobaste el plan" → la hora y lo que pasó, para ponerlos arriba y abajo de la línea
+// "19:24 aprobaste el plan" → la hora y lo que pasó; la línea muestra solo la hora
 export function splitLabel(text) {
   const m = /^(\d{1,2}:\d{2}) (.*)$/.exec(text ?? "");
   return m ? { at: m[1], what: m[2] } : { at: "", what: text ?? "" };
 }
 
-// Los tramos de cada familia: del padre al tronco, el tronco y del tronco a cada hijo (con su etiqueta encima)
+// Los tramos de cada familia: del padre hacia abajo hasta la barra, la barra y de la barra a cada hijo (con su hora al
+// lado). kind "v" es vertical y "h" horizontal; x, y es donde empieza y len cuánto mide.
 export function edges(nodes, pos, kids) {
   const out = [];
   for (const p of nodes) {
     const ch = (kids[p.id] ?? []).filter((k) => pos[k.id]);
     if (!ch.length) continue;
-    const P = pos[p.id], cy = P.y + NODE_H / 2, trunk = P.x + P.w + STUB;
-    out.push({ kind: "h", x: P.x + P.w, y: cy, len: STUB });
-    const ys = ch.map((k) => pos[k.id].y + NODE_H / 2).concat(cy);
-    const top = Math.min(...ys), bot = Math.max(...ys);
-    if (bot - top > 1) out.push({ kind: "v", x: trunk, y: top, len: bot - top });
+    const P = pos[p.id], cx = P.x + P.w / 2, bottom = P.y + NODE_H;
+    const top = Math.min(...ch.map((k) => pos[k.id].y)), bus = bottom + Math.floor((top - bottom) / 2);
+    out.push({ kind: "v", x: cx, y: bottom, len: bus - bottom });
+    const xs = ch.map((k) => pos[k.id].x + pos[k.id].w / 2).concat(cx);
+    const l = Math.min(...xs), r = Math.max(...xs);
+    if (r - l > 1) out.push({ kind: "h", x: l, y: bus, len: r - l });
     for (const k of ch) {
       const K = pos[k.id];
-      out.push({ kind: "h", x: trunk, y: K.y + NODE_H / 2, len: K.x - trunk, label: k.edge?.text ?? "", tone: k.edge?.tone ?? "", child: k.id });
+      out.push({ kind: "v", x: K.x + K.w / 2, y: bus, len: K.y - bus, label: splitLabel(k.edge?.text).at,
+                 tone: k.edge?.tone ?? "", child: k.id });
     }
   }
   return out;
@@ -113,16 +117,16 @@ export default class Apv extends View {
 
   node(id) { return (this.data?.nodes ?? []).find((n) => n.id === id) ?? null; }
 
-  // Flechas: ← al padre, → al primer hijo, ↑/↓ al de arriba o abajo en la misma columna
+  // Flechas: ↑ al padre, ↓ al primer hijo, ←/→ al de al lado en el mismo nivel
   move(k) {
     const ns = this.data?.nodes ?? [], cur = this.node(this.sel);
     if (!cur) return;
     const { pos } = this.geo;
-    if (k === "left" && cur.parent) this.sel = cur.parent;
-    else if (k === "right") { const c = ns.find((n) => n.parent === cur.id); if (c) this.sel = c.id; }
-    else if (k === "up" || k === "down") {
-      const same = ns.filter((n) => n.col === cur.col).sort((a, b) => pos[a.id].y - pos[b.id].y);
-      const i = same.findIndex((n) => n.id === cur.id) + (k === "down" ? 1 : -1);
+    if (k === "up" && cur.parent) this.sel = cur.parent;
+    else if (k === "down") { const c = ns.find((n) => n.parent === cur.id); if (c) this.sel = c.id; }
+    else if (k === "left" || k === "right") {
+      const same = ns.filter((n) => n.col === cur.col).sort((a, b) => pos[a.id].x - pos[b.id].x);
+      const i = same.findIndex((n) => n.id === cur.id) + (k === "right" ? 1 : -1);
       if (same[i]) this.sel = same[i].id;
     }
   }
@@ -168,14 +172,12 @@ export default class Apv extends View {
       const c = s.tone === "hot" ? t.accent : s.tone === "ask" ? t.blocked : s.tone === "warn" ? t.ansi3 : t.border;
       out.push(div().id(`apv-l${i}`).absolute().left(s.kind === "h" ? s.x : s.x - 1).top(s.kind === "h" ? s.y - 1 : s.y)
         .w(s.kind === "h" ? s.len : 2).h(s.kind === "h" ? 2 : s.len).bg(c));
-      if (s.label && s.len > 24) {   // la hora arriba de la línea; lo que pasó abajo, en hasta dos renglones
-        const { at, what } = splitLabel(s.label);
-        if (at) out.push(div().absolute().left(s.x + 5).top(s.y - 15).w(s.len - 9).truncate().text_size(9.5).text_color(t.dim).child(at));
-        out.push(div().absolute().left(s.x + 5).top(s.y + 4).w(s.len - 9).max_h(28).overflow_hidden().whitespace_normal()
-          .text_size(10).text_color(s.tone ? c : t.muted).child(what));
+      if (s.label) {   // la hora, al lado del tramo que baja al hijo
+        out.push(div().absolute().left(s.x + 6).top(s.y + Math.max(0, s.len / 2 - 7)).text_size(9.5)
+          .text_color(s.tone ? c : t.dim).child(s.label));
       }
-      if (s.tone === "hot" && s.len > 24) {   // un pulso que va y vuelve por la línea
-        out.push(div().absolute().top(s.y - 3).size(6).rounded_full().bg(c).loop("left", { from: s.x, to: s.x + s.len - 6, period: 2200 }));
+      if (s.tone === "hot" && s.len > 18) {   // un pulso que baja y sube por el tramo
+        out.push(div().absolute().left(s.x - 3).size(6).rounded_full().bg(c).loop("top", { from: s.y, to: s.y + s.len - 6, period: 1800 }));
       }
     });
     return out;
@@ -204,21 +206,20 @@ export default class Apv extends View {
   render() {
     const t = theme();
     const nodes = this.data?.nodes ?? [];
-    const sum = NODE_W.reduce((a, b) => a + b, 0) + 2 * PAD;
-    const gap = Math.max(GAP_MIN, Math.min(GAP_MAX, Math.floor((this.width - DRAWER - 2 * 14 - 12 - 4 - sum) / 4)));
-    // el alto del lienzo: el del panel menos el encabezado, el pie, los márgenes y los bordes
-    const avail = Math.max(200, this.height - 2 * 14 - 22 - 24 - 2 * 10 - 2);
-    const { rowH, top } = fit(layout(nodes, gap).rows, avail);
-    this.geo = layout(nodes, gap, rowH, top);
+    // el lienzo: el panel menos el historial, el encabezado, el pie, los márgenes y los bordes
+    const availW = Math.max(400, this.width - DRAWER - 2 * 14 - 12 - 4);
+    const availH = Math.max(300, this.height - 2 * 14 - 22 - 24 - 2 * 10 - 2);
+    const { w, level } = fit(layout(nodes).leaves, availW, availH);
+    this.geo = layout(nodes, w, level, availW);
     const es = edges(nodes, this.geo.pos, this.geo.kids);
     const s = this.data?.slots ?? [0, 3];
     const sub = this.data?.demo ? "EJEMPLO · d vuelve a lo real" : `${s[0]}/${s[1]} slots${this.data?.queued ? ` · cola ${this.data.queued}` : ""}`;
-    const heads = COLS.map((name, c) => div().absolute().left(this.geo.pos && nodes.length ? PAD + NODE_W.slice(0, c).reduce((a, b) => a + b, 0) + c * gap : 0)
-      .top(6).text_size(9.5).font_semibold().text_color(t.dim).child(name.toUpperCase()));
+    const heads = LEVELS.map((name, c) => div().absolute().left(PAD).top(TOP + c * level - 17)
+      .text_size(9.5).font_semibold().text_color(t.dim).child(name.toUpperCase()));
     const empty = nodes.length <= 2 && !this.data?.demo;
-    const canvas = div().id("apv-tree").relative().flex_none().w(this.geo.width).h(Math.max(this.geo.height, avail))
+    const canvas = div().id("apv-tree").relative().flex_none().w(this.geo.width).h(Math.max(this.geo.height, availH))
       .children([...heads, ...this.lines(t, es), ...nodes.map((n) => this.box(t, n, this.geo.pos[n.id]))])
-      .when(empty, (el) => el.child(div().absolute().left(PAD).top(top + rowH + 8).w(520).text_size(12).text_color(t.dim)
+      .when(empty, (el) => el.child(div().absolute().left(PAD).top(TOP + 2 * level - 17).w(520).text_size(12).text_color(t.dim)
         .child("El supervisor no tiene planes con lease. Cuando bk run reserve con el supervisor (#42), cada sesión aparece acá. «d» muestra un ejemplo.")));
     const foot = h_flex().flex_none().h(24).gap(14).items_center().text_size(11).text_color(t.dim)
       .children([["←↑↓→", "moverse"], ["enter", "ir a la terminal"], ["d", this.data?.demo ? "datos reales" : "ejemplo"], ["ctrl-r", "recargar"], ["escape", "cerrar"]]
