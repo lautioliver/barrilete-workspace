@@ -8,7 +8,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 tap_begin "tests/test_herdr_apv.sh"
 TMP=$(mktemp -d); tap_at_exit 'rm -rf "$TMP"'
 
-export XDG_STATE_HOME="$TMP/state" BK_STATE_DIR="$TMP/hook" PYTHONPYCACHEPREFIX="$TMP/pycache"
+export XDG_STATE_HOME="$TMP/state" BK_STATE_DIR="$TMP/hook" PYTHONPYCACHEPREFIX="$TMP/pycache" BK_CACHE_DIR="$TMP/cache"
 mkdir -p "$BK_STATE_DIR"
 STORE="$XDG_STATE_HOME/bk/supervisor"
 # Un hc falso: «read» imprime $TMP/screen y cualquier otra cosa se anota en $TMP/hc.log (no hay terminal real)
@@ -18,7 +18,15 @@ if [ "$1" = read ]; then cat "$(dirname "$0")/screen" 2>/dev/null; else echo "$*
 SH
 chmod +x "$TMP/hc"; : >"$TMP/screen"
 export BK_HC="$TMP/hc"
-apv() { python3 "$ROOT/lib/herdr_apv.py" "$@"; }
+# Un gh falso: anota cada llamada en $TMP/gh.log e imprime $TMP/prs.json (sin él, falla como sin red)
+mkdir -p "$TMP/fake"
+cat >"$TMP/fake/gh" <<'SH'
+#!/bin/sh
+d="$(dirname "$0")/.."; echo "$*" >>"$d/gh.log"
+[ -f "$d/prs.json" ] && cat "$d/prs.json" || { echo "sin red" >&2; exit 1; }
+SH
+chmod +x "$TMP/fake/gh"
+apv() { PATH="$TMP/fake:$PATH" python3 "$ROOT/lib/herdr_apv.py" "$@"; }
 q() {   # $1: expresión sobre d (el JSON) y N (nodos por id); sin JSON o con un error imprime ERROR (el caso falla, no corta)
   python3 -c 'import json,sys
 try:
@@ -104,6 +112,9 @@ tap_check $? "apv sin supervisor: dos nodos, 0/3 slots y nada te espera" "$out"
 
 # Un estado de prueba: dos planes reservados y uno pendiente; la sesión de #38 te pregunta según el hook
 mkdir -p "$STORE"
+# Los worktrees de #38, #39 y #42 existen y son de o/r en GitHub: su PR y su CI salen del gh falso
+export WT="$TMP/wt"
+for n in 38 39 42; do git init -q "$WT/$n" && git -C "$WT/$n" remote add origin https://github.com/o/r.git; done
 python3 - "$STORE" "$BK_STATE_DIR" <<'PY'
 import json, os, sys, time, uuid
 from datetime import datetime, timezone, timedelta
@@ -114,7 +125,7 @@ u = lambda: str(uuid.uuid4())
 def asg(num, role="implementer", kind="issue", provider="claude", model="anthropic/sonnet"):
     return {"task_id": u(), "lease_id": u(), "resource_kind": kind, "resource_number": num, "task_type": "feature",
             "area": "herdr", "priority": "normal", "critical": False, "risk_flags": [], "provider": provider,
-            "model_id": model, "harness": "claude-code", "role": role, "worktree": f"/wt/{num}"}
+            "model_id": model, "harness": "claude-code", "role": role, "worktree": f"{os.environ['WT']}/{num}"}
 def lease(status, sid=None, started=None, beat=None, stale=None, ended=None):
     run = started is not None
     return {"status": status, "pid": 4242 if run else None, "process_start": "x" if run else None,
@@ -178,6 +189,31 @@ tap_check $? "apv: la caja que te pregunta trae la pregunta leída de su pantall
 [ "$(printf '%s' "$out" | q 'd["waiting"] == ["'"$L38"'", "'"$PP"'", "'"$L39"'"]')" = True ]
 tap_check $? "apv: te espera primero la pregunta, después el plan por aprobar y después el sin latido" "$(printf '%s' "$out" | q 'd["waiting"]')"
 
+# El PR de cada tarea y su CI: #38 por la rama claude/38-…, #42 por el «Closes» que ve GitHub; #39 no abrió PR
+cat >"$TMP/prs.json" <<'JSON'
+[{"number": 70, "headRefName": "claude/38-algo", "closingIssuesReferences": [],
+  "statusCheckRollup": [{"conclusion": "SUCCESS"}, {"conclusion": "FAILURE"}, {"state": "PENDING"}]},
+ {"number": 71, "headRefName": "otra", "closingIssuesReferences": [{"number": 42, "repository": {"name": "r", "owner": {"login": "o"}}}],
+  "statusCheckRollup": [{"conclusion": "SUCCESS"}]}]
+JSON
+: >"$TMP/gh.log"
+out=$(trap - ERR; apv | q '(N["'"$L38"'"].get("pr"), N["'"$L42"'"].get("pr"), N["'"$L39"'"].get("pr"))') || true
+[ "$out" = "({'n': 70, 'ci': 'fail'}, {'n': 71, 'ci': 'ok'}, None)" ]
+tap_check $? "apv: cada tarea lleva su PR con el CI; la que no abrió PR, nada" "$out"
+apv >/dev/null 2>&1 || true
+[ "$(grep -c . "$TMP/gh.log")" = 1 ] && grep -q '^pr list --state open .*-R o/r$' "$TMP/gh.log"
+tap_check $? "apv: un solo gh pr list por repo, guardado entre lecturas" "$(cat "$TMP/gh.log")"
+rm "$TMP/prs.json"; : >"$TMP/gh.log"
+out=$(trap - ERR; BK_CACHE_DIR="$TMP/cache-vacia" apv | q '(d["error"], N["'"$L38"'"].get("pr"))') || true
+[ "$out" = "(None, None)" ] && [ -s "$TMP/gh.log" ]
+tap_check $? "apv: sin red y sin nada guardado, las cajas quedan sin PR y sin error" "$out"
+out=$(trap - ERR; python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import herdr_apv as H, herdr_hub as HUB
+HUB.cached = lambda k, f, fresh=False: ([{"number": 66, "headRefName": "x", "statusCheckRollup": [{"state": "PENDING"}]}], False)
+H.A.repo_of = lambda d: "o/r"
+n = {}; H.pr_status([n], [{"resource_kind": "pr", "resource_number": 66, "worktree": sys.argv[2]}]); print(n.get("pr"))' "$ROOT/lib" "$TMP") || true
+[ "$out" = "{'n': 66, 'ci': 'pending'}" ]
+tap_check $? "pr_status: el revisor lleva el PR que revisa" "$out"
+
 # Si el hook dice que trabaja, ya no te pregunta
 python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["state"]="working"; json.dump(d, open(p,"w"))' "$BK_STATE_DIR/sid-ask.json"
 python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["tool"]="Edit"; json.dump(d, open(p,"w"))' "$BK_STATE_DIR/sid-ask.json"
@@ -204,7 +240,7 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 const src = fs.readFileSync(process.argv[2], 'utf8').replace(/^import [\s\S]*?;$/gm, '')
   .replace(/export default class Apv extends View/, 'class Apv').replace(/export function/g, 'function');
-const { layout, edges, fit, providerColor, since, pickable } = new Function('View', src + '\nreturn { layout, edges, fit, providerColor, since, pickable };')(class {});
+const { layout, edges, fit, providerColor, since, pickable, ciLabel } = new Function('View', src + '\nreturn { layout, edges, fit, providerColor, since, pickable, ciLabel };')(class {});
 const nodes = [
   { id: 'you', parent: null, col: 0 }, { id: 'sup', parent: 'you', col: 1 },
   { id: 'p', parent: 'sup', col: 2 }, { id: 'a', parent: 'p', col: 3, edge: { text: 'te pregunta', tone: 'ask' } },
@@ -240,6 +276,12 @@ assert.deepEqual(pickable({ kind: 'permission' }), [], 'un permiso no se aprueba
 const th = { ansi11: 'naranja', ansi2: 'verde', ansi4: 'azul', dim: 'gris' };
 assert.deepEqual(['claude', 'codex', 'agy', 'unknown'].map((p) => providerColor(th, p)), ['naranja', 'verde', 'azul', 'gris'],
   'la etiqueta del modelo toma el color de su proveedor; uno desconocido, gris');
+assert.deepEqual([
+  ciLabel({ title: '#38', pr: { n: 70, ci: 'fail' } }), ciLabel({ title: 'PR #66', pr: { n: 66, ci: 'pending' } }),
+  ciLabel({ title: '#42', pr: { n: 71, ci: 'none' } }), ciLabel({ title: 'PR #66', pr: { n: 66, ci: 'none' } }),
+  ciLabel({ title: '#39' })],
+  [['PR #70 ✗', 'fail'], ['CI ●', 'pending'], ['PR #71', 'none'], ['', 'none'], null],
+  'el chip del CI: PR y marca; un revisor, solo el CI; sin checks, solo el PR; sin PR, nada');
 process.stdout.write('ok');
 JS
 ) || true

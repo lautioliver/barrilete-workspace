@@ -25,6 +25,16 @@ export function providerColor(t, provider) {
   return t[PROVIDER[provider]] ?? t.dim;
 }
 
+// El CI del PR de una tarea (lib/herdr_apv.py pr_status): marca y color. Sin checks, solo el número del PR
+const CI = { ok: ["✓", "ansi2"], fail: ["✗", "ansi1"], pending: ["●", "ansi3"] };
+
+export function ciLabel(n) {
+  if (!n?.pr) return null;
+  const [mark] = CI[n.pr.ci] ?? [""];
+  const own = n.title === `PR #${n.pr.n}`;          // un revisor ya se llama como su PR: solo el CI
+  return [own ? (mark ? `CI ${mark}` : "") : `PR #${n.pr.n}${mark ? " " + mark : ""}`, n.pr.ci];
+}
+
 // El ancho de las cajas y el alto de los niveles para que `leaves` hojas y los 5 niveles llenen el lienzo
 export function fit(leaves, availW, availH) {
   const n = Math.max(leaves, 1);
@@ -203,6 +213,12 @@ export default class Apv extends View {
       .text_size(size).font_semibold().text_color(t.background).child(m.text));
   }
 
+  ci(t, n, size = 10.5) {
+    const l = ciLabel(n);
+    if (!l || !l[0]) return [];
+    return [div().flex_none().text_size(size).font_semibold().text_color(t[CI[l[1]]?.[1]] ?? t.dim).child(l[0])];
+  }
+
   dot(t, state, size = 7) {
     return div().size(size).flex_none().rounded_full().bg(this.color(t, state))
       .when(state === "working", (el) => el.loop("opacity", { from: 1, to: 0.3, period: 1600 }));
@@ -220,6 +236,7 @@ export default class Apv extends View {
       .child(h_flex().gap(6).items_center()
         .child(this.dot(t, n.state))
         .child(div().flex_none().text_size(12.5).font_semibold().text_color(quiet ? t.muted : t.foreground).child(n.title))
+        .children(this.ci(t, n))
         .child(div().flex_1())
         .child(h_flex().min_w(0).gap(4).overflow_hidden().children(this.tags(t, n.models))))
       .child(div().truncate().text_size(11).text_color(wants ? this.color(t, n.state) : t.dim).child(n.line ?? ""));
@@ -254,6 +271,7 @@ export default class Apv extends View {
     const head = h_flex().gap(8).items_center()
       .child(this.dot(t, n.state, 8))
       .child(div().text_size(14).font_bold().text_color(t.foreground).child(n.title))
+      .children(this.ci(t, n, 11.5))
       .children(this.tags(t, n.models, 10.5))
       .child(div().flex_1())
       .child(div().text_size(11).text_color(t.dim).child(n.since ? `hace ${since(n.since)}` : ""));
@@ -297,7 +315,8 @@ export default class Apv extends View {
     return v_flex().gap(8).p(14)
       .child(div().text_size(10).font_semibold().text_color(t.dim).child((n.role ?? "").toUpperCase()))
       .child(h_flex().gap(8).items_center().child(this.dot(t, n.state, 8))
-        .child(div().text_size(15).font_bold().text_color(t.foreground).child(n.title)).children(this.tags(t, n.models, 10.5)))
+        .child(div().text_size(15).font_bold().text_color(t.foreground).child(n.title)).children(this.ci(t, n, 12))
+        .children(this.tags(t, n.models, 10.5)))
       .child(div().text_size(12).text_color(t.muted).child(n.line ?? ""))
       .child(v_flex().gap(2).children((n.meta ?? []).slice(1).map((m) => div().truncate().text_size(11).text_color(t.dim).child(m))))
       .when(Boolean(term), (el) => el.child(div().text_size(11).text_color(t.accent).child("enter: ir a su terminal")))

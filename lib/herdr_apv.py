@@ -27,6 +27,7 @@ from datetime import datetime
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import supervisor as SV  # noqa: E402
 import agents as A  # noqa: E402
+import herdr_hub as HUB  # noqa: E402
 
 RECENT = 30 * 60          # un plan cerrado o un lease terminado se ve media hora más
 HISTORY = 12              # eventos por caja
@@ -196,6 +197,31 @@ def sessions_by_sid():
     return out
 
 
+def pr_status(nodes, assignments):
+    """Le pone a cada caja de tarea su PR y el CI: {"n", "ci": ok | fail | pending | none}. El de un revisor es el PR
+    que revisa; el de un implementador, el PR abierto que cierra su issue (lo que dice GitHub o la rama
+    claude/<issue>-…, herdr_hub.pr_links). Un gh pr list por repo, guardado TTL segundos (herdr_hub.cached); sin
+    red, sin gh o sin el worktree, la caja queda sin PR."""
+    by_slug = {}
+    for n, a in zip(nodes, assignments):
+        slug = A.repo_of(a["worktree"])        # "" si el worktree ya no está o no es de GitHub
+        if slug:
+            by_slug.setdefault(slug, []).append((n, a))
+    for slug, pairs in by_slug.items():
+        try:
+            prs, _ = HUB.cached(f"apv-prs-{slug}", lambda: HUB.gh_json(  # noqa: B023 (se llama acá mismo)
+                slug, "pr", "list", "--state", "open", "--limit", "100", "--json",
+                "number,headRefName,closingIssuesReferences,statusCheckRollup"))
+        except HUB.Fail:
+            continue
+        by_n = {p["number"]: p for p in prs if isinstance(p.get("number"), int)}
+        links = HUB.pr_links(prs, slug)
+        for n, a in pairs:
+            num = a["resource_number"] if a["resource_kind"] == "pr" else links.get(a["resource_number"])
+            if num in by_n:
+                n["pr"] = {"n": num, "ci": HUB.ci_of(by_n[num].get("statusCheckRollup"))}
+
+
 def lease_history(lease):
     rows = []
     for field, code, tone in (("started_at", "lease_started", "hot"), ("stale_at", "lease_stale", "warn"),
@@ -219,7 +245,7 @@ def snapshot(now=None):
         state, events, error = SV.empty_state(), [], str(e)
     by_sid = sessions_by_sid()
     nodes, asks = [], 0
-    by_run = {}
+    by_run, tasks = {}, []
     for ev in events:
         by_run.setdefault(ev["run_id"], []).append(ev)
 
@@ -292,6 +318,9 @@ def snapshot(now=None):
                 "ask": ask, "since": since,
                 "history": [{**h, "at": hhmm(h["t"])} for h in sorted(hist, key=lambda h: -h["t"])][:HISTORY],
             })
+            tasks.append((nodes[-1], a))
+    if tasks:
+        pr_status(*zip(*tasks))
     sup_line = f"{used}/{SV.MAX_IMPLEMENTERS} slots" + (f" · cola {queued}" if queued else "")
     head = [
         {"id": "you", "parent": None, "col": 0, "state": "human", "title": "Vos", "small": "",
@@ -367,7 +396,7 @@ def demo(now=None):
          "line": "#38 · #40 en cola", "role": "orquestador (con #41/#42; hoy, el plan)", "meta": ["agy · neon · sin slot", "plan p-0413"],
          "edge": {"text": f"{at(13)} reservó #38", "tone": ""},
          "history": [ev(4, "lease.stale #38", "events.jsonl", "warn"), ev(13, "bk run 38", "bk run", "")]},
-        {"id": "i39", "parent": "opus", "col": 3, "state": "done", "title": "#39", "small": "", "models": [{"provider": "claude", "text": "claude · sonnet"}], "line": "✓ abrió PR #66",
+        {"id": "i39", "parent": "opus", "col": 3, "state": "done", "title": "#39", "small": "", "pr": {"n": 66, "ci": "pending"}, "models": [{"provider": "claude", "text": "claude · sonnet"}], "line": "✓ abrió PR #66",
          "role": "implementer · slot 1", "meta": ["claude · sonnet · claude-code", "lease completed", "adaptador de Claude Code"],
          "edge": {"text": f"{at(13)} bk run 39", "tone": ""},
          "history": [ev(2, "bk done pr 66", "task_events", "hot"), ev(3, "14 casos nuevos en test_supervisor.sh", "hook · agent_state"),
@@ -384,7 +413,7 @@ def demo(now=None):
          "edge": {"text": f"{at(9)} te pregunta", "tone": "ask"},
          "history": [ev(9, "te pregunta (el texto de la pregunta todavía no tiene fuente)", "hook · agent_state", "ask"),
                      ev(11, "leyendo docs/decisions/kit/ADR-004", "hook · agent_state"), ev(12, "lease_started", "state.json", "hot")]},
-        {"id": "rev", "parent": "i39", "col": 4, "state": "working", "title": "Revisor", "small": "", "models": [{"provider": "claude", "text": "claude · sonnet"}],
+        {"id": "rev", "parent": "i39", "col": 4, "state": "working", "title": "Revisor", "small": "", "pr": {"n": 66, "ci": "pending"}, "models": [{"provider": "claude", "text": "claude · sonnet"}],
          "line": "leyendo · hace 1 min", "role": "reviewer · sin slot · 1 por PR", "meta": ["claude · sonnet · claude-code", "lease running"],
          "edge": {"text": f"{at(2)} PR #66 → revisor", "tone": "hot"},
          "history": [ev(1, "leyendo lib/supervisor.py", "hook · agent_state"), ev(2, "lease_started", "state.json", "hot")]},
