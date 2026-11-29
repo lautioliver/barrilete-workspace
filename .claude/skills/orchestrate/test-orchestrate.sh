@@ -417,4 +417,34 @@ s=$(ruteo_real 47); es "$(head -1 <<<"$s")" = sonnet; tap_check $? "303: un issu
 issue 43 open "type:docs" "Corregir un link del README."
 s=$(ruteo_real 43); es "$(head -1 <<<"$s")" = haiku; tap_check $? "mapa real: un issue sin rutas sensibles sigue yendo a haiku"
 
+# El despacho de un plan aprobado usa el worktree y el lease de esa asignación.
+mkdir -p "$TMP/dispatch-bin" "$TMP/worktree con espacios"
+cat >"$TMP/dispatch-bin/bk" <<'SH'
+#!/usr/bin/env bash
+printf '<%s>\n' "$PWD" "$@" >>"$BK_DISPATCH_LOG"
+exit "$BK_DISPATCH_RC"
+SH
+chmod +x "$TMP/dispatch-bin/bk"
+export BK_DISPATCH_LOG="$TMP/dispatch.log"
+dispatcher="$AQUI/launch-supervised.sh"
+worktree="$TMP/worktree con espacios"
+expected=$(printf '<%s>\n' "$worktree" run 42 --role implementer --orchestrated --supervised run-aprobado lease-aprobado)
+r=1
+if [ -x "$dispatcher" ]; then
+  PATH="$TMP/dispatch-bin:$PATH" BK_DISPATCH_RC=0 tap_run out 0 bash "$dispatcher" "$worktree" 42 implementer run-aprobado lease-aprobado
+  if [ "$(cat "$BK_DISPATCH_LOG")" = "$expected" ]; then r=0; fi
+fi
+tap_check "$r" "el despacho supervisado usa el worktree y pasa el plan y lease aprobados"
+
+r=1
+if [ -x "$dispatcher" ]; then
+  : >"$BK_DISPATCH_LOG"
+  PATH="$TMP/dispatch-bin:$PATH" BK_DISPATCH_RC=23 tap_run out 23 bash "$dispatcher" "$worktree" 42 implementer run-aprobado lease-aprobado
+  if [ "$(cat "$BK_DISPATCH_LOG")" = "$expected" ]; then r=0; fi
+fi
+tap_check "$r" "un rechazo supervisado se devuelve sin intentar un lanzamiento común"
+
+grep -qF '.claude/skills/orchestrate/launch-supervised.sh' "$AQUI/SKILL.md"
+tap_check $? "la skill invoca el despachador supervisado"
+
 tap_done
