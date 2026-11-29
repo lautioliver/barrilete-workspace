@@ -33,18 +33,19 @@ python3 "$ROOT/lib/tasks.py" create proj pr9-reviewer --role reviewer --pr 9 --r
 printf '{"n":1,"tabs":1,"spaces":[],"terms":{},"view":[null,null]}\n' >"$HD_FAKE/state.json"
 
 hbk() { BK_BACKEND=herdr "$HWS/bin/bk" "$@"; }
+igual() { [ "$1" = "$2" ]; }   # comparación con función: el $? de abajo es el de la comparación
 : >"$BK_CONFIRM_LOG"; : >"$HD_FAKE/log"
 rc=0; salida=$(trap - ERR; HC_STUB=cancel hbk approve pr9-reviewer 2>&1) || rc=$?
 tap_status "$rc" 1
 tap_no_traceback "$salida"
-[ "$(cat "$BK_CONFIRM_LOG")" = "bk approve pr9-reviewer" ]; r=$?
-tap_check "$r" "bk approve cancelado: confirma la tarea real, una vez"
-[ "$(grep -c 'tab.new' "$HD_FAKE/log")" = 0 ]; r=$?
-tap_check "$r" "bk approve cancelado: no lanza el reviewer"
+igual "$(cat "$BK_CONFIRM_LOG")" "bk approve pr9-reviewer"
+tap_check $? "bk approve cancelado: confirma la tarea real, una vez"
+igual "$(grep -c 'tab.new' "$HD_FAKE/log")" 0
+tap_check $? "bk approve cancelado: no lanza el reviewer"
 
 : >"$BK_CONFIRM_LOG"; : >"$HD_FAKE/log"
 hbk approve pr9-reviewer >/dev/null 2>&1 || true
-[ "$(wc -l <"$BK_CONFIRM_LOG" | tr -d ' ')" = 1 ]; r=$?
-tap_check "$r" "bk approve aceptado: confirma exactamente una vez"
+igual "$(wc -l <"$BK_CONFIRM_LOG" | tr -d ' ')" 1
+tap_check $? "bk approve aceptado: confirma exactamente una vez"
 
 tap_done
