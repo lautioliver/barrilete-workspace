@@ -2,7 +2,7 @@
 
 **Estado: borrador local, sin publicar.** No está en barrilete-kit ni en un PR, y no modifica ningún ADR aceptado. Fuente: ADR-003 de este repo tal como está en `main` (`0364135`, PR #55). Base del kit: `docs/decisions/kit/ADR-004-…` y `ADR-005-…` del kit en `main` (último cambio `3e8ba9f`), cuya versión `.es.md` es igual a la copia de `docs/decisions/kit/` de este repo.
 
-Formato del kit: un ADR aceptado no se reescribe; se le agrega una sección `## Enmienda AAAA-MM-DD` (ver ADR-004 *Enmienda 2026-11-04*). El kit tiene cada ADR en inglés (`.md`) y en español (`.es.md`): este borrador está solo en español, y la versión en inglés se escribe cuando se decida publicarlo.
+Formato del kit: un ADR aceptado no se reescribe; se le agrega una sección `## Enmienda AAAA-MM-DD` (ver ADR-004 *Enmienda 2026-11-04*). El kit tiene cada ADR en inglés (`.md`) y en español (`.es.md`): este borrador incluye texto en español e inglés para preparar la publicación cuando se confirme el alcance.
 
 En cada punto, **[confirmado]** es una decisión de Lautaro registrada en ADR-003 (*Decisiones confirmadas en el chat*) y **[propuesto]** es texto de ADR-003 que sigue en estado *Propuesto* y que nadie aprobó por separado.
 
@@ -56,8 +56,37 @@ Lo que pasa hoy, con el contrato de ADR-003 en `main`, cuando el plan asigna un 
 1. La persona aprueba el plan en su terminal. El supervisor reserva issue y slot juntos; el lease queda `reserved`.
 2. `bk run` lanza `agy` como proceso propio con `BK_TASK_DIR`, `BK_RUN_ID` y `BK_LEASE_ID`. Nunca como subagente de una sesión Neon.
 3. El `SessionStart` de Agy (en `.agents/hooks.json`) escribe la marca `agy-<conversationId>.json` con el PID del proceso `agy` (el `PPID` del hook) y su hora de inicio. `modelName` da el modelo.
-4. **Hoy el lease no pasa a `running`.** Un subagente de Agy dispara su propio `SessionStart` en el mismo proceso, con el mismo entorno y sin el id del padre, así que el adaptador no puede atribuir la marca a la sesión principal. El lease queda `reserved`, con issue y slot, y aparece en `needs_human`. Destrabarlo es #38: un campo o evento verificado que distinga la sesión principal, con una prueba en la que la marca de un hijo no se enlace.
+4. **Acreditación headless verificada (#38).** En Agy 1.5.19 con `gemini-4-carbon-medium`, el `init` de `stream-json` identificó la sesión principal antes del `SessionStart` del hijo. El lanzador contrasta ese ID, PID y hora de inicio con la marca. Si solo aparece la marca del hijo, el lease sigue `reserved` con issue y slot. El adaptador y el lanzamiento siguen en ramas de trabajo y la activación continúa cerrada.
 5. Con ese criterio verificado: el lease pasa a `running`, el heartbeat lo renueva cada 60 s y a los 5 min sin señal pasa a `stale` sin liberar.
 6. El agente abre el PR y cierra la tarea con `bk done pr <n>`. Agy no tiene evento de fin de sesión: el lease se completa recién cuando el proceso `agy` ya no está. Un `agy` interactivo que sigue abierto conserva el slot.
-7. Las preguntas del agente se contestan con `bk say` desde la terminal humana; el hook de barandas de Agy tiene que negarlo dentro de la sesión (cómo niega un hook de Agy sigue sin verificar, ver #37).
+7. Las preguntas se contestan con `bk say` desde una terminal humana. La confirmación y la cancelación reales de ese comando se verificaron con Herdr ficticio en el PR #59. La validación del hook de Agy y las demás barandas sigue en #37.
 8. Los subagentes de una sesión Agy no se pueden reconocer como implementadores (`Role` y `TypeName` son texto libre): que no implementen descansa en las instrucciones. Es un riesgo aceptado o no por Lautaro (pregunta abierta de ADR-003), y conviene decirlo en el PR del kit.
+
+## English amendment text for the kit
+
+### ADR-004
+
+```markdown
+## Amendment YYYY-MM-DD
+
+This amendment applies to projects running the workspace supervisor described in lautioliver/barrilete-workspace ADR-003.
+
+- The supervisor coordinates provider orchestrators and reserves the issue and slot together when a person approves an execution plan.
+- Launch each `implementer` or `implementer-light` as a separate `bk` process with its own lease. A task whose pull request targets a branch other than the repository default stays unlaunched.
+- The person answers through `bk say` or `bk approve` in a separate human terminal. The orchestrator surfaces the question and its options.
+- Count up to three active implementers per machine across providers and orchestrators, including relaunches. Reviews have their own limit of one active review per pull request.
+```
+
+### ADR-005
+
+```markdown
+## Amendment YYYY-MM-DD
+
+This amendment applies to projects running the workspace supervisor described in lautioliver/barrilete-workspace ADR-003.
+
+- Reserve the issue and slot before creating or launching an implementation task. The approved plan and its lease identify the execution.
+- Pass `BK_RUN_ID` and `BK_LEASE_ID` to the launched process. A harness startup hook records both IDs along with the session ID, PID and process start time. The supervisor links the lease only when the launch and the session mark identify the same primary session.
+- Attribute provider, harness and exact model from verified evidence. Record `unknown` when the evidence cannot establish them.
+- `bk done` closes the task. A lease ends only after the adapter and supervisor verify process and session exit. Agy headless has no session-end hook, so a turn ending does not release the lease.
+- Write lease events to the local supervisor bus. A heartbeat updates the state and keeps the slot reserved. An unverified exit keeps the issue and slot reserved.
+```
