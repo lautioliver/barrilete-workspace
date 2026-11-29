@@ -50,6 +50,7 @@ DOING = {   # la última herramienta que anotó el hook → qué está haciendo,
 }
 OPTION = re.compile(r"^\s*(?:❯\s*)?(\d+)\.\s+(.+?)\s*$")
 RULE = re.compile(r"^\s*[─━]{8,}\s*$")
+TABS = re.compile(r"[☐✔☒]")
 FREE = ("Type something.", "Chat about this")   # opciones que piden escribir: se contestan en la terminal
 
 
@@ -66,7 +67,7 @@ def parse_question(text):
     lines = text.split("\n")
     foot = max((i for i, l in enumerate(lines) if "Enter to select" in l), default=None)
     if foot is None:
-        return None
+        return parse_review(lines)
     first = None
     options = []
     for i in range(foot - 1, -1, -1):          # de abajo hacia arriba: las opciones, hasta el texto de la pregunta
@@ -90,10 +91,10 @@ def parse_question(text):
             desc.append(line.strip())
         o["desc"] = " ".join(desc)
     q, i = [], first - 1
-    while i >= 0 and (not lines[i].strip() or not lines[i].lstrip().startswith("│")) and first - i < 4:
+    while i >= 0 and not lines[i].strip() and first - i < 4:
         i -= 1
-    while i >= 0 and lines[i].lstrip().startswith("│"):
-        q.insert(0, lines[i].lstrip()[1:].strip())
+    while i >= 0 and lines[i].strip():                  # hasta la línea en blanco de abajo de las pestañas
+        q.insert(0, lines[i].lstrip().lstrip("│").strip())   # larga: con marco │; corta: suelta
         i -= 1
     tabs = []
     for line in lines[max(0, i - 3):i + 1]:
@@ -101,6 +102,34 @@ def parse_question(text):
             tabs = [t.strip() for t in re.split(r"[☐✔☒]", line.replace("←", "").replace("→", ""))[1:] if t.strip()]
     multi = any(re.match(r"^\[[ ✔x]\]", o["label"]) for o in options)
     return {"tabs": tabs, "question": " ".join(q), "options": options, "multi": multi}
+
+
+def parse_review(lines):
+    """La última pestaña de una pregunta de varias: «Review your answers» con lo elegido y 1. Submit / 2. Cancel.
+    No tiene el pie «Enter to select». Devuelve la misma forma que parse_question, o None."""
+    head = max((i for i, l in enumerate(lines) if l.strip() == "Review your answers"), default=None)
+    if head is None:
+        return None
+    picked, options = [], []
+    for line in lines[head + 1:]:
+        s = line.strip()
+        m = OPTION.match(line)
+        if m:
+            options.append({"n": int(m.group(1)), "label": m.group(2), "desc": "", "free": False})
+        elif options and s:
+            break                              # lo que sigue a las opciones ya no es de la pregunta
+        elif s.startswith("●"):
+            picked.append(s[1:].strip())
+        elif s.startswith("→") and picked:
+            picked[-1] += " → " + s[1:].strip()
+    if not options or not any(o["label"] == "Submit answers" for o in options):
+        return None
+    tabs = []
+    for line in lines[max(0, head - 3):head]:
+        if TABS.search(line):
+            tabs = [t.strip() for t in re.split(r"[☐✔☒]", line.replace("←", "").replace("→", ""))[1:] if t.strip()]
+    return {"tabs": tabs, "question": "Revisá tus respuestas: " + " · ".join(picked), "options": options,
+            "multi": False}
 
 
 def parse_permission(text):

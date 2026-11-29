@@ -64,6 +64,16 @@ tap_check $? "parse_question: las pestañas y la pregunta de varias líneas" "$(
 tap_check $? "parse_question: las opciones con su descripción; las que piden escribir, marcadas" "$(pq 'H.parse_question(T)')"
 [ "$(pq '[o["label"] for o in H.parse_question("charla\n  1. de la charla\ntexto\nReady to submit?\n\n❯ 1. Submit answers\n  2. Cancel\n\nEnter to select · Esc to cancel")["options"]]')" = "['Submit answers', 'Cancel']" ]
 tap_check $? "parse_question: sin bloque de pregunta, no levanta listas de la charla"
+# Una pregunta corta va suelta, sin el marco │ (copiada de Claude Code 2.1.332)
+SHORT='──────────\n←  ☐ Color  ☐ Fruta  ✔ Submit  →\n\n¿Qué color?\n\n❯ 1. Rojo\n     Color rojo\n  2. Verde\n     Color verde\n  3. Type something.\n──────────\n  4. Chat about this\n\nEnter to select · Tab/Arrow keys to navigate · Esc to cancel'
+[ "$(pq 'H.parse_question("'"$SHORT"'")["question"], [o["label"] for o in H.parse_question("'"$SHORT"'")["options"]][:2]')" = "('¿Qué color?', ['Rojo', 'Verde'])" ]
+tap_check $? "parse_question: la pregunta corta, sin marco │" "$(pq 'H.parse_question("'"$SHORT"'")')"
+# La última pestaña de una pregunta de varias: la revisión, sin «Enter to select»; 1 la envía
+REVIEW='──────────\n←  ☒ Color  ☒ Fruta  ✔ Submit  →\n\nReview your answers\n\n ● ¿Qué color?\n   → Verde\n ● ¿Qué fruta?\n   → Pera\n\n❯ 1. Submit answers\n  2. Cancel\n\n\n'
+[ "$(pq 'H.parse_question("'"$REVIEW"'")')" = "{'tabs': ['Color', 'Fruta', 'Submit'], 'question': 'Revisá tus respuestas: ¿Qué color? → Verde · ¿Qué fruta? → Pera', 'options': [{'n': 1, 'label': 'Submit answers', 'desc': '', 'free': False}, {'n': 2, 'label': 'Cancel', 'desc': '', 'free': False}], 'multi': False}" ]
+tap_check $? "parse_question: la revisión de varias pestañas, con lo elegido y Submit/Cancel" "$(pq 'H.parse_question("'"$REVIEW"'")')"
+[ "$(pq 'H.parse_question("Review your answers\n\n ● ¿Qué color?\n   → Verde\n\n  1. una lista de la charla\n  2. que no es el menú\n> ")')" = None ]
+tap_check $? "parse_question: «Review your answers» seguido de una lista sin Submit no es una pregunta"
 [ "$(pq 'H.parse_question("● listo\n  1. hecho\n> "), H.parse_question("")')" = "(None, None)" ]
 tap_check $? "parse_question: sin «Enter to select» no hay pregunta"
 [ "$(pq 'H.parse_permission("x\n────────────\n Bash command\n   rm -rf build\n Do you want to proceed?\n ❯ 1. Yes\n")')" = "{'text': 'Bash command\nrm -rf build', 'prompt': 'Do you want to proceed?'}" ]
