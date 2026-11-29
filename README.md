@@ -136,9 +136,15 @@ pisan con los del repo (se editan acá).
   a esa máquina; los números de ventana se reparten acá, así no se repiten). El estado lo anota el hook de allá:
   bk lo trae con `hc exec --on <máquina> bk _states`, lo guarda 5 s (`BK_REMOTE_TTL`) y a una máquina que no
   responde le vuelve a preguntar recién a los 30 s, con un tope de 4 s por consulta (`BK_REMOTE_TIMEOUT`). A todas a la vez: dos colgadas no suman dos esperas.
+  `bk ls` lista los agentes y chats de todas las máquinas (aunque dos máquinas repitan el nombre de ventana) con su
+  columna de máquina (`local` o el nombre de `hc machine ls`). `bk say`, `bk peek` y `bk go` aceptan `<máquina>/<n>`
+  (el número fijo de ventana o el del issue/PR en esa máquina, o `<máquina>/<nombre>`) o un nombre que se busca en
+  todas las máquinas: si coincide en más de una, pregunta cuál en la terminal (o sale con 3 sin terminal). `bk say`
+  entrega con `hc send <máquina>/<t>` respetando la misma protección de menú abierto; si el agente remoto trabaja,
+  `hc exec --on <máquina> bk say` lo encola en su tarea allá (`--now` escribe directo).
   Para eso la otra máquina necesita `bk` en el PATH con el backend en herdr y los hooks de Claude registrados.
-  `BK_REMOTE=0` lo apaga. Lo que depende de archivos de esa máquina todavía sale vacío para sus agentes: el
-  título del issue, los subagentes, las tareas y la cola de `bk say`.
+  `BK_REMOTE=0` lo apaga. En `bk ls`, lo que depende de otros archivos de esa máquina todavía sale vacío para sus
+  agentes: el título del issue, los subagentes, las tareas y cuántos mensajes tiene en cola.
 - **Todo con teclas**: `herdr/keys.json` se suma al `keys.json` de Herdr sin pisar las teclas que ya hacen otra
   cosa (dice cuáles quedaron ocupadas) y con respaldo en `keys.json.antes-de-bk`. Las que había puesto una versión
   anterior de bk y siguen igual se actualizan: `alt+1…9` iba al espacio N y ahora va a la ventana N; `alt+,` abría
@@ -227,7 +233,8 @@ pisan con los del repo (se editan acá).
   es su dirección (`t7`), que el hook de estado toma de `HC_TERMINAL_ID`.
 - **Qué está probado**: con un Herdr falso (`tests/herdr_fake.py`), `tests/test_herdr.sh` prueba los comandos de
   `lib/herdr.sh`, el instalador (teclas, mods, paneles, temas, layout y vista previa), los números fijos, la
-  adopción y `bk handoff --term/--cerrar`; `tests/test_side.sh`, los datos del lado derecho; `tests/test_hub.sh`,
+  adopción y `bk handoff --term/--cerrar`; `tests/test_herdr_remoto.sh`, `bk ls`, `say`, `peek` y `go` entre varias
+  máquinas (nombres repetidos, encolado remoto, menú abierto y máquina caída); `tests/test_side.sh`, los datos del lado derecho; `tests/test_hub.sh`,
   los de los paneles. Partes de algunos mods corren en `node`, sin Herdr (`tests/test_herdr_subagents.sh`,
   `tests/test_herdr_tasks.sh`, `tests/test_herdr_lineage.sh`, `tests/test_herdr_cerrar.sh`, `tests/test_herdr_epica.sh`). Lo que no está probado: apretar las teclas. macOS no deja mandarle teclas a Herdr
   desde un script, así que ninguna prueba recorre tecla → mod → acción dentro de la app.

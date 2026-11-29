@@ -75,10 +75,10 @@ uso: bk [comando] [--dry-run]
   fix <pr> "…"      implementer sobre la rama de un PR abierto (su worktree), con la instrucción dada
                     (--role implementer-light para usar el liviano)
   orchestrate       orchestrator: /orchestrate (reparte hasta 3 issues como subagentes)
-  ls [--all]        agentes con el título de su issue/PR, los que te esperan primero (--all: todas las sesiones)
-  go <agente>       saltar a un agente. <agente>: la ventana (i42, pr57), un número (#240) o una palabra del título
+  ls [--all]        agentes de todas las máquinas (con columna de máquina), los que te esperan primero (--all: todas las sesiones)
+  go <agente>       saltar a un agente. <agente>: la ventana (i42, pr57), <máquina>/<n>, un número (#240) o una palabra del título
                     Con Herdr, un número de una o dos cifras es primero el número fijo de la ventana de un chat
-                    o un agente (bk go 3, lo mismo que alt+3); si nadie lo tiene, vale como antes
+                    o un agente (bk go 3, o bk go pc/3; alt+3); si un nombre se repite en dos máquinas, pregunta cuál
   changes           lo que los agentes dejaron sin commitear, con diff (alt+g; con Herdr, alt+g muestra la pestaña Cambios del panel derecho)
   palette | k       todos los comandos con búsqueda (alt+k; con Herdr, alt+k abre el panel Comandos)
   monitor           pantalla para el otro monitor: qué te espera, agentes, tareas, costo y desvíos en vivo (los graves suenan)
@@ -113,10 +113,11 @@ uso: bk [comando] [--dry-run]
   revive [id…]      retoma todos juntos los chats que murieron sin avisar (se cerró su terminal o quedó la
                     consola vacía), cada uno en un chat de su proyecto. Con ids (o su principio), solo esos;
                     --forget los saca de la lista sin retomarlos; bk --dry-run revive solo los lista
-  peek [ventana] [n] ver qué hace un agente sin entrar (sin ventana: todos, últimas líneas)
+  peek [ventana] [n] ver qué hace un agente sin entrar (también <máquina>/<n>; sin ventana: todos, últimas líneas)
   say [agente] "…"  responder a un agente desde una terminal humana separada, fuera de chats de agente
-                    Si el agente está trabajando, se encola y se escribe al terminar su turno (--now: ya)
-                    Con Herdr, también por su número fijo de ventana: bk say 3 "…"
+                    Si el agente está trabajando, se encola y se escribe al terminar su turno (--now: ya; si corre
+                    en otra máquina de Herdr, hc exec --on <m> bk say lo encola allá)
+                    Con Herdr, también por su número fijo o por máquina: bk say 3 "…", bk say pc/3 "…", bk say i42 "…"
   watch [ventana]   pantalla de un agente en vivo, solo lectura (sin ventana: toma el próximo
                     agente que nadie esté mirando; --all: todos en un panel, como en el workspace)
   stop <agente>     cerrar la ventana del agente (el worktree queda; su tarea queda cancelada)
@@ -730,28 +731,35 @@ win_pane() {
 }
 
 resolve_win() {
-  # Con Herdr, un número corto es primero el número fijo de la ventana (bk.id); si nadie lo tiene, un issue
+  # Con Herdr, un número corto es primero el número fijo de la ventana (bk.id), si es único; si no, agents.py decide
   if [ "$BACKEND" = herdr ] && [[ "$1" =~ ^[0-9]{1,2}$ ]]; then
     local byid; byid=$(hd_id_win "$1" 2>/dev/null) || byid=""
     [ -z "$byid" ] || { printf '%s' "$byid"; return; }
   fi
-  if has_window "$1"; then printf '%s' "$1"; return; fi
-  python3 "$WS/lib/agents.py" resolve "$1"
+  if [ "$BACKEND" = tmux ] && has_window "$1"; then printf '%s' "$1"; return; fi
+  case "$1" in
+    local/*) BK_REMOTE=0 python3 "$WS/lib/agents.py" resolve "$1" ;;
+    *)       python3 "$WS/lib/agents.py" resolve "$1" ;;
+  esac
 }
 
 go() {
-  local win="${1:-}"
+  local win="${1:-}" rc=0
   if [ "$BACKEND" = herdr ]; then
     # Sin agente: Herdr abierto (su lista de agentes es el "bk go" de siempre). Con agente o chat: su pestaña.
     hd_up
     [ -n "$win" ] || { info "Herdr está abierto: los agentes están en su lista (bk go <agente> muestra uno)"; return; }
-    win=$(resolve_win "$win") || exit 1
+    win=$(resolve_win "$win") || rc=$?
+    [ "$rc" -eq 0 ] || exit "$([ "$rc" -eq 3 ] && echo 3 || echo 1)"
     local t; t=$(win_pane "$win"); [ -n "$t" ] || die "no encuentro a ${win#chat:} en Herdr"
     hd_go "$t"; return
   fi
   need_tmux
   tmux has-session -t "$SESSION" 2>/dev/null || die "no hay agentes (sesión tmux '$SESSION' vacía)"
-  if [ -n "$win" ]; then win=$(resolve_win "$win") || exit 1; fi
+  if [ -n "$win" ]; then
+    win=$(resolve_win "$win") || rc=$?
+    [ "$rc" -eq 0 ] || exit "$([ "$rc" -eq 3 ] && echo 3 || echo 1)"
+  fi
   local target="$SESSION${win:+:$win}"
   case "$win" in chat:*) target="${win#chat:}" ;; esac   # un chat: su workspace
   if [ -n "${TMUX:-}" ]; then tmux switch-client -t "$target"; else exec tmux attach -t "$target"; fi
@@ -769,10 +777,12 @@ agent_target() {
 peek() {
   need_backend
   [ "$BACKEND" = herdr ] || tmux has-session -t "$SESSION" 2>/dev/null || die "no hay agentes (sesión tmux '$SESSION' vacía)"
-  local win="${1:-}" n="${2:-}"
+  local win="${1:-}" n="${2:-}" rc=0
   if [ -n "$win" ]; then
-    win=$(resolve_win "$win") || exit 1
-    be_screen "$(win_pane "$win")" "${n:-60}"
+    win=$(resolve_win "$win") || rc=$?
+    [ "$rc" -eq 0 ] || exit "$([ "$rc" -eq 3 ] && echo 3 || echo 1)"
+    local tp; tp=$(win_pane "$win"); [ -n "$tp" ] || die "no encuentro dónde corre ${win#chat:}"
+    be_screen "$tp" "${n:-60}" || die "no pude leer ${win#chat:}"
     return
   fi
   local w
@@ -830,19 +840,20 @@ bitacora() {
 say() {
   need_backend
   local now=0; [ "${1:-}" = "--now" ] && { now=1; shift; }
-  [ $# -gt 0 ] || die 'bk say [--now] ["agente"] "mensaje"   (agente: nombre, número o palabra; sin él, el que te espera)'
+  [ $# -gt 0 ] || die 'bk say [--now] ["agente"] "mensaje"   (agente: nombre, <máquina>/<n> o palabra; sin él, el que te espera)'
   [ "$BACKEND" = herdr ] || tmux has-session -t "$SESSION" 2>/dev/null || die "no hay agentes (sesión tmux '$SESSION' vacía)"
-  local win msg
+  local win msg rc=0
   if [ $# -eq 1 ]; then
-    msg="$1"; win=$(python3 "$WS/lib/agents.py" auto) || exit 1
+    msg="$1"; win=$(python3 "$WS/lib/agents.py" auto) || rc=$?
   else
-    win=$(resolve_win "$1") || exit 1; shift; msg="$*"
+    win=$(resolve_win "$1") || rc=$?; shift; msg="$*"
   fi
+  [ "$rc" -eq 0 ] || exit "$([ "$rc" -eq 3 ] && echo 3 || echo 1)"
   [ -n "$msg" ] || die "falta el mensaje"
-  local tp; tp=$(win_pane "$win")
-  [ -n "$tp" ] || die "no encuentro dónde corre ${win#chat:}"
-  # Trabajando (ADR-005 D8): se encola y el hook lo escribe cuando el agente termina el turno
-  case "$win" in chat:*) ;; *)
+  local tp disp="${win#chat:}"; tp=$(win_pane "$win")
+  [ -n "$tp" ] || die "no encuentro dónde corre $disp"
+  # Trabajando en esta máquina (ADR-005 D8): se encola acá y el hook lo escribe cuando el agente termina el turno
+  case "$win:$tp" in chat:*|*:*"/"*) ;; *)
     local td; td=$(python3 "$TASKS" find --window "$win" 2>/dev/null || true)
     if [ -n "$td" ] && [ "$now" -eq 0 ] && [ "$(pane_state "$tp")" = working ]; then
       python3 "$TASKS" queue "$td" "$msg"
@@ -854,15 +865,32 @@ say() {
   # otra cosa. El 2026-11-04 una aclaración aprobó así una ruta sensible. Con un menú, solo pasa un número.
   local menu; menu=$(open_menu "$tp")
   if [ -n "$menu" ] && ! [[ "$msg" =~ ^[0-9]$ ]]; then
-    printf 'bk: %s tiene un menú abierto; tu texto no se mandó (el Enter elegiría la opción marcada).\n' "${win#chat:}" >&2
+    printf 'bk: %s tiene un menú abierto; tu texto no se mandó (el Enter elegiría la opción marcada).\n' "$disp" >&2
     printf '%s\n' "$menu" | sed 's/^/    /' >&2
-    printf '    Respondé con el número: bk say %s <n>\n' "${win#chat:}" >&2
+    printf '    Respondé con el número: bk say %s <n>\n' "$disp" >&2
     exit 1
+  fi
+  # Agente de otra máquina trabajando (y sin menú abierto): su tarea y su cola viven allá, así que encola allá
+  if [ "$BACKEND" = herdr ] && [ -z "$menu" ] && [ "$now" -eq 0 ]; then
+    case "$win:$tp" in
+      chat:*) ;;
+      *:*"/"*)
+        local m="${tp%%/*}" rwin="${disp#*/}" rst
+        rst=$(python3 "$WS/lib/agents.py" state "$tp")
+        if [ "$rst" = working ]; then
+          local qout
+          qout=$(hd_hc exec --on "$m" --timeout "${BK_REMOTE_TIMEOUT:-10}" bk say "local/$rwin" "$msg") \
+            || die "no pude encolar en $disp (¿$m desconectada?)"
+          if [ -n "$qout" ]; then printf '%s\n' "$qout"
+          else info "→ $disp está trabajando: encolado en $m, se lo escribo al terminar su turno (bk say --now para ya)"; fi
+          return
+        fi ;;
+    esac
   fi
   # Con un menú abierto solo llegó hasta acá un número: es la respuesta al menú (en Herdr hace falta forzarlo)
   be_type "$tp" "$msg" "${menu:+force}" \
-    || die "no pude escribirle a ${win#chat:} (si espera en un diálogo: bk peek ${win#chat:})"
-  info "→ ${win#chat:}: $msg   (bk peek ${win#chat:} para ver la respuesta)"
+    || die "no pude escribirle a $disp (si espera en un diálogo: bk peek $disp)"
+  info "→ $disp: $msg   (bk peek $disp para ver la respuesta)"
 }
 
 # Espejo en vivo de un agente (solo lectura). Sin ventana, cada `bk watch` "reclama" un agente
@@ -1574,28 +1602,32 @@ ls_agents() {
   if [ "${1:-}" != "--all" ] && { [ "$BACKEND" = herdr ] || tmux has-session -t "$SESSION" 2>/dev/null; }; then
     python3 "$WS/lib/agents.py" list; task_proposals; return
   fi
-  local files=("$STATE_DIR"/*.json)
-  # Ventanas por pane, para mostrar a qué ventana saltar
-  local map='{}'
+  local map='{}' raw=""
   if [ "$BACKEND" = herdr ]; then
     map=$(hd_agents | jq -R 'split("\t") | {(.[1]): .[0]}' | jq -s 'add // {}')
-  elif command -v tmux >/dev/null && tmux has-session -t "$SESSION" 2>/dev/null; then
-    map=$(tmux list-panes -s -t "$SESSION" -F '#{pane_id} #{window_name}' \
-          | jq -R 'split(" ") | {(.[0]): .[1]}' | jq -s 'add // {}')
+    raw=$(python3 "$WS/lib/agents.py" all-states)
+  else
+    local files=("$STATE_DIR"/*.json)
+    if command -v tmux >/dev/null && tmux has-session -t "$SESSION" 2>/dev/null; then
+      map=$(tmux list-panes -s -t "$SESSION" -F '#{pane_id} #{window_name}' \
+            | jq -R 'split(" ") | {(.[0]): .[1]}' | jq -s 'add // {}')
+    fi
+    [ -e "${files[0]}" ] && raw=$(jq -s '.' "${files[@]}")
   fi
-  if [ ! -e "${files[0]}" ]; then echo "sin agentes"; task_proposals; return; fi
-  jq -s -r --argjson map "$map" '
+  if [ -z "$raw" ] || [ "$raw" = "[]" ]; then echo "sin agentes"; task_proposals; return; fi
+  jq -r --argjson map "$map" '
     def nz: if . == null or . == "" then "-" else tostring end;
     sort_by(-.ts) | .[]
     | [ ($map[.pane // ""] // "-"),
-        (.cwd | split("/") as $p | if ($p[-2] // "" | endswith("-wt"))
-           then "\($p[-2] | sub("-wt$"; ""))#\($p[-1])" else $p[-1] end),
+        ((.pane // "") | if contains("/") then split("/")[0] else "local" end),
+        ((.cwd // "") | split("/") as $p | if ($p[-2] // "" | endswith("-wt"))
+           then "\($p[-2] | sub("-wt$"; ""))#\($p[-1])" else ($p[-1] // "-") end),
         (.ref|nz), (.role|nz),
         ((.model // "") | sub("^claude-";"") | sub("-[0-9]{8}$";"") | nz),
         (if .phase == "plan_pending" and (.state == "done" or .state == "idle") then "plan esperando tu sí"
          else .state end),
-        "\((now - .ts) / 60 | floor)m" ] | @tsv' "${files[@]}" \
-  | { printf 'VENTANA\tPROYECTO\tREF\tROL\tMODELO\tESTADO\tHACE\n'; cat; } | column -t -s $'\t'
+        "\((now - .ts) / 60 | floor)m" ] | @tsv' <<<"$raw" \
+  | { printf 'VENTANA\tMÁQUINA\tPROYECTO\tREF\tROL\tMODELO\tESTADO\tHACE\n'; cat; } | column -t -s $'\t'
 }
 
 # bk sound [on|off|test|status]: un sonido por tipo de pedido de los agentes (lo toca el hook de estado)
@@ -1940,7 +1972,7 @@ ARGS=()
 # _hub, _do y _do_run llevan argumentos que no son de este bk (los de otro bk, o un archivo que se llame
 # --dry-run): pasan tal cual. Si no, el bucle de abajo se quedaría con el --dry-run y el --account del bk de
 # adentro (`bk _do -- run 42 --account trabajo`) y los validaría o los perdería acá.
-case "${1:-}" in _hub|_do|_do_run) ARGS=("$@"); set -- ;; esac
+case "${1:-}" in _hub|_do|_do_run|say) ARGS=("$@"); set -- ;; esac
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY=1 ;;

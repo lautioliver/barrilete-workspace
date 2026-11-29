@@ -282,6 +282,13 @@ tap_no_traceback "$out"
 tap_check $? "bk go con nombre repetido entre máquinas sin tty sale con 3" "rc=$TAP_RC"
 
 world
+printf '[{"pane": "t9", "state": "waiting", "wait": "question", "ts": 100}, {"pane": "t8", "state": "idle", "ts": 100}]\n' >"$HD_FAKE/exec-pc-_states"
+tap_run out 3 "$HWS/bin/bk" say i7 "sigue ambiguo"
+tap_no_traceback "$out"
+[ "$TAP_RC" -eq 3 ]
+tap_check $? "bk say con nombre repetido entre máquinas sigue pidiendo elegir aunque solo una espere" "rc=$TAP_RC out=$out"
+
+world
 tap_run out 0 python3 "$TMP/pty_run.py" "pc/i7" "$HWS/bin/bk" say i7 "elegido interactivo"
 tap_no_traceback "$out"
 log_txt=$(cat "$HD_FAKE/log" 2>/dev/null)
