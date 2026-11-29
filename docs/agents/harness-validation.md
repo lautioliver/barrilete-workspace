@@ -22,14 +22,17 @@ Cada harness tiene una sección con esta forma. Separá siempre tres cosas: **ve
 ## Evidencia de #57 (helper real de macOS)
 
 - `python3 -B lib/human_confirm.py` con operación `bk supervisor approve` y destino ficticio `prueba-sin-efecto`: salió 0 (verificado por Codex en el Mac, sin cambio de estado real). Exit 0 solo se da con confirmación `ok`, así que el alcance es: un diálogo, aceptado por una persona, sin efecto.
-- La cancelación interactiva real no se probó; está cubierta por simulación (`scripts/agents/test_human_confirm.py`, `HC_STUB` en `tests/test_herdr.sh`).
+- **Cancelación real verificada** (reportado por Codex; documentado en #59, head `a3f06e5`, CI verde): Lautaro eligió «Cancelar operación» en el diálogo de macOS. El sistema devolvió `-2`, `bk say` salió con 1 y el Herdr ficticio registró cero envíos.
+- **Confirmación positiva real verificada** (mismo reporte): `bk say` con la confirmación aceptada produjo un solo envío en el Herdr ficticio.
+- Estas dos pruebas usaron el diálogo real de macOS con operación y destino ficticios, y el Herdr falso. No acreditan recorridos reales de ningún harness.
+- Cubierto además por simulación: `scripts/agents/test_human_confirm.py` y `HC_STUB` en `tests/test_herdr.sh`.
 
 ## Tipos de evidencia (no mezclar)
 
 | Tipo | Qué prueba | Ejemplo | Estado |
 |---|---|---|---|
 | Harness real | Un agente real (Claude Code, Codex, Agy) intenta el comando | Corrida headless de Claude Code 2.1.332 | Solo Claude, parcial, con stub `bk` |
-| Helper real, destino ficticio | `lib/human_confirm.py` en el Mac, sin efecto sobre el estado | `bk supervisor approve` + `prueba-sin-efecto`, salió 0 (Codex) | Hecho; implica un diálogo aceptado por una persona |
+| Helper real, destino ficticio | `lib/human_confirm.py` en el Mac, sin efecto sobre el estado, y `bk say` con Herdr falso | `bk supervisor approve` + `prueba-sin-efecto`, salió 0 (Codex); cancelación real: -2, `bk say` salió 1, cero envíos; confirmación positiva: un envío (#59 `a3f06e5`) | Hecho; implica diálogos aceptados o cancelados por una persona |
 | Simulación | Stub o fake, sin diálogo real | `HC_STUB` en `tests/test_herdr.sh`; `test_human_confirm.py` | Hecho |
 | Árbol de procesos | `human_cli.reason()` con árbol falso | `tests/test_human_cli.sh` | Hecho |
 
