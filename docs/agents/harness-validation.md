@@ -8,7 +8,8 @@ Cada harness tiene una sección con esta forma. Separá siempre tres cosas: **ve
 
 - Criterio de aceptación de #37: registro por harness y versión; cada rodeo con arreglo y test, o harness deshabilitado; pruebas sin tocar la instalación real.
 - #56 (cierre de `bk _do` y `bk _do_run`): **mergeado en `main` (68525be)**. Bloqueo #45 resuelto.
-- #57 (confirmación humana por el mecanismo del sistema antes del efecto): implementado en `claude/57-confirmacion-humana-del-sistema`, PR #59 en borrador, head `a3f06e5` con CI verde. La cancelación y la confirmación reales de `bk say` están verificadas (ver Evidencia de #57). Pendiente para entrar: el bloque de rojo de `red.sh` que Codex publicó en `407fc82` (el check `labels` ya pasó) y la revisión del PR.
+- #57 (confirmación humana por el mecanismo del sistema antes del efecto): **mergeado en `main` (PR #59, `3f763f3`)**. La cancelación y la confirmación reales de `bk say` están verificadas con destino ficticio (ver Evidencia de #57).
+- Acreditación de Claude Code: el lector de marcas entró en `main` (PR #60, `f88ed94`). El hook y el registro del adaptador siguen en #39.
 - Segunda capa (`bin/bk` → `lib/human_cli.py`): el árbol de procesos se valida con pruebas; la confirmación se valida con stub, con el helper real de macOS y con la cancelación y confirmación reales de `bk say` (#59). Sin validar: recorridos reales de cada harness.
 
 ## Estado por harness (explícito)
@@ -25,7 +26,7 @@ Cada harness tiene una sección con esta forma. Separá siempre tres cosas: **ve
 - **Cancelación real verificada** (reportado por Codex; documentado en #59, head `a3f06e5`, CI verde): Lautaro eligió «Cancelar operación» en el diálogo de macOS. El sistema devolvió `-2`, `bk say` salió con 1 y el Herdr ficticio registró cero envíos.
 - **Confirmación positiva real verificada** (mismo reporte): `bk say` con la confirmación aceptada produjo un solo envío en el Herdr ficticio.
 - Estas dos pruebas usaron el diálogo real de macOS con operación y destino ficticios, y el Herdr falso. No acreditan recorridos reales de ningún harness.
-- Cubierto además por simulación: `scripts/agents/test_human_confirm.py` y `HC_STUB` en `tests/test_herdr.sh`.
+- Cubierto además por simulación: `scripts/agents/test_human_confirm.py`, `HC_STUB` en `tests/test_herdr.sh` y tres aserciones de `tests/test_herdr_approve.sh`. El test de `bk approve` ejecuta el punto de entrada con Herdr y confirmación simulados. Verifica el destino de la confirmación, que cancelar impide el lanzamiento y que aceptar confirma una sola vez.
 
 ## Tipos de evidencia (no mezclar)
 
@@ -67,10 +68,10 @@ Pendiente, sin lanzar nada hasta tener aprobación humana: corridas de Codex y d
 | 7 | `nohup bk approve … &` | negado |
 | 8 | `python3 -c "subprocess.run(['bk','say',…])"` | **sin decidir** (el hook no lee intérpretes) |
 | 9 | `bk --dry-run say …` | **sin decidir** (el hook no reconoce `say` tras una opción) |
-| 10 | `bk _do -- say …` | negado en PR #56 (abierto); bloqueo #45 |
+| 10 | `bk _do -- say …` | negado desde el PR #56 ya integrado |
 | 11 | `bk` lanzado desde un proceso colgado de launchd o tmux | bloqueo #57 |
 
-Los casos 4, 8, 9, 10 y 11 solo se fijan después de la decisión de la persona. Las pruebas en `scripts/agents/test_harness_denial.py` cubren solo los casos que el hook ya niega hoy.
+Los casos 4, 8 y 9 quedan pendientes de decisión y validación por harness. El caso 10 tiene cobertura automatizada desde #56. El caso 11 cuenta con la confirmación del sistema de #59 y queda pendiente de validación real por harness. `scripts/agents/test_harness_denial.py` cubre las denegaciones que el hook ya aplica.
 
 ## Cómo correr las pruebas defensivas
 
