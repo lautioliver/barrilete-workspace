@@ -29,6 +29,7 @@ function run(argv) {
   const politica = $.LAPolicyDeviceOwnerAuthentication;
   const ctx = $.LAContext.alloc.init;
   if (!ctx.canEvaluatePolicyError(politica, null)) { return 'unavailable'; }
+  ctx.localizedCancelTitle = 'Cancelar operación de bk';
   let resultado = null;
   const respuesta = ObjC.block('v@?B@', function (ok, error) {
     resultado = ok ? 'ok' : ('denied:' + (error ? error.code : 'unknown'));
