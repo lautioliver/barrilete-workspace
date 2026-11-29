@@ -37,14 +37,14 @@ hbk() { BK_BACKEND=herdr "$HWS/bin/bk" "$@"; }
 rc=0; salida=$(trap - ERR; HC_STUB=cancel hbk approve pr9-reviewer 2>&1) || rc=$?
 tap_status "$rc" 1
 tap_no_traceback "$salida"
-[ "$(cat "$BK_CONFIRM_LOG")" = "bk approve pr9-reviewer" ]
-tap_check $? "bk approve cancelado: confirma la tarea real, una vez"
-[ "$(grep -c 'tab.new' "$HD_FAKE/log")" = 0 ]
-tap_check $? "bk approve cancelado: no lanza el reviewer"
+[ "$(cat "$BK_CONFIRM_LOG")" = "bk approve pr9-reviewer" ]; r=$?
+tap_check "$r" "bk approve cancelado: confirma la tarea real, una vez"
+[ "$(grep -c 'tab.new' "$HD_FAKE/log")" = 0 ]; r=$?
+tap_check "$r" "bk approve cancelado: no lanza el reviewer"
 
 : >"$BK_CONFIRM_LOG"; : >"$HD_FAKE/log"
 hbk approve pr9-reviewer >/dev/null 2>&1 || true
-[ "$(wc -l <"$BK_CONFIRM_LOG" | tr -d ' ')" = 1 ]
-tap_check $? "bk approve aceptado: confirma exactamente una vez"
+[ "$(wc -l <"$BK_CONFIRM_LOG" | tr -d ' ')" = 1 ]; r=$?
+tap_check "$r" "bk approve aceptado: confirma exactamente una vez"
 
 tap_done
