@@ -139,8 +139,9 @@ check_eq "$(has "$out" "tiene un menú abierto")" "si" "bk say con un menú abie
 check_eq "$(log)" "hc send --force t2 2" "bk say con un menú abierto: un número pasa, forzado"
 rm -f "$HD_FAKE/screen-t2"; mkdir -p "$STATE"
 echo "{\"pane\": \"t2\", \"state\": \"working\", \"ts\": $(date +%s)}" >"$STATE/sesion-i7.json"
-: >"$HD_FAKE/log"; out=$(hbk say i7 "para después" 2>&1)
+: >"$TMP/confirm.log"; : >"$HD_FAKE/log"; out=$(hbk say i7 "para después" 2>&1)
 check_eq "$(log | grep -c send) $(has "$out" encolado)" "0 si" "bk say a un agente que trabaja: lo encola"
+check_eq "$(cat "$TMP/confirm.log")" "bk say i7" "bk say a un agente que trabaja: confirma una vez, antes de encolar (#69)"
 # #57: la confirmación va una sola vez, con el destino resuelto; el texto del mensaje no llega al diálogo
 : >"$TMP/confirm.log"; : >"$HD_FAKE/log"; hbk say --now i7 "hola confirmado" >/dev/null 2>&1
 check_eq "$(wc -l <"$TMP/confirm.log" | tr -d ' ')" "1" "bk say --now i7: confirma exactamente una vez"
@@ -151,6 +152,9 @@ check_eq "$(log | grep -c send)" "1" "bk say --now i7 confirmado: escribe una ve
 check_eq "$rc $(wc -l <"$TMP/confirm.log" | tr -d ' ') $(log | grep -c send) $(has "$out" "te esperan")" "1 0 0 si" "bk say automático ambiguo: no confirma ni escribe, y lista a quién"
 : >"$TMP/confirm.log"; : >"$HD_FAKE/log"; out=$(HC_STUB=cancel hbk say --now i7 "no debe salir" 2>&1); rc=$?
 check_eq "$rc $(log | grep -c send) $(grep -c 'no debe salir' "$HD_FAKE/log" 2>/dev/null) $(has "$out" "confirmación denegada")" "1 0 0 si" "bk say cancelado: no escribe, no encola y lo dice"
+# #69: cancelado con el agente trabajando (sin --now) tampoco encola: el _drain de abajo solo escribe "para después"
+: >"$HD_FAKE/log"; out=$(HC_STUB=cancel hbk say i7 "encolado cancelado" 2>&1); rc=$?
+check_eq "$rc $(log | grep -c send) $(has "$out" encolado) $(has "$out" "confirmación denegada")" "1 0 no si" "bk say cancelado a un agente que trabaja: no encola y lo dice (#69)"
 bk _drain "$TD" t2 >/dev/null 2>&1
 check_eq "$(log)" "hc send t2 para después" "bk _drain: escribe lo encolado en su terminal"
 

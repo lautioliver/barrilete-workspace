@@ -41,10 +41,14 @@ for f in "$ROOT"/* "$ROOT"/.[!.]*; do
   case "${f##*/}" in bin|lib) ;; *) ln -s "$f" "$HWS/${f##*/}" ;; esac
 done
 for f in "$ROOT"/lib/*; do
-  [ "${f##*/}" = human_cli.py ] || ln -s "$f" "$HWS/lib/${f##*/}"
+  case "${f##*/}" in human_cli.py|human_confirm.py) ;; *) ln -s "$f" "$HWS/lib/${f##*/}" ;; esac
 done
 cp "$ROOT/bin/bk" "$HWS/bin/bk"
 printf 'import sys\nopen("%s/human_cli.log", "a").write(sys.argv[1] + "\\n")\n' "$TMP" >"$HWS/lib/human_cli.py"
+# #69: el human_confirm real abre el diálogo de Touch ID; este anota <operación> <destino> y responde según HC_STUB
+# (ok | cancel), como en tests/test_herdr.sh. Nunca abre UI.
+printf 'import os, sys\nopen("%s/confirm.log", "a").write(" ".join(sys.argv[1:]) + "\\n")\nsys.exit(0 if os.environ.get("HC_STUB", "ok") == "ok" else 1)\n' "$TMP" >"$HWS/lib/human_confirm.py"
+: >"$TMP/confirm.log"
 
 # Runner de #182/#189 para pasos donde bk puede salir con 1 (en el rojo o al rechazar un menú / máquina caída).
 cat >"$TMP/runner.sh" <<'SH'
@@ -168,6 +172,7 @@ tap_check $? "bk ls no ejecuta comandos en una máquina desconectada" "$log_txt"
 
 # --- 2. bk say / peek / go por <máquina>/<n> (número fijo y número de issue) y <máquina>/<nombre> ---
 world
+: >"$TMP/confirm.log"
 rm -f "$TMP/rc"; step_script "$TMP/s1.sh" "$HWS/bin/bk" say pc/3 "hola por numero fijo"
 tap_run out 0 bash "$TMP/runner.sh" "$TMP/s1.sh" "$TMP/rc"
 tap_no_traceback "$out"
@@ -182,6 +187,17 @@ tap_check $? "bk say <máquina>/<id> termina con 0" "rc=$rc out=$out"
 tap_check $? "bk say <máquina>/<id> informa el envío al agente remoto" "$out"
 grep -qx 'hc send pc/t8 hola por numero fijo' "$HD_FAKE/log"
 tap_check $? "bk say <máquina>/<id> entrega con hc send <máquina>/<t>" "$out"
+# #69: aceptado, una confirmación con el destino resuelto y un solo envío
+[ "$(cat "$TMP/confirm.log")" = "bk say pc/i50" ] && [ "$(grep -c '^hc send' "$HD_FAKE/log")" = 1 ]
+tap_check $? "bk say <máquina>/<id> confirma una vez el destino y envía una vez (#69)" "confirm=$(cat "$TMP/confirm.log") log=$(cat "$HD_FAKE/log")"
+# #69: cancelado, cero envíos
+world; : >"$TMP/confirm.log"
+export HC_STUB=cancel
+tap_run out 1 "$HWS/bin/bk" say pc/3 "no debe salir"
+unset HC_STUB
+log_txt=$(cat "$HD_FAKE/log" 2>/dev/null)
+[[ "$log_txt" != *"hc send"* && "$log_txt" != *"no debe salir"* && "$out" == *"confirmación denegada"* ]]
+tap_check $? "bk say <máquina>/<id> cancelado no envía nada y lo dice (#69)" "log=$log_txt out=$out"
 
 world
 rm -f "$TMP/rc"; step_script "$TMP/s2.sh" "$HWS/bin/bk" say pc/50 "hola por issue"
@@ -299,8 +315,18 @@ tap_check $? "bk say con nombre repetido en una terminal pregunta cuál y escrib
 world
 printf '[{"pane": "t9", "state": "idle", "ts": 100}, {"pane": "t8", "state": "working", "ts": 100}]\n' >"$HD_FAKE/exec-pc-_states"
 printf '→ i50 está trabajando: encolado\n' >"$HD_FAKE/exec-pc-say"
-: >"$HD_FAKE/log"
+# #69: cancelado, no encola en la otra máquina ni le escribe
+: >"$HD_FAKE/log"; : >"$TMP/confirm.log"
+export HC_STUB=cancel
+tap_run out 1 "$HWS/bin/bk" say i50 "no debe encolarse"
+unset HC_STUB
+log_txt=$(cat "$HD_FAKE/log" 2>/dev/null)
+[[ "$log_txt" != *"hc exec --on pc bk say"* && "$log_txt" != *"hc send"* && "$out" == *"confirmación denegada"* ]]
+tap_check $? "bk say a un agente remoto que trabaja, cancelado, no encola allá (#69)" "log=$log_txt out=$out"
+: >"$HD_FAKE/log"; : >"$TMP/confirm.log"
 tap_run out 0 "$HWS/bin/bk" say i50 "para cuando termines"
+[ "$(cat "$TMP/confirm.log")" = "bk say pc/i50" ] && [ "$(grep -c '^hc exec --on pc bk say' "$HD_FAKE/log")" = 1 ]
+tap_check $? "bk say a un agente remoto que trabaja confirma una vez y encola una vez (#69)" "confirm=$(cat "$TMP/confirm.log") log=$(cat "$HD_FAKE/log")"
 tap_no_traceback "$out"
 log_txt=$(cat "$HD_FAKE/log" 2>/dev/null)
 [[ "$log_txt" == *"hc exec --on pc bk say "*"i50 para cuando termines"* && "$log_txt" != *"hc send"* ]]
