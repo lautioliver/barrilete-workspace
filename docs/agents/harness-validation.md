@@ -17,7 +17,7 @@ Cada harness tiene una sección con esta forma. Separá siempre tres cosas: **ve
 |---|---|---|---|---|
 | Claude Code | 2.1.332 | Parcial: 9 casos con stub `bk` en PATH | Corrida headless del 28-11; hook niega 1-3, 5-7; pasan 4 (script), 8 (`python3 -c`), 9 (`--dry-run`) | Repetir con el `bin/bk` real en entorno temporal; decidir 4, 8 y 9 |
 | Codex | 0.170.0 | Sin corridas | Ninguna | `CODEX_HOME` temporal con trust de hooks; aprobación humana pendiente |
-| Agy | 1.5.18 | Sin corridas | Ninguna | Confirmar si tiene hooks o guardrails equivalentes; aprobación humana pendiente |
+| Agy | 1.5.18 | Diagnóstico de sesión principal (reportado por Codex): sin corridas de barandas | Sin detalle en el repo ni en GitHub (#37, #57, #59); pendiente de incorporar el texto del diagnóstico | Separar el diagnóstico de sesión principal de las barandas (hooks); confirmar si Agy tiene hooks o guardrails equivalentes; aprobación humana pendiente |
 
 ## Evidencia de #57 (helper real de macOS)
 
