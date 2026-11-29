@@ -26,4 +26,4 @@ Cada archivo de `lib/` dice en su encabezado qué hace y cómo se usa; esta tabl
 
 ### Marcas de sesión
 
-`lib/harness_marks.py` lee las marcas de sesión en la ruta validada por cada harness. Exige claves exactas y rechaza enlaces y FIFO. Lo usan `lib/harness_claude_code.py` y `lib/supervisor_codex.py`. El adaptador de Codex devuelve `unknown` hasta verificar la evidencia que exige el ADR-003. Su registro en el supervisor queda pendiente de esa evidencia.
+`lib/harness_marks.py` lee las marcas de sesión en la ruta validada por cada harness. Exige claves exactas y rechaza enlaces y FIFO. Lo usan `lib/harness_claude_code.py` y `lib/supervisor_codex.py`. Las marcas de Claude Code las escribe `scripts/agents/session_mark.py` y `scripts/agents/implementer_guard.py` frena al subagente implementador (ambos hooks de `.claude/settings.json`). El adaptador de Codex devuelve `unknown` hasta verificar la evidencia que exige el ADR-003. Su registro en el supervisor queda pendiente de esa evidencia.
