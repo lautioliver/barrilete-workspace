@@ -10,12 +10,14 @@ Lo propio de Codex:
 - Un subagente comparte `session_id` con su padre (`parent_thread_id` en la marca): no se acredita.
 - Codex declara `SessionEnd`: el fin exige `ended_at` y el proceso ausente (o el PID reusado).
 
-La lectura de la marca (ruta, JSON, escritura atómica) es genérica y la trae #39: acá llega por `read_mark`.
+La lectura de la marca (ruta validada, JSON, tamaño, claves) es el lector común `lib/harness_marks.py`: por defecto
+lo usa, y `read_mark` permite inyectar otro en los tests.
 Este módulo no se registra en `supervisor.HARNESS_ADAPTERS` (ADR-003: Codex no recibe adaptador hasta verificar).
 """
 import os
 import subprocess
 
+import harness_marks
 import supervisor
 
 HARNESS = "codex"
@@ -54,8 +56,8 @@ def process_info(pid):
 
 
 class CodexAdapter:
-    def __init__(self, read_mark, process_info=process_info, evidence=None):
-        self.read_mark = read_mark
+    def __init__(self, read_mark=None, process_info=process_info, evidence=None):
+        self.read_mark = harness_marks.read_mark if read_mark is None else read_mark
         self.process_info = process_info
         self.evidence = dict(EVIDENCE if evidence is None else evidence)
 

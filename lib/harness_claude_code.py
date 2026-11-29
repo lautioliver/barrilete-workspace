@@ -8,77 +8,26 @@ supervisor.process_state). Anything that cannot be verified is "unknown", which 
 Not registered in supervisor.HARNESS_ADAPTERS: registering it, the hooks that write the marks and the
 launch through `bk run` wait for approval (#39, #42). Only the Python standard library.
 """
-import json
 import os
 
+import harness_marks as hm
 import supervisor as sv
 
 HARNESS = "claude-code"
-MARK_SCHEMA = 1
-MARK_KEYS = {"schema", "harness", "session_id", "pid", "process_start", "started_at", "ended_at",
-             "run_id", "lease_id"}
-MAX_MARK_BYTES = 4096
 PREFIX = HARNESS + "-"
 
 
 def sessions_dir():
-    return os.path.join(sv.STORE_DIR, "sessions")
-
-
-def _uuid_or_none(value):
-    if value is None:
-        return True
-    try:
-        sv.identifier(value, "id")
-    except ValueError:
-        return False
-    return True
-
-
-def _instant(value):
-    """The UTC instant of an ISO timestamp with zone (supervisor.timestamp), or None if it is not one."""
-    try:
-        sv.timestamp(value, "timestamp")
-        return sv.parse_time(value)
-    except (ValueError, TypeError):
-        return None
+    return hm.sessions_dir()
 
 
 def read_mark(session_id):
-    """The validated mark of a session, or None if it is missing, unreadable or not trustworthy."""
-    if not isinstance(session_id, str) or not sv.SESSION_ID.fullmatch(session_id):
-        return None
-    path = os.path.join(sessions_dir(), f"{PREFIX}{session_id}.json")
-    try:
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
-    except OSError:
-        return None
-    try:  # O_NONBLOCK: a FIFO in place of a mark reads empty instead of hanging the supervisor
-        raw = os.read(fd, MAX_MARK_BYTES + 1)
-    except OSError:
-        return None
-    finally:
-        os.close(fd)
-    if len(raw) > MAX_MARK_BYTES:
-        return None
-    try:
-        mark = json.loads(raw)
-    except (ValueError, UnicodeDecodeError):
-        return None
-    if not isinstance(mark, dict) or set(mark) != MARK_KEYS:
-        return None
-    pid = mark["pid"]
-    if (mark["schema"] != MARK_SCHEMA or type(mark["schema"]) is not int
-            or mark["harness"] != HARNESS or mark["session_id"] != session_id
-            or type(pid) is not int or pid <= 0
-            or not isinstance(mark["process_start"], str) or not 0 < len(mark["process_start"]) <= 64
-            or _instant(mark["started_at"]) is None
-            or not (mark["ended_at"] is None or _instant(mark["ended_at"]) is not None)
-            or not _uuid_or_none(mark["run_id"]) or not _uuid_or_none(mark["lease_id"])):
-        return None
-    if mark["ended_at"] is not None and _instant(mark["ended_at"]) < _instant(mark["started_at"]):
-        return None
-    return mark
+    """The validated mark of a session, or None if it is missing, unreadable or not trustworthy
+    (the shared reader, harness_marks.read_mark)."""
+    return hm.read_mark(HARNESS, session_id)
+
+
+_instant = hm.instant
 
 
 class ClaudeCodeAdapter:
