@@ -78,7 +78,7 @@ siguen todos en la sesión `agents`. `bk open` sin argumento lista los workspace
   `~/.local/state/bk/handoffs/<session_id>.md`. Lo pide el aviso rojo, o vos: `bk handoff [N]` se lo pide al chat del
   workspace N (desde Claude, `! bk handoff` imprime el pedido; desde Codex, corré `bk handoff` en su terminal). `bk chat --desde N` (o «↪ Seguir desde ws N» en
   `alt+n`) abre un workspace más en la misma carpeta y con la misma cuenta, con el resumen como primer mensaje (va como
-  argumento del proveedor de origen, sin `send-keys`), lo borra y te pregunta si cierra el viejo. Codex registra su sesión con `hooks/codex_handoff.py` y, al terminar el turno que guardó el resumen, bk abre el chat nuevo con Codex. Ese hook tiene que estar en `~/.codex/hooks.json` (`.codex/hooks.json` del repo solo aplica dentro del repo). `bk codex install` lo registra en el `hooks.json` del `CODEX_HOME` elegido: agrega los ocho eventos del hook (`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PermissionRequest`, `Interrupt`, `SessionEnd`, `Stop`) y conserva lo que ya estaba en el archivo; si el archivo no es un JSON con la forma esperada, no lo toca. Sin ese registro, alt+h sobre un chat de Codex dice que falta el hook y no pide el resumen. `bk handoff --listos`: los que hay. Los tres están también en la paleta (`alt+k`). Mientras espera, la tira
+  argumento del proveedor de origen, sin `send-keys`), lo borra y te pregunta si cierra el viejo. Codex registra su sesión con `hooks/codex_handoff.py` y, al terminar el turno que guardó el resumen, bk abre el chat nuevo con Codex. Ese hook tiene que estar en `~/.codex/hooks.json` (`.codex/hooks.json` del repo solo aplica dentro del repo). `bk codex install` lo registra en el `hooks.json` del `CODEX_HOME` elegido: agrega los ocho eventos del hook (`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PermissionRequest`, `Interrupt`, `SessionEnd`, `Stop`) y conserva lo que ya estaba en el archivo; si el archivo no es un JSON con la forma esperada, no lo toca. Sin ese registro, alt+h sobre un chat de Codex dice que falta el hook y no pide el resumen. bk abre Codex con `--no-daemon` (el chat, el chat nuevo de alt+h, los agentes y el ayudante): desde la 0.172, Codex corre los hooks dentro de su daemon compartido (`codex app-server --managed-daemon`), con el entorno de la terminal desde la que arrancó el daemon, y el hook anotaría esa terminal y no la del chat (#85). Con `--no-daemon`, el servidor de Codex corre dentro del proceso del chat. Un Codex anterior que no ofrece la opción en su `--help` se abre sin ella, como antes. Un `codex` abierto a mano, fuera de bk, sigue usando el daemon: alt+h y el contexto de su terminal no lo encuentran. `bk handoff --listos`: los que hay. Los tres están también en la paleta (`alt+k`). Mientras espera, la tira
   marca ese workspace con `↪` (en lugar del `▪` de contexto) y `bk s` marca su fila con `↪`, también en recientes.
   **El chat nuevo se abre solo**: cuando Claude guarda el resumen, su hook (`lib/context_hook.py`, en el Write de
   ese archivo) corre `bk handoff --listo <sesión>`; Codex hace lo mismo al terminar el turno que lo guardó (`Stop`,
@@ -117,7 +117,7 @@ pisan con los del repo (se editan acá).
   `<proyecto>-<x>` en su worktree y `bk chat --suelto` va al espacio `chats`. `--proveedor <proveedor>` o
   `BK_CHAT_PROVIDER=<proveedor>` lo elige sin
   preguntar y fija qué abre, con la cuenta de ese proveedor (con tmux, también el chat de `bk` y el de `--suelto`); en `bk chat`,
-  y con tmux también en `bk`, un nombre que no está en la lista falla. Sin terminal (lo que lanza un panel de Herdr con
+  y en `bk` cuando abre el chat del proyecto, un nombre que no está en la lista falla (en Herdr, sin abrir una terminal). Sin terminal (lo que lanza un panel de Herdr con
   `bk _do`) no hay menú: sin proveedor elegido abre Claude. Por eso `alt+n` pregunta el proveedor en el panel.
 - **Una pestaña por agente**: `bk run`, `fix`, `review`, `plan` y `orchestrate` lanzan al agente en una pestaña
   del espacio de su proyecto (`i42`, `pr57`…) sin sacarte de la que estás mirando. Herdr muestra su estado.
@@ -311,7 +311,7 @@ caída, así que la lista puede traer chats que cerraste a propósito: para eso 
 - `--dry-run` en cualquier comando de agentes, y en `bk ws` y `bk chat` (también `--rama`, `--suelto` y `--desde`), muestra qué haría sin lanzar ni abrir nada.
 - Perfiles de Codex (`codex/`, `bk codex`): `bk codex install` copia a `~/.codex` tres perfiles que gastan menos tokens
   (`bk-orquestador`, `bk-implementador`, `bk-liviano`; las cuentas de `bk account` los ven por symlink) y `bk codex`
-  dice si están al día. Un agente `codex` arranca con el de su rol (`codex -p bk-implementador -m <modelo>`: el modelo
+  dice si están al día. Un agente `codex` arranca con el de su rol (`codex --no-daemon -p bk-implementador -m <modelo>`: el modelo
   sigue saliendo del perfil de bk); sin el archivo instalado, sin `-p`. Apagan plugins, apps, navegador, computer use e
   imágenes, que se mandan en cada llamada: el contexto de un turno baja de 21,9k a 14,9k–18,6k tokens (medido con
   Codex 0.170; detalle en `codex/README.md`). `bk ask` no los usa (`imagenes` necesita generar imágenes). El perfil de

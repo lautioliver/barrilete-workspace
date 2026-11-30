@@ -179,7 +179,9 @@ hd_chat() {
     *) account_provider=""; CTA=() ;;
   esac
   if [ -z "$launch" ]; then
-    case "$provider" in cc) launch=claude ;; codex) launch=codex ;; agy) launch=agy ;; cursor) launch=cursor-agent ;; esac
+    case "$provider" in cc) launch=claude ;; codex) launch=$(codex_launch) ;; agy) launch=agy ;; cursor) launch=cursor-agent ;; esac
+    # fuera de la lista no hay qué abrir: sin esto, Herdr abría `env` solo y bk salía con 0
+    [ -n "$launch" ] || { bad_chat_provider "$provider"; exit 1; }
   fi
   for kv in "${CTA[@]+"${CTA[@]}"}"; do [ "$kv" = -e ] || envv+=("$kv"); done
   hd_up
@@ -188,8 +190,10 @@ hd_chat() {
     t=$(hd_open_tab "$space" "$tab" "$dir" \
           env BK_BACKEND=herdr "BK_PROJECT=$top" "${envv[@]+"${envv[@]}"}" bash -c "$WS_CHAT_CMD") || exit 1
   else
+    # $launch sin comillas: sale de la lista fija de arriba (codex puede llevar --no-daemon, codex_launch en bin/bk)
+    # shellcheck disable=SC2086
     t=$(hd_open_tab "$space" "$tab" "$dir" \
-          env BK_BACKEND=herdr "BK_PROJECT=$top" "${envv[@]+"${envv[@]}"}" "$launch") || exit 1
+          env BK_BACKEND=herdr "BK_PROJECT=$top" "${envv[@]+"${envv[@]}"}" $launch) || exit 1
   fi
   HD_NEW_TERM="$t"
   local lab=(bk.kind=chat "bk.win=$ws" "bk.project=$(project_of "$top")" "bk.provider=$provider") cta
@@ -354,7 +358,8 @@ hd_chat_from() {
   # con exec, claude queda al frente de la terminal: Herdr lo ve como agente y no como el bash de -c
   HD_PROVIDER="$provider"
   if [ "$provider" = codex ]; then
-    WS_CHAT_CMD="p=\$(python3 $(sq "$WS/lib/handoff.py") take $(sq "$sid")) && exec codex \"\$p\" || exec codex"
+    local cx; cx=$(codex_launch)
+    WS_CHAT_CMD="p=\$(python3 $(sq "$WS/lib/handoff.py") take $(sq "$sid")) && exec $cx \"\$p\" || exec $cx"
   else
     WS_CHAT_CMD="p=\$(python3 $(sq "$WS/lib/handoff.py") take $(sq "$sid")) && exec claude -- \"\$p\" || exec claude"
   fi

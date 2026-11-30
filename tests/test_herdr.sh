@@ -17,6 +17,9 @@ for b in app hc; do
   printf '#!/bin/sh\nexec python3 "%s/herdr_fake.py" %s "$@"\n' "$HERE" "$b" >"$TMP/fake/$n"
 done
 for b in tmux gh open; do printf '#!/bin/sh\necho "%s $*" >> "%s/otros.log"\nexit 1\n' "$b" "$TMP" >"$TMP/fake/$b"; done
+# codex falso: su --help ofrece --no-daemon, como Codex 0.172 (bk se la pasa solo si la ve, #85)
+# shellcheck disable=SC2016  # $1 es del codex falso, no de este script
+printf '#!/bin/sh\n[ "$1" = --help ] && echo "      --no-daemon"\nexit 0\n' >"$TMP/fake/codex"
 chmod +x "$TMP/fake"/*; : >"$TMP/otros.log"
 N=0; FAILED=0
 check_eq() { N=$((N+1)); if [ "$1" = "$2" ]; then echo "ok $N - $3"; else echo "not ok $N - $3 (got '$1', want '$2')"; FAILED=$((FAILED+1)); fi; }
@@ -281,8 +284,8 @@ for _ in $(seq 150); do [ "$(newterm)" != "$CX" ] && log | grep -q "kill $CX" &&
 NEWCX=$(newterm)
 # shellcheck disable=SC2016  # jq: los $variables son de jq (--arg), no de bash
 last=$(st -r --arg t "$NEWCX" '.terms[$t].argv | join(" ")')
-# shellcheck disable=SC2016  # 'codex "$p"' es el texto literal que se busca en el argv
-check_eq "$([ "$NEWCX" != "$CX" ] && echo otra) $(has "$last" "take 'cx77'") $(has "$last" 'codex "$p"')" "otra si si" "alt+h Codex: al terminar el turno abre un chat nuevo de Codex con el resumen"
+# shellcheck disable=SC2016  # 'codex --no-daemon "$p"' es el texto literal que se busca en el argv
+check_eq "$([ "$NEWCX" != "$CX" ] && echo otra) $(has "$last" "take 'cx77'") $(has "$last" 'codex --no-daemon "$p"')" "otra si si" "alt+h Codex: al terminar el turno abre un chat nuevo de Codex con el resumen"
 # shellcheck disable=SC2016  # jq: los $variables son de jq (--arg), no de bash
 check_eq "$(lab "$NEWCX" bk.provider) $(lab "$NEWCX" bk.account) $(st -r --arg t "$NEWCX" '.terms[$t].cwd')" "codex perso $REPO" "alt+h Codex: el chat nuevo es de Codex, con la misma cuenta y en la misma carpeta"
 check_eq "$(log | grep -c "kill $CX")" "1" "alt+h Codex (cerrar): el chat viejo se cierra cuando abre el nuevo"

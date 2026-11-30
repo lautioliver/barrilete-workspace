@@ -63,7 +63,8 @@ uso: bk [comando] [--dry-run]
                     Vale para chats de Claude Code y de Codex: el chat nuevo es del mismo proveedor, misma
                     carpeta y cuenta, y arranca con la plantilla de bk handoff. Codex necesita el hook de bk
                     (hooks/codex_handoff.py) en ~/.codex/hooks.json: lo registra bk codex install; sin él, bk lo
-                    dice y no pide el resumen
+                    dice y no pide el resumen. bk abre Codex con --no-daemon, así el hook ve la terminal del chat;
+                    un codex abierto a mano usa el daemon de Codex y alt+h no encuentra su sesión
   context [n|default]  con cuánto contexto un chat deja su resumen y sigue en uno nuevo (200k por defecto; el
                     aviso ámbar sale en 3/4). bk context 300k lo cambia para todos los chats. En alt+h: «Umbral»
                     cuando el chat lo guarda, el chat nuevo se abre solo (si lo pidió el aviso de contexto: un
@@ -99,7 +100,7 @@ uso: bk [comando] [--dry-run]
                     proyectos. set <perfil> <rol> <provider>/<modelo> lo edita; new, rm, edit, off. En alt+k: «Perfil»
   codex [install]   perfiles de Codex de bk (codex/): install los copia a ~/.codex y registra el hook de bk
                     (hooks/codex_handoff.py) en su hooks.json, sin tocar lo que ya hay; sin nada, si están al día.
-                    Un agente codex los usa según su rol (codex -p bk-implementador…)
+                    Un agente codex los usa según su rol (codex --no-daemon -p bk-implementador…)
   ask [tarea "…"]   un trabajo puntual al modelo de una tarea (imagenes e investigar → codex…): corre sin
                     pantalla y devuelve la respuesta y los archivos. set <tarea> <provider>/<modelo> <para qué>, rm
   models [provider] los modelos que se pueden elegir (codex sale de su CLI; claude y gemini de models.yml)
@@ -245,8 +246,8 @@ agent_cmd() {
       # Codex no lee .claude/settings.json: las barandas de guardrails.py NO aplican acá.
       # El perfil de Codex del rol (codex/, bk codex install) si está instalado; -m le gana a su modelo.
       [ -n "$role" ] && prof=$(python3 "$WS/lib/codex_profiles.py" for-role "$role" 2>/dev/null || true)
-      if [ -n "$prof" ]; then printf 'codex -p %q -m %q %s' "$prof" "$model" "$prompt"
-      else printf 'codex -m %q %s' "$model" "$prompt"; fi ;;
+      if [ -n "$prof" ]; then printf '%s -p %q -m %q %s' "$(codex_launch)" "$prof" "$model" "$prompt"
+      else printf '%s -m %q %s' "$(codex_launch)" "$model" "$prompt"; fi ;;
     *) die "provider desconocido: $provider (claude | codex)" ;;
   esac
 }
@@ -541,7 +542,8 @@ cmd_ayuda() {
   inst=$(python3 -c 'import json, sys; print(json.dumps(open(sys.argv[1], encoding="utf-8").read(), ensure_ascii=False))' "$brief") \
     || die "no pude leer el encargo del ayudante ($brief)"
   cd "$WS" || die "no existe $WS"
-  exec codex -c "developer_instructions=$inst" "$AYUDA_SALUDO"
+  local cx; read -ra cx <<<"$(codex_launch)"
+  exec "${cx[@]}" -c "developer_instructions=$inst" "$AYUDA_SALUDO"
 }
 
 # Terminal rápida (alt+x): una sesión term-<proyecto> que sobrevive al popup. Se abre en la raíz del
@@ -1241,7 +1243,8 @@ chat_from() {
   local chat_provider="$provider"; [ "$chat_provider" = claude ] && chat_provider=cc
   WS_SESSION="$base-$k" WS_NOSWITCH=1 BK_ACCOUNT="$acct" WS_CHAT_PROVIDER="$chat_provider"
   if [ "$provider" = codex ]; then
-    WS_CHAT_CMD="p=\$(python3 $(sq "$WS/lib/handoff.py") take $(sq "$sid")) && codex \"\$p\" || codex"
+    local cx; cx=$(codex_launch)
+    WS_CHAT_CMD="p=\$(python3 $(sq "$WS/lib/handoff.py") take $(sq "$sid")) && $cx \"\$p\" || $cx"
   else
     WS_CHAT_CMD="p=\$(python3 $(sq "$WS/lib/handoff.py") take $(sq "$sid")) && claude -- \"\$p\" || claude"
   fi
@@ -1389,10 +1392,20 @@ chat_branch_wt() {
   CHAT_SLUG="$slug"; CHAT_WT="$wt"
 }
 
+# codex_launch: cómo abre bk a Codex. Con --no-daemon (#85): Codex 0.172 corre los hooks en su daemon compartido,
+# con el entorno de la terminal que lo arrancó, y el hook de bk anotaría esa terminal y no la del chat. Un Codex
+# anterior que no conoce la opción la rechazaría y no abriría: ahí va sin ella (lo dice su --help). La ayuda va a
+# una variable y no a una pipe con grep -q: si grep cerrara la pipe antes, codex moriría con SIGPIPE y, con
+# pipefail, bk lo abriría sin la opción. Cada llamada corre codex --help: quien lo use dos veces, que lo guarde.
+codex_launch() {
+  local h; h=$(codex --help 2>/dev/null) || true
+  case "$h" in *--no-daemon*) echo "codex --no-daemon" ;; *) echo codex ;; esac
+}
+
 # chat_provider_cmd <nombre>: el comando que abre cada proveedor del chat. Lista cerrada, para no evaluar texto
 # ingresado; otro nombre falla.
 chat_provider_cmd() {
-  case "$1" in agy) echo agy ;; codex) echo codex ;; cc|claude) echo claude ;; cursor) echo cursor-agent ;; *) return 1 ;; esac
+  case "$1" in agy) echo agy ;; codex) codex_launch ;; cc|claude) echo claude ;; cursor) echo cursor-agent ;; *) return 1 ;; esac
 }
 
 bad_chat_provider() {

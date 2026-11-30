@@ -27,7 +27,10 @@ case "\$1" in
 esac
 exit 0
 EOF
-for b in claude codex agy cursor-agent open gh; do printf '#!/bin/sh\nexit 0\n' >"$TMP/fake/$b"; done
+for b in claude agy cursor-agent open gh; do printf '#!/bin/sh\nexit 0\n' >"$TMP/fake/$b"; done
+# codex falso: su --help ofrece --no-daemon, como Codex 0.172 (bk se la pasa solo si la ve, #85)
+# shellcheck disable=SC2016  # $1 es del codex falso, no de este script
+printf '#!/bin/sh\n[ "$1" = --help ] && echo "      --no-daemon"\nexit 0\n' >"$TMP/fake/codex"
 chmod +x "$TMP/fake"/*
 export PATH="$TMP/fake:$PATH"
 out=""                                  # lo asigna tap_run
@@ -59,7 +62,7 @@ while IFS='|' read -r prov want; do
   open_chat "$prov"
   [ "$cmd" = "$want; exec \$SHELL" ]; tap_check $? "bk chat con BK_CHAT_PROVIDER abre ese proveedor" "$prov → $cmd"
 done <<'EOF'
-codex|codex
+codex|codex --no-daemon
 cursor|cursor-agent
 agy|agy
 cc|claude
@@ -71,7 +74,7 @@ while IFS='|' read -r prov want; do
   open_chat "$prov" --suelto
   [ "$cmd" = "$want" ]; tap_check $? "bk chat --suelto abre el proveedor elegido" "$prov → $cmd"
 done <<'EOF'
-codex|codex
+codex|codex --no-daemon
 cursor|cursor-agent
 agy|agy
 cc|claude
@@ -112,7 +115,7 @@ while IFS='|' read -r args want; do
   open_chat "" $args
   [ "$cmd" = "$want" ]; tap_check $? "bk chat --proveedor abre ese proveedor" "$args → $cmd"
 done <<'EOF2'
---proveedor codex|codex; exec $SHELL
+--proveedor codex|codex --no-daemon; exec $SHELL
 --suelto --proveedor cursor|cursor-agent
 --proveedor agy --suelto|agy
 EOF2
@@ -125,7 +128,7 @@ tap_check $? "bk chat --proveedor desconocido falla y lo dice" "$out"
 # --- bk (el chat del workspace del proyecto) abre el proveedor de BK_CHAT_PROVIDER, con su cuenta ---
 export BK_ACCOUNT_CODEX=cdx
 open_bk codex ws "$REPO"
-[ "$cmd" = "codex; exec \$SHELL" ]; tap_check $? "bk con BK_CHAT_PROVIDER abre ese proveedor en el workspace" "$cmd"
+[ "$cmd" = "codex --no-daemon; exec \$SHELL" ]; tap_check $? "bk con BK_CHAT_PROVIDER abre ese proveedor en el workspace" "$cmd"
 printf '%s\n' "$envs" | grep -qx "CODEX_HOME=$ACC/cdx"
 tap_check $? "bk con BK_CHAT_PROVIDER pasa la cuenta de ese proveedor" "$(printf '%s' "$envs" | tr '\n' ' ')"
 unset BK_ACCOUNT_CODEX

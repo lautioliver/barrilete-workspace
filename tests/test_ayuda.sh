@@ -9,6 +9,7 @@ unset TMUX TMUX_PANE BK_ACCOUNT BK_BACKEND
 export HOME="$TMP/home"; mkdir -p "$HOME" "$TMP/fake" "$TMP/otra"
 cat >"$TMP/fake/codex" <<FAKE
 #!/bin/sh
+[ "\$1" = --help ] && { echo "      --no-daemon"; exit 0; }   # como Codex 0.172: bk se la pasa solo si la ve (#85)
 pwd -P >"$TMP/codex.cwd"; echo "\$#" >"$TMP/codex.argc"
 i=0; for a in "\$@"; do i=\$((i+1)); printf '%s' "\$a" >"$TMP/codex.arg\$i"; done
 FAKE
@@ -25,15 +26,15 @@ check_eq "$(run --dry-run _ayuda)" "(dry-run: abriría codex en $ROOT con el enc
 check_eq "$([ -e "$TMP/codex.cwd" ] && echo corrió || echo no)" "no" "dry-run: no corre codex"
 run _ayuda >/dev/null
 check_eq "$(cat "$TMP/codex.cwd" 2>/dev/null)" "$REAL" "corre codex en el repo de bk, se lo llame desde donde se lo llame"
-check_eq "$(cat "$TMP/codex.argc" 2>/dev/null) $(cat "$TMP/codex.arg1" 2>/dev/null)" "3 -c" "le pasa una opción de config y el primer mensaje"
+check_eq "$(cat "$TMP/codex.argc" 2>/dev/null) $(cat "$TMP/codex.arg1" 2>/dev/null) $(cat "$TMP/codex.arg2" 2>/dev/null)" "4 --no-daemon -c" "le pasa --no-daemon (#85), una opción de config y el primer mensaje"
 # El valor de -c es clave=<cadena TOML>: se lee como la leería Codex (una cadena JSON es una cadena básica de TOML)
 decoded() { python3 -c 'import json, sys
 s = open(sys.argv[1], encoding="utf-8").read()
 k = "developer_instructions="
-sys.stdout.write(json.loads(s[len(k):]) if s.startswith(k) else "no es " + k)' "$TMP/codex.arg2" 2>&1; }
+sys.stdout.write(json.loads(s[len(k):]) if s.startswith(k) else "no es " + k)' "$TMP/codex.arg3" 2>&1; }
 check_eq "$(decoded)" "$(cat "$ROOT/lib/ayudante.md")" "el encargo de lib/ayudante.md va entero como instrucciones (developer_instructions)"
-check_eq "$(grep -c . "$TMP/codex.arg2" 2>/dev/null)" "1" "las instrucciones van en una sola línea: los saltos, escapados"
-check_eq "$(cat "$TMP/codex.arg3" 2>/dev/null)" "Hola, Piola." "el primer mensaje es solo un saludo: el encargo no se ve en el chat"
+check_eq "$(grep -c . "$TMP/codex.arg3" 2>/dev/null)" "1" "las instrucciones van en una sola línea: los saltos, escapados"
+check_eq "$(cat "$TMP/codex.arg4" 2>/dev/null)" "Hola, Piola." "el primer mensaje es solo un saludo: el encargo no se ve en el chat"
 if command -v codex >/dev/null 2>&1 && PATH="/usr/bin:/bin" command -v codex >/dev/null 2>&1; then
   echo "ok $((N+1)) - sin codex: # SKIP hay un codex en /usr/bin o /bin"; N=$((N+1))
 else
