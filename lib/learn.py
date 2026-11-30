@@ -16,7 +16,11 @@ Eventos:
   plan_correction   después de `planner.py --draft`, la respuesta no fue un "sí"
   user_correction   la persona corrigió al agente ("no, ...", "te dije ...")
 
-Uso: learn.py [--quiet] [--rebuild]
+Uso: learn.py [--quiet] [--rebuild] [--run <id>]
+  --run <id>  la corrida del orquestador (YYYYMMDD-HHMM; sin --run, BK_RUN_ID si es válido): una vez por id
+              (repetirla no hace nada); termina con `resultado: corrida <id> · …`. Las lecciones
+              nuevas quedan con `run: <id>`. Sin --run, una corrida manual. Si otra corrida tiene el lock, sale con 0.
+Nunca aprueba: las lecciones nacen `status: proposed` y solo `bk lessons accept` (una persona) las acepta.
 """
 import glob
 import json
@@ -32,6 +36,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from deviations import (FREEFORM, RE_APPROVE, RE_CONTRACT, RE_CORRECT, RE_FIELD, RISK_HINTS,  # noqa: E402,F401
                         agent_risks, assistant_events, ev, finding_class, norm, review_findings, text_of,
                         user_events)
+import learn_run  # noqa: E402
 import learn_store  # noqa: E402
 
 PROJECTS = os.path.expanduser("~/.claude/projects")
@@ -272,7 +277,7 @@ def suggested_rule(typ, sig):
     return ""
 
 
-def write_patterns_and_lessons(evs):
+def write_patterns_and_lessons(evs, run=None):
     groups = defaultdict(list)
     for e in evs:
         groups[(e["type"], e["sig"], e["project"])].append(e)
@@ -288,6 +293,7 @@ def write_patterns_and_lessons(evs):
         if typ == "review_finding" and not suggested_rule(typ, sig):   # "otro hallazgo": sin una regla que proponer
             continue
         name = slug(f"{LABELS.get(typ, typ)} {sig}")
+        run_line = f"run: {run}\n" if run else ""
         path = os.path.join(AG, "lessons", f"{name}.md")
         ejemplos = "\n".join(f"- {e['day']} · {e['project']} · {short_model(e['model'])}: {e['detail'][:200]}"
                              for e in g[-3:])
@@ -297,7 +303,8 @@ type: {typ}
 signature: "{key}"
 scope: {proj}      # global, o el proyecto donde aplica
 count: {len(g)}
-first_seen: {g[0]['day']}
+origin: auto
+{run_line}first_seen: {g[0]['day']}
 last_seen: {g[-1]['day']}
 ---
 # {LABELS.get(typ, typ).capitalize()}: {sig}
@@ -598,11 +605,48 @@ def link_vault():
     write_if_changed(os.path.join(AG, "mapa.md"), body)
 
 
+def resultado(run, nuevas, n_events):
+    """La línea que lee el orquestador: qué dejó la corrida (propuestas y desvíos nuevos), o que no pasó nada."""
+    if not nuevas and not n_events:
+        return f"resultado: corrida {run} · sin novedades"
+    n = len(nuevas)
+    props = f"{n} propuesta nueva" if n == 1 else f"{n} propuestas nuevas"
+    return (f"resultado: corrida {run} · {props}" + (f" ({', '.join(nuevas)})" if nuevas else "")
+            + f" · {n_events} desvíos nuevos")
+
+
 def main():
-    quiet = "--quiet" in sys.argv
+    argv = sys.argv[1:]
+    run = None
+    if "--run" in argv:
+        i = argv.index("--run")
+        run = argv[i + 1] if i + 1 < len(argv) else ""
+        if not learn_run.valid_run(run):
+            print(f"learn.py: id de corrida inválido «{run}» (letras, números, . _ -; hasta 64)", file=sys.stderr)
+            sys.exit(2)
+    elif learn_run.valid_run(os.environ.get("BK_RUN_ID", "")):   # --run gana; un BK_RUN_ID inválido se ignora
+        run = os.environ["BK_RUN_ID"]
     if not os.path.isdir(VAULT):
         sys.exit(f"learn.py: no existe el vault {VAULT}")
-    state, fresh = load_state("--rebuild" in sys.argv)
+    try:
+        with learn_run.lock():
+            if run and learn_run.done(run):
+                print(f"corrida {run}: ya corrió, no hago nada")
+                print(f"resultado: corrida {run} · ya corrió")
+                return
+            n_events, nuevas = scan_and_write("--quiet" in argv, "--rebuild" in argv, "--redraw" in argv, run)
+            if run:
+                learn_run.mark(run, {"desvios": n_events, "propuestas": nuevas})
+                print(resultado(run, nuevas, n_events))
+    except learn_run.Busy:
+        print("otra corrida de learn o una revisión de lecciones está en curso: no hago nada "
+              "(la próxima retoma desde donde quedó)")
+        if run:
+            print(f"resultado: corrida {run} · no corrió (hay otra en curso; se reintenta con el mismo id)")
+
+
+def scan_and_write(quiet, rebuild, redraw, run):
+    state, fresh = load_state(rebuild)
     since = 0 if not fresh else (datetime.now() - timedelta(days=FIRST_SCAN_DAYS)).timestamp()
     if fresh:  # reconstrucción: evitar eventos duplicados
         for f in glob.glob(os.path.join(AG, "data", "events-*.jsonl")):
@@ -638,12 +682,12 @@ def main():
     os.replace(STATE + ".tmp", STATE)
 
     evs30 = load_events(30)
-    if "--redraw" in sys.argv:          # rehacer las notas de todos los días (después de limpiar eventos)
+    if redraw:          # rehacer las notas de todos los días (después de limpiar eventos)
         touched |= {e["day"] for e in evs30}
     for day in touched:
         write_day(day, [e for e in evs30 if e["day"] == day])
     since14 = (datetime.now() - timedelta(days=PATTERN_DAYS)).strftime("%Y-%m-%d")
-    nuevas = write_patterns_and_lessons([e for e in evs30 if e["day"] >= since14])
+    nuevas = write_patterns_and_lessons([e for e in evs30 if e["day"] >= since14], run)
     write_models(evs30)
     n_rules = write_index()
     link_vault()
@@ -660,6 +704,7 @@ def main():
         if store.ok or store.failed:
             print(f"  {store.ok} eventos al store de {len(store.projects)} proyecto(s)"
                   + (f" · {store.failed} no se pudieron escribir" if store.failed else ""))
+    return len(new), nuevas
 
 
 if __name__ == "__main__":
