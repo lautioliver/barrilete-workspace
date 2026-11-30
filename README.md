@@ -497,7 +497,7 @@ las que marcás `accepted` con su regla pasan a `agents/INDEX.md`, que Claude Co
 `bk lessons` es la bandeja de revisión humana, por corrida: sin argumentos lista las que esperan (también salen en
 `bk checkpoints` y en *Te esperan* de `bk monitor`), `show <nombre>` la lee, `accept <nombre> [--rule "…"]` la acepta
 (exige la regla, deja `accepted_by` y rehace `INDEX.md`) y `retire <nombre>` la retira (`learn` no vuelve a proponerla).
-`accept` y `retire` fallan desde un agente o una tarea `bk` (`lib/human_cli.py`): nada se aprueba solo, y `learn` nunca
+`accept` y `retire` fallan desde un agente o una tarea `bk` (`lib/human_cli.py`), también con `!` dentro del chat de Claude Code: van en una terminal aparte: nada se aprueba solo, y `learn` nunca
 escribe `accepted`. `/orchestrate` corre `bk learn --run <run>` una vez, al terminar (`<run>` es el de su retro,
 `YYYYMMDD-HHMM`) y le reporta la línea final `resultado: corrida <run> · …` (`sin novedades`, o las propuestas y desvíos
 nuevos); sin `--run`, `learn` usa `BK_RUN_ID` si es un id válido (si no, lo ignora); a mano, `bk learn` sigue andando sin id. Con `--run`, repetir el id no hace nada (marca en
