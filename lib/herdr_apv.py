@@ -222,6 +222,15 @@ def pr_status(nodes, assignments):
                 n["pr"] = {"n": num, "ci": HUB.ci_of(by_n[num].get("statusCheckRollup"))}
 
 
+def hang_reviewers(tasks):
+    """El revisor cuelga de la tarea que abrió el PR que revisa, aunque sea de otro plan. Si ninguna tarea del
+    árbol lo abrió (o sin red no se sabe), sigue colgando de su plan."""
+    by_pr = {n["pr"]["n"]: n["id"] for n, a in tasks if a["role"] in IMPLEMENTERS and n.get("pr")}
+    for n, a in tasks:
+        if a["role"] not in IMPLEMENTERS and a["resource_kind"] == "pr" and a["resource_number"] in by_pr:
+            n["parent"] = by_pr[a["resource_number"]]
+
+
 def lease_history(lease):
     rows = []
     for field, code, tone in (("started_at", "lease_started", "hot"), ("stale_at", "lease_stale", "warn"),
@@ -321,6 +330,7 @@ def snapshot(now=None):
             tasks.append((nodes[-1], a))
     if tasks:
         pr_status(*zip(*tasks))
+        hang_reviewers(tasks)
     sup_line = f"{used}/{SV.MAX_IMPLEMENTERS} slots" + (f" · cola {queued}" if queued else "")
     head = [
         {"id": "you", "parent": None, "col": 0, "state": "human", "title": "Vos", "small": "",
