@@ -117,7 +117,7 @@ rm -rf "$HOME/.cache/bk/tmp"; mkdir -p "$HOME/.cache/bk/tmp/s-old000" "$HOME/.ca
 printf 'resto\n' >"$HOME/.cache/bk/tmp/s-old000/f"
 touch -t 202001010000 "$HOME/.cache/bk/tmp/s-old000/f" "$HOME/.cache/bk/tmp/s-old000"
 aviso() { local r; r=$(trap - ERR; cd "$R2" && bk sueltos "$@" 2>&1) || true; strip <<<"$r"; }
-snap() { { find "$TMP/p2" "$W2" "$TMP/p2-revision-62-abc123" "$HOME/.cache/bk" "$BK_CODEX_DIR" | sort; git -C "$R2" worktree list --porcelain; stat -f '%m' "$HOME/.cache/bk/tmp/s-old000"; } 2>&1; }
+snap() { { find "$TMP/p2" "$W2" "$TMP/p2-revision-62-abc123" "$HOME/.cache/bk" "$BK_CODEX_DIR" | sort; git -C "$R2" worktree list --porcelain; stat -f '%m' "$HOME/.cache/bk/tmp/s-old000" || echo falta; } 2>&1; }
 ANTES=$(snap)
 rc=0; raw=$(trap - ERR; cd "$R2" && bk sueltos 2>&1) || rc=$?; out=$(strip <<<"$raw")
 tap_check "$rc" "bk sueltos: sale en 0 aunque haya sueltos (es un aviso)"
