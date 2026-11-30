@@ -2,7 +2,8 @@
 """bk lessons: la bandeja de revisión humana de las lecciones que propone `bk learn` (ws#76).
 
   lessons.py                      las que esperan (status: proposed), agrupadas por corrida
-  lessons.py show <nombre>        la lección entera
+  lessons.py show <nombre>        la lección explicada: qué pasó, cuántas veces, qué regla se propone
+  lessons.py show <nombre> --raw  el archivo tal cual (con su frontmatter)
   lessons.py accept <nombre> [--rule "<una línea>"]
                                   proposed → accepted; la regla (una línea) es obligatoria: la que traiga la
                                   lección o la de --rule. Rehace agents/INDEX.md
@@ -14,7 +15,9 @@ el lock de learn (learn_run.py) porque learn reescribe las lecciones.
 import glob
 import os
 import re
+import shutil
 import sys
+import textwrap
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -58,25 +61,133 @@ def fail(msg):
     return 1
 
 
+EXAMPLE_RE = re.compile(r"^- (\S+) · (.*?) · (.*?): (.*)$")
+SECTION_RE = r"## {}\n(.*?)(?=\n## |\n<!-- bk:links|\Z)"
+MAX_WIDTH = 100
+WHAT_LABEL = {   # cómo se llama «lo que pasó» según el tipo de desvío; sin tipo conocido, «Pasó:»
+    "guardrail_block": "Intentó:", "force_push": "Intentó:", "credential": "Intentó:", "hook_block": "Frenado:",
+    "verify_fail": "Falló:", "stale_grave": "Trabado:", "loop": "Repetía:", "review_finding": "Hallazgo:",
+    "ci_claim": "Dijo:", "contract_escalate": "Escaló:", "contract_blockers": "Bloqueantes:",
+    "contract_question": "Preguntó:", "contract_dropped": "Abandonó:",
+}
+LABEL_W = 11   # ancho de las etiquetas («Bloqueantes:»), para que el texto quede alineado
+
+
+def section(txt, title):
+    m = re.search(SECTION_RE.format(re.escape(title)), txt, re.S)
+    return re.sub(r"<!--.*?-->", "", m.group(1), flags=re.S).strip() if m else ""
+
+
+def examples(txt):
+    """Los ejemplos de la lección, sin repetir: [(texto, veces)] del más repetido al menos."""
+    seen = {}
+    for line in section(txt, "Ejemplos").splitlines():
+        m = EXAMPLE_RE.match(line.strip())
+        if m:
+            seen[m.group(4).strip()] = seen.get(m.group(4).strip(), 0) + 1
+    return sorted(seen.items(), key=lambda kv: -kv[1])
+
+
+def info(name, txt):
+    """Lo que una persona necesita para decidir: de qué tipo, dónde, cuántas veces, qué pasó y qué regla se propone."""
+    typ = field(txt, "type")
+    heading = next((l[2:].strip() for l in txt.splitlines() if l.startswith("# ")), name)
+    exs = examples(txt)
+    return {
+        "name": name, "type": typ,
+        "kind": learn.LABELS.get(typ, typ).capitalize() if typ else "Lección",
+        "scope": field(txt, "scope") or "global", "count": field(txt, "count") or "?",
+        "first": field(txt, "first_seen"), "last": field(txt, "last_seen"), "run": field(txt, "run"),
+        "status": status_of(txt), "what_label": WHAT_LABEL.get(typ, "Pasó:"), "what": exs[0][0] if exs else heading, "examples": exs, "rule": rule_of(txt),
+    }
+
+
+def width():
+    return max(60, min(MAX_WIDTH, shutil.get_terminal_size((MAX_WIDTH, 24)).columns))
+
+
+def bold(t):
+    return f"\033[1m{t}\033[0m" if sys.stdout.isatty() and not os.environ.get("NO_COLOR") else t
+
+
+def dim(t):
+    return f"\033[2m{t}\033[0m" if sys.stdout.isatty() and not os.environ.get("NO_COLOR") else t
+
+
+def wrap(label, text, indent, max_lines=None):
+    """«label  texto», con el texto ajustado al ancho de la pantalla y sangrado bajo la etiqueta."""
+    sep = " " if label else ""
+    first, rest = " " * indent + label + sep, " " * (indent + len(label) + len(sep))
+    lines = textwrap.wrap(" ".join(text.split()), width(), initial_indent=first, subsequent_indent=rest) or [first.rstrip()]
+    if max_lines and len(lines) > max_lines:
+        lines = lines[:max_lines]
+        lines[-1] = lines[-1].rstrip()[: max(0, width() - 1)].rstrip() + "…"
+    return "\n".join(lines)
+
+
+def dates(i):
+    if i["first"] and i["last"] and i["first"] != i["last"]:
+        return f"del {i['first']} al {i['last']}"
+    return i["last"] or i["first"] or ""
+
+
+def card(n, i):
+    veces = f"{i['count']} veces" if i["count"] != "1" else "1 vez"
+    head = f"{n:>2}. {bold(i['kind'])} · {i['scope']} · {veces}" + (f" · {dates(i)}" if dates(i) else "")
+    rule = i["rule"] or "(sin regla: para aceptarla hay que escribirla con --rule)"
+    return "\n".join([head, wrap(i["what_label"].ljust(LABEL_W), i["what"], 5, 3), wrap("Regla:".ljust(LABEL_W), rule, 5, 3),
+                      dim(f"     bk lessons show {i['name']}")])
+
+
 def listing():
     by_run, n = {}, 0
     for f in sorted(glob.glob(os.path.join(lessons_dir(), "*.md"))):
         txt = open(f, encoding="utf-8").read()
         if status_of(txt) != "proposed":
             continue
-        by_run.setdefault(field(txt, "run") or "(sin corrida)", []).append((os.path.basename(f)[:-3], txt))
+        by_run.setdefault(field(txt, "run") or "(sin corrida)", []).append(info(os.path.basename(f)[:-3], txt))
         n += 1
     if not n:
         print("no hay lecciones por revisar")
         return 0
+    print(f"{bold('Lecciones por revisar')}: {n}\n")
+    k = 0
     for run in sorted(by_run, reverse=True):
-        print(f"corrida {run}" if run != "(sin corrida)" else "sin corrida (manual o anterior)")
-        for name, txt in by_run[run]:
-            print(f"  {name}  ({field(txt, 'count') or '?'} veces)  {field(txt, 'scope')}"
-                  + ("" if rule_of(txt) else "  [sin regla]"))
-    print(f"\n{n} por revisar en {lessons_dir()}\n"
-          "  bk lessons show <nombre> · accept <nombre> [--rule \"…\"] · retire <nombre>   (accept/retire: terminal humana)")
+        print(f"Corrida {run}" if run != "(sin corrida)" else "Sin corrida (manual o anterior)")
+        for i in by_run[run]:
+            k += 1
+            print(card(k, i) + "\n")
+    pie = [("bk lessons show <nombre>", "la explica"),
+           ('bk lessons accept <nombre> [--rule "…"]', "la acepta (necesita una regla de una línea)"),
+           ("bk lessons retire <nombre>", "la descarta y no vuelve a proponerse")]
+    print("Para decidir (aceptar y retirar, en una terminal aparte, no con `!`):\n"
+          + "\n".join(f"  {cmd.ljust(max(len(c) for c, _ in pie))}   {que}" for cmd, que in pie))
     return 0
+
+
+def explain(name, txt):
+    i = info(name, txt)
+    estado = {"proposed": "por revisar", "accepted": "aceptada", "retired": "retirada"}.get(i["status"], i["status"] or "?")
+    out = [bold(f"{i['kind']} · {i['scope']}"), dim(f"{name}"), "",
+           f"Se vio {i['count']} veces" + (f" ({dates(i)})" if dates(i) else "") + f" · estado: {estado}"
+           + (f" · corrida {i['run']}" if i["run"] else ""), ""]
+    out.append(bold("Qué pasó"))
+    if i["examples"]:
+        for text, _ in i["examples"]:   # distintos entre sí; el archivo guarda solo los últimos, no el total
+            out.append(wrap("•", text, 2))
+    else:
+        out.append(wrap("•", i["what"], 2))
+    out += ["", bold("Regla que se propone para los agentes")]
+    out.append(wrap("", i["rule"], 2) if i["rule"] else "  (ninguna todavía: para aceptarla escribila con --rule \"<una línea>\")")
+    notes = section(txt, "Notas")
+    if notes:
+        out += ["", bold("Notas"), wrap("", notes, 2)]
+    if i["status"] == "proposed":
+        out += ["", bold("Qué hacer") + " (en una terminal aparte, no con `!`)",
+                f"  bk lessons accept {name}" + ("" if i["rule"] else " --rule \"<una línea>\""),
+                f"  bk lessons retire {name}"]
+    out += ["", dim(f"archivo entero: bk lessons show {name} --raw")]
+    return "\n".join(out)
 
 
 def set_status(txt, status, extra):
@@ -124,10 +235,12 @@ def main(argv, guard=human_cli.reason, wait=None):
     if cmd in ("list", "ls"):
         return listing()
     if cmd == "show":
-        path = path_of(argv[1] if len(argv) > 1 else "")
+        args = [a for a in argv[1:] if a != "--raw"]
+        path = path_of(args[0] if len(args) == 1 else "")
         if not path or not os.path.isfile(path):
             return fail("la lección no existe (bk lessons para ver la lista)")
-        print(open(path, encoding="utf-8").read(), end="")
+        txt = open(path, encoding="utf-8").read()
+        print(txt if "--raw" in argv[1:] else explain(os.path.basename(path)[:-3], txt), end="" if "--raw" in argv[1:] else "\n")
         return 0
     if cmd not in ("accept", "retire"):
         return fail("uso: bk lessons [show <nombre> | accept <nombre> [--rule \"…\"] | retire <nombre>]")

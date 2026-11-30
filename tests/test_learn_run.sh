@@ -132,7 +132,8 @@ out=$(trap - ERR; lessons_py) || true
 has "$out" "escaló-escaló" "lessons lista la propuesta"
 r=0; case "$out" in *"r-novedad"*) ;; *) r=1 ;; esac; tap_check "$r" "lessons dice de qué corrida salió" "no está r-novedad"
 out=$(trap - ERR; lessons_py show escaló-escaló) || true
-has "$out" "Regla para los agentes" "show muestra la lección"
+has "$out" "Regla que se propone" "show explica la lección"
+has "$(trap - ERR; lessons_py show escaló-escaló --raw)" "## Regla para los agentes" "show --raw muestra el archivo tal cual"
 echo SECRETO >"$AG/fuera.md"   # existe, pero fuera de lessons/
 rc=0; out=$(trap - ERR; lessons_py show ../fuera) || rc=$?
 check_eq "$rc" 1 "show no sale del directorio de lecciones"

@@ -527,8 +527,8 @@ una por tipo, firma y proyecto, cada una en su archivo (`agents/lessons/<nombre>
 firma (el de una trabada, del proyecto: `trabado-<proyecto>`; sin proyecto, `sin-proyecto`), y si ya está tomado
 lleva el proyecto al final y después un número; no pasa de 60 caracteres y nunca pisa otra lección (tests:
 `tests/test_learn_names.sh`). Las que marcás `accepted` con su regla pasan a `agents/INDEX.md`, que Claude Code importa desde `~/.claude/CLAUDE.md`.
-`bk lessons` es la bandeja de revisión humana, por corrida: sin argumentos lista las que esperan (también salen en
-`bk checkpoints` y en *Te esperan* de `bk monitor`), `show <nombre>` la lee, `accept <nombre> [--rule "…"]` la acepta
+`bk lessons` es la bandeja de revisión humana, por corrida: sin argumentos lista las que esperan, una tarjeta por lección (tipo, proyecto, veces y fechas, qué intentó o qué pasó, y la regla que se propone; el texto se ajusta a la pantalla) (también salen en
+`bk checkpoints` y en *Te esperan* de `bk monitor`), `show <nombre>` la explica (`--raw`, el archivo tal cual), `accept <nombre> [--rule "…"]` la acepta
 (exige la regla, deja `accepted_by` y rehace `INDEX.md`) y `retire <nombre>` la retira (`learn` no vuelve a proponerla).
 `accept` y `retire` fallan desde un agente o una tarea `bk` (`lib/human_cli.py`), también con `!` dentro del chat de Claude Code: van en una terminal aparte: nada se aprueba solo, y `learn` nunca
 escribe `accepted`. `/orchestrate` corre `bk learn --run <run>` una vez, al terminar (`<run>` es el de su retro,
