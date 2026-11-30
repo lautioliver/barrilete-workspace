@@ -5,6 +5,7 @@
     "alt-r": "mod.open:bk-prs",
     "alt-e": "mod.open:bk-tasks",
     "alt-p": "mod.open:bk-epica",
+    "alt-v": "mod.open:bk-apv",
     "alt-t": "mod.open:bk-todo",
     "alt-a": "mod.open:bk-agents",
     "alt-j": "mod.open:bk-next",

@@ -155,5 +155,13 @@
       "width": 640,
       "height": 0.6
     }
+  },
+  "apv": {
+    "title": "Agentes en vivo",
+    "overlay": {
+      "kind": "dialog",
+      "width": 0.94,
+      "height": 0.82
+    }
   }
 }
