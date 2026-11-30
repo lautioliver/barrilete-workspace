@@ -494,8 +494,15 @@ veces. `bk --dry-run routing dispatch|outcome` solo valida; `bk --dry-run routin
 barandas, verificaciones fallidas, contratos de subagentes (patrones automáticos) y tus correcciones, rechazos
 e interrupciones (para leer en el resumen del día). Un patrón repetido ≥3 veces en 14 días propone una lección;
 las que marcás `accepted` con su regla pasan a `agents/INDEX.md`, que Claude Code importa desde `~/.claude/CLAUDE.md`.
-`bk lessons` lista las que esperan revisión; también salen en `bk checkpoints` y en *Te esperan* de `bk monitor`.
-`bk learn` se corre a mano: lo corría cada ~2 minutos la barra de Sketchybar, que ya no está.
+`bk lessons` es la bandeja de revisión humana, por corrida: sin argumentos lista las que esperan (también salen en
+`bk checkpoints` y en *Te esperan* de `bk monitor`), `show <nombre>` la lee, `accept <nombre> [--rule "…"]` la acepta
+(exige la regla, deja `accepted_by` y rehace `INDEX.md`) y `retire <nombre>` la retira (`learn` no vuelve a proponerla).
+`accept` y `retire` fallan desde un agente o una tarea `bk` (`lib/human_cli.py`): nada se aprueba solo, y `learn` nunca
+escribe `accepted`. `/orchestrate` corre `bk learn --run <run>` una vez, al terminar (`<run>` es el de su retro,
+`YYYYMMDD-HHMM`); a mano, `bk learn` sigue andando sin `--run`. Con `--run`, repetir el id no hace nada (marca en
+`~/.local/state/bk/learn/runs/<id>.json`, o `BK_LEARN_DIR`) y cada lección nueva trae `run:` y `origin: auto`. Un
+`flock` (`learn/lock`) cubre todo lo que reescribe el vault: `learn` que lo encuentra tomado sale con 0 sin hacer nada
+(la próxima retoma desde los offsets) y `accept`/`retire` esperan hasta 10 s. Tests: `tests/test_learn_run.sh`.
 Además, cada desvío de una sesión de un proyecto con el kit, y cada hallazgo de las reviews de los repos de
 `~/.config/bk/retros.json`, va al store de ese proyecto como evento v1 (ADR-007 del kit, `lib/learn_store.py`). Lo
 escribe el `scripts/agents/learning.py` del proyecto, así que el store (`local` o `branch`), el nombre y el validador

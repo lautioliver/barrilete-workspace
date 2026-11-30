@@ -108,6 +108,8 @@ Ofrecé publicar las revisiones (`gh pr review <pr> --comment --body-file <archi
 
 Las retros de los subagentes ya están guardadas: recibís dónde quedaron (`retro:`, ver el contrato), pero no las abras (solo los lee `/improve-skills`). Guardá la tuya con `.claude/skills/improve-skills/retro.sh <archivo>` y este frontmatter: `skill: orchestrate`, `issue: <épica>` (si los issues son de una) o `run: <YYYYMMDD-HHMM>`, `model: opus`, `role: orchestrator`, `area`, `paths`. En el cuerpo: issues lanzados con su modelo, escalados, rondas extra y cuánto tardó cada uno. Escribí el archivo fuera del repo.
 
+Después de guardar tu retro, **una sola vez por corrida**, corré `bk learn --run <run>` (el mismo `<run>` de tu retro; sin `bk` en el PATH, saltealo y decilo). Repetirlo con el mismo `<run>` no hace nada, y si otra corrida de learn está en curso, sale sin esperar. Solo propone lecciones (`status: proposed`): aceptarlas o retirarlas es de la persona con `bk lessons`, y vos nunca lo hacés, ni a mano editando el vault. Mencioná en el mensaje final cuántas propuestas nuevas dejó.
+
 ## 7. Limpiar
 
 ```bash

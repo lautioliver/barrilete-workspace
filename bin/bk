@@ -150,9 +150,13 @@ uso: bk [comando] [--dry-run]
                     herdr allá; usa un worktree propio (<repo>-wt/bk-sync), sin tocar el checkout de allá.
                     --dry-run: solo dice qué haría
   tokens            tokens del día y costo equivalente en API, por modelo y proyecto
-  learn             registra desvíos de los agentes en Obsidian y propone lecciones; los de proyectos con el kit
-                    (y los hallazgos de review) van también a su store (.barrilete/learning, ADR-007)
-  lessons           lecciones por revisar (status: proposed) en el vault
+  learn [--run <id>] registra desvíos de los agentes en Obsidian y propone lecciones; los de proyectos con el kit
+                    (y los hallazgos de review) van también a su store (.barrilete/learning, ADR-007).
+                    --run <id>: la corrida del orquestador (/orchestrate la corre al terminar); una vez por id,
+                    y las lecciones nuevas dicen de qué corrida salieron. Solo propone: nunca acepta una regla
+  lessons           la bandeja de lecciones por revisar (status: proposed), por corrida
+                    show <nombre> la lee · accept <nombre> [--rule "…"] la acepta · retire <nombre> la retira
+                    (accept y retire, solo desde una terminal humana)
   bitacora [tema]   le pide /bitacora [tema] al chat que mirás si es un Claude, o al chat del espacio: la skill
                     bitacora del kit guarda lo de esa conversación en docs/bitacora.html (sin tema, lo propone el
                     chat). --to <terminal|pane>: el que mirás (alt+k se lo pasa)
@@ -2087,7 +2091,7 @@ case "${1:-}" in
                exec python3 "$WS/lib/routing_feedback.py" "$@" ;;
   supervisor)  shift; [ "$DRY" -eq 0 ] || set -- "$@" --dry-run
                exec python3 "$WS/lib/supervisor.py" "$@" ;;
-  lessons)     lessons ;;
+  lessons)     shift; exec python3 "$WS/lib/lessons.py" "$@" ;;
   bitacora)    shift; bitacora "$@" ;;
   song)        shift; exec "$WS/lib/song.sh" "$@" ;;
   theme)       shift; theme "${1:-status}" ;;
