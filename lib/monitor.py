@@ -36,6 +36,7 @@ import agents as AG  # noqa: E402
 import gentle as G   # noqa: E402
 import tasks as TK   # noqa: E402  (tareas de los agentes, ADR-005 del kit)
 import checkpoints as CK   # noqa: E402  (planes, reviewers propuestos, PRs y lecciones que te esperan)
+import learn_run   # noqa: E402  (la marca de la revisión diaria de lecciones, ws#94)
 from gentle import AMBER, BOLD, GREEN, IRIS, MUTED, PETAL, RED, ROSE, RST, TEXT  # noqa: E402
 
 try:
@@ -688,6 +689,21 @@ def frame(mon, cols, lines, sel, focus, esel, overlay):
     return out[:lines - 2] + [G.cut(LEGEND, W), keys]
 
 
+def learn_diario(bk=None):
+    """Una vez por día, al abrir el monitor: `bk learn --daily` en segundo plano, que deja las propuestas nuevas en
+    la bandeja (salen en *Te esperan*). Con la marca de hoy no lanza nada; `learn` repite la comprobación bajo su lock,
+    así que dos monitores abiertos a la vez no duplican. Sin vault o sin bk, el monitor sigue igual."""
+    if os.environ.get("BK_LEARN_DAILY_OFF") or learn_run.daily_done(time.strftime("%Y-%m-%d")):
+        return False
+    try:
+        subprocess.Popen([bk or os.path.join(os.path.dirname(HERE), "bin", "bk"), "learn", "--daily", "--quiet"],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+    except OSError:
+        return False
+    return True
+
+
 def main():
     if "--clear" in sys.argv:   # bk monitor --clear: limpiar los desvíos sin abrirlo
         clear_events()
@@ -701,6 +717,7 @@ def main():
         return
     if not sys.stdin.isatty():
         sys.exit("bk monitor necesita una terminal")
+    learn_diario()
     mon = Monitor()
     fd = sys.stdin.fileno()
     old = termios.tcgetattr(fd)

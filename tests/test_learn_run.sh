@@ -22,7 +22,7 @@ has() { local r=0; case "$1" in *"$2"*) ;; *) r=1 ;; esac; tap_check "$r" "$3" "
 hasnt() { local r=0; case "$1" in *"$2"*) r=1 ;; esac; tap_check "$r" "$3" "está «$2» en «$1»"; }
 learn() { python3 "$ROOT/lib/learn.py" "$@" 2>&1; }
 lessons_py() { python3 "$ROOT/lib/lessons.py" "$@" 2>&1; }
-L="$AG/lessons/verificación-fallida-redsh-falla.md"
+L="$AG/lessons/escaló-escaló.md"
 
 # Tres desvíos iguales hoy: el patrón (≥3 en 14 días) propone una lección
 DAY=$(date +%Y-%m-%d); MONTH=${DAY%-*}
@@ -32,7 +32,7 @@ import json, sys
 path, n, day = sys.argv[1], int(sys.argv[2]), sys.argv[3]
 with open(path, "a") as f:
     for i in range(n):
-        f.write(json.dumps({"type": "verify_fail", "sig": "red.sh falla", "project": "demo", "day": day,
+        f.write(json.dumps({"type": "contract_escalate", "sig": "escaló", "project": "demo", "day": day,
                             "ts": f"{day}T10:0{i}:00Z", "model": "claude-sonnet-5-5", "role": "implementer",
                             "session": f"s{i}", "detail": "red.sh terminó con error"}) + "\n")
 PY
@@ -114,7 +114,7 @@ done
 rm -f "$L"
 out=$(learn --run r-novedad)
 r=0; case "$out" in *"resultado: corrida r-novedad · 1 propuesta nueva"*) ;; *) r=1 ;; esac; tap_check "$r" "el resultado cuenta las propuestas nuevas" "no está «resultado: corrida r-novedad · 1 propuesta nueva»"
-r=0; case "$out" in *"verificación-fallida-redsh-falla"*) ;; *) r=1 ;; esac; tap_check "$r" "el resultado dice cuáles son" "no está «verificación-fallida-redsh-falla»"
+r=0; case "$out" in *"escaló-escaló"*) ;; *) r=1 ;; esac; tap_check "$r" "el resultado dice cuáles son" "no está «escaló-escaló»"
 out=$(learn --run r-quieta)
 r=0; case "$out" in *"resultado: corrida r-quieta · sin novedades"*) ;; *) r=1 ;; esac; tap_check "$r" "si no pasó nada, el resultado dice sin novedades" "no está «resultado: corrida r-quieta · sin novedades»"
 rm -f "$BK_LEARN_DIR/runs/r-quieta.json"
@@ -129,9 +129,9 @@ kill "$HP2" 2>/dev/null || true; wait "$HP2" 2>/dev/null || true
 
 # --- bk lessons: bandeja
 out=$(trap - ERR; lessons_py) || true
-has "$out" "verificación-fallida-redsh-falla" "lessons lista la propuesta"
+has "$out" "escaló-escaló" "lessons lista la propuesta"
 r=0; case "$out" in *"r-novedad"*) ;; *) r=1 ;; esac; tap_check "$r" "lessons dice de qué corrida salió" "no está r-novedad"
-out=$(trap - ERR; lessons_py show verificación-fallida-redsh-falla) || true
+out=$(trap - ERR; lessons_py show escaló-escaló) || true
 has "$out" "Regla para los agentes" "show muestra la lección"
 echo SECRETO >"$AG/fuera.md"   # existe, pero fuera de lessons/
 rc=0; out=$(trap - ERR; lessons_py show ../fuera) || rc=$?
@@ -143,36 +143,36 @@ guard_ok='lambda: None'
 run_l() { python3 -c '
 import sys; sys.path.insert(0, sys.argv[1]); import lessons
 sys.exit(lessons.main(sys.argv[2:], guard='"$guard_ok"'))' "$ROOT/lib" "$@" 2>&1; }
-rc=0; out=$(trap - ERR; run_l accept verificación-fallida-redsh-falla) || rc=$?
+rc=0; out=$(trap - ERR; run_l accept escaló-escaló) || rc=$?
 check_eq "$rc" 1 "accept sin regla falla"
 has "$(cat "$L")" "status: proposed" "accept sin regla deja proposed"
 has "$(trap - ERR; run_l accept inexistente --rule x)" "no existe" "accept de una lección que no existe lo dice"
 guard_ok='lambda: "the command was invoked from an agent session"'
-rc=0; out=$(trap - ERR; run_l accept verificación-fallida-redsh-falla --rule "Corré red.sh antes del PR.") || rc=$?
+rc=0; out=$(trap - ERR; run_l accept escaló-escaló --rule "Corré red.sh antes del PR.") || rc=$?
 check_eq "$rc" 1 "accept desde un agente falla"
 has "$(cat "$L")" "status: proposed" "accept desde un agente deja proposed"
-rc=0; out=$(trap - ERR; run_l retire verificación-fallida-redsh-falla) || rc=$?
+rc=0; out=$(trap - ERR; run_l retire escaló-escaló) || rc=$?
 check_eq "$rc" 1 "retire desde un agente falla"
 has "$(cat "$L")" "status: proposed" "retire desde un agente deja proposed"
-rc=0; out=$(trap - ERR; BK_TASK_DIR="$TMP" "$ROOT/bin/bk" lessons accept verificación-fallida-redsh-falla --rule "x" 2>&1) || rc=$?
+rc=0; out=$(trap - ERR; BK_TASK_DIR="$TMP" "$ROOT/bin/bk" lessons accept escaló-escaló --rule "x" 2>&1) || rc=$?
 check_eq "$rc" 1 "bk lessons accept dentro de una tarea bk falla"
 has "$(cat "$L")" "status: proposed" "bk lessons accept dentro de una tarea deja proposed"
 # si no se puede verificar quién llama, no se decide (falla cerrado)
 guard_ok='(_ for _ in ()).throw(RuntimeError("sin ps"))'
 guard_ok="lambda: ${guard_ok}"
-rc=0; out=$(trap - ERR; run_l accept verificación-fallida-redsh-falla --rule "x") || rc=$?
+rc=0; out=$(trap - ERR; run_l accept escaló-escaló --rule "x") || rc=$?
 check_eq "$rc" 1 "accept sin poder verificar al que llama falla"
 has "$(cat "$L")" "status: proposed" "accept sin poder verificar al que llama deja proposed"
 guard_ok='lambda: None'
-rc=0; out=$(trap - ERR; BK_HUMAN=lau run_l accept verificación-fallida-redsh-falla --rule "Corré red.sh antes del PR.") || rc=$?
+rc=0; out=$(trap - ERR; BK_HUMAN=lau run_l accept escaló-escaló --rule "Corré red.sh antes del PR.") || rc=$?
 check_eq "$rc:$out" "0:$out" "accept humano con regla anda"
 has "$(cat "$L")" "status: accepted" "accept pone accepted"
 has "$(cat "$L")" "accepted_by: lau" "accept deja quién"
 has "$(cat "$L")" "Corré red.sh antes del PR." "accept deja la regla en la lección"
 has "$(cat "$AG/INDEX.md")" "Corré red.sh antes del PR." "accept rehace INDEX.md"
-rc=0; out=$(trap - ERR; run_l accept verificación-fallida-redsh-falla --rule "otra") || rc=$?
+rc=0; out=$(trap - ERR; run_l accept escaló-escaló --rule "otra") || rc=$?
 check_eq "$rc" 1 "accept de una que ya no es proposed falla"
-rc=0; out=$(trap - ERR; run_l retire verificación-fallida-redsh-falla) || rc=$?
+rc=0; out=$(trap - ERR; run_l retire escaló-escaló) || rc=$?
 check_eq "$rc" 0 "retire anda"
 has "$(cat "$L")" "status: retired" "retire pone retired"
 hasnt "$(cat "$AG/INDEX.md")" "Corré red.sh antes del PR." "retire saca la regla de INDEX.md"

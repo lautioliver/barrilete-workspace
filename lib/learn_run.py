@@ -49,6 +49,29 @@ def mark(run, info):
     os.replace(tmp, path)
 
 
+def daily_marker():
+    return os.path.join(state_dir(), "daily.json")
+
+
+def daily_done(day):
+    """¿Ya corrió la revisión diaria ese día (YYYY-MM-DD)? Sin marca, o con una ilegible, no."""
+    try:
+        with open(daily_marker(), encoding="utf-8") as f:
+            return json.load(f).get("day") == day
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def mark_daily(day, info):
+    """La marca del día, atómica. Solo la deja una corrida que terminó bien."""
+    path = daily_marker()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(dict(info, day=day, at=time.strftime("%Y-%m-%dT%H:%M:%S%z")), f)
+    os.replace(tmp, path)
+
+
 @contextlib.contextmanager
 def lock(wait=0.0):
     """Lock exclusivo; con wait=0 falla enseguida con Busy. Lo suelta el sistema si el proceso muere."""

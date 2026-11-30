@@ -48,6 +48,10 @@ AGENT_STATE_DIR = os.path.expanduser("~/.cache/sketchybar/agents")
 
 FIRST_SCAN_DAYS = 30          # primera pasada: historia reciente
 PATTERN_DAYS, PATTERN_MIN = 14, 3
+# Tipos que se cuentan en patterns.md pero no se proponen como lección (ws#94): ya los cubre un guardrail o un hook
+# (guardrail_block, hook_block), son fallas esperadas del flujo (verify_fail: red.sh en rojo, verify.py avisando) o
+# no dicen nada que una regla pueda cambiar (loop). Una lección que ya existe (aceptada o retirada) no se toca.
+NO_PROPONER = {"guardrail_block", "hook_block", "verify_fail", "loop"}
 INDEX_MAX_RULES = 40          # el índice entra en el contexto de cada sesión: corto
 
 RE_MODEL = re.compile(r'"model":"(claude-[^"]+)"')
@@ -318,7 +322,7 @@ def write_patterns_and_lessons(evs, run=None):
         rows.append(f"| {len(g)} | {LABELS.get(typ, typ)} | {sig.replace('|', '/')} | {proj} | "
                     f"{', '.join(sorted({short_model(e['model']) for e in g}))} |")
         key = f"{typ}::{sig}::{proj}"
-        if len(g) < PATTERN_MIN or key in lessons or typ in FREEFORM:
+        if len(g) < PATTERN_MIN or key in lessons or typ in FREEFORM or typ in NO_PROPONER:
             continue
         if typ == "review_finding" and not suggested_rule(typ, sig):   # "otro hallazgo": sin una regla que proponer
             continue
@@ -656,8 +660,15 @@ def main():
             sys.exit(2)
     if not os.path.isdir(VAULT):
         sys.exit(f"learn.py: no existe el vault {VAULT}")
+    daily = "--daily" in argv   # la revisión diaria (ws#94): una vez por día, la dispara bk monitor
+    hoy = datetime.now().strftime("%Y-%m-%d")
+    if daily and run:
+        sys.exit("learn.py: --daily y --run no van juntos (la diaria es por fecha, la corrida por id)")
     try:
         with learn_run.lock():
+            if daily and learn_run.daily_done(hoy):
+                print(f"revisión diaria {hoy}: ya corrió, no hago nada")
+                return
             if run and learn_run.done(run):
                 print(f"corrida {run}: ya corrió, no hago nada")
                 print(f"resultado: corrida {run} · ya corrió")
@@ -666,6 +677,9 @@ def main():
             if run:
                 learn_run.mark(run, {"desvios": n_events, "propuestas": nuevas})
                 print(resultado(run, nuevas, n_events))
+            if daily:
+                learn_run.mark_daily(hoy, {"desvios": n_events, "propuestas": nuevas})
+                print(f"revisión diaria {hoy}: {len(nuevas)} propuestas nuevas · {n_events} desvíos nuevos")
     except learn_run.Busy:
         print("otra corrida de learn o una revisión de lecciones está en curso: no hago nada "
               "(la próxima retoma desde donde quedó)")
