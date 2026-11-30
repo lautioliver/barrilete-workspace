@@ -2049,6 +2049,7 @@ case "${1:-}" in
   watch)       shift; watch "${1:-}" ;;
   stop)        shift; stop "${1:-}" ;;
   clean)       shift; exec python3 "$WS/lib/clean.py" "$@" ;;
+  sueltos)     shift; exec python3 "$WS/lib/sueltos.py" "$@" ;;
   done)        shift; rc=0; python3 "$TASKS" done "$@" || rc=$?
                [ "$rc" -ne 0 ] || done_release
                exit $rc ;;

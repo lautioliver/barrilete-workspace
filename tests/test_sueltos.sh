@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+# #72: los agentes que lanza bk escriben lo descartable en una carpeta propia (TMPDIR de su sesión) y
+# `bk sueltos` avisa de lo que quedó fuera de lugar, sin borrar ni mover nada.
+# Aislado: HOME, la carpeta de descartables y ~/Documents/Codex en una carpeta temporal; tmux falso que anota lo
+# que le piden. La carpeta es corta a propósito (un socket de Unix no pasa de ~104 bytes de ruta).
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
+# shellcheck source=/dev/null
+. "$ROOT/scripts/agents/tap.sh"
+tap_begin "tests/test_sueltos.sh"
+TMP=$(cd "$(mktemp -d /tmp/bkt.XXXXXX)" && pwd -P)
+# shellcheck disable=SC2016  # se expande al salir
+tap_at_exit 'rm -rf "$TMP"'
+unset TMUX TMUX_PANE BK_BACKEND BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_TASK_DIR BK_PROJECT BK_TMP_ROOT TMPDIR
+export HOME="$TMP/h" XDG_STATE_HOME="$TMP/state" BK_FORCE=1 BK_BOT=0 BK_NO_WARM=1 LOG="$TMP/log" LOCK_SAYS=released
+export LAYOUT_LOCK="$HOME/.cache/bk/locks/bk-layout-bkzz.lock" BK_CODEX_DIR="$TMP/codex"
+mkdir -p "$HOME" "$TMP/fake" "$BK_CODEX_DIR/2026-11-29"
+cat >"$TMP/fake/tmux" <<'SH'
+#!/bin/sh
+echo "$*" >> "$LOG"
+case "$1" in
+  has-session) exit 1 ;;
+  new-session|new-window) echo "%1" ;;
+  display-message) [ -d "$LAYOUT_LOCK" ] && echo locked >> "$LOG.lock" ;;
+esac
+exit 0
+SH
+chmod +x "$TMP/fake/tmux"
+bk() { PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" "$@"; }
+strip() { sed 's/\x1b\[[0-9;]*m//g'; }
+# las líneas de <texto> que tienen <palabra>, y cuántas marcan (vieja)
+marcadas() { local n; n=$(trap - ERR; grep "$1" <<<"$2" | grep -c '(vieja)') || true; printf '%s' "${n:-0}"; }
+
+# Un proyecto con el kit mínimo y prepare.sh falso (como tests/test_candado.sh)
+REPO="$TMP/proj"; WT="$TMP/proj-wt/7"
+git init -q -b main "$REPO"; git init -q --bare "$TMP/origin.git"; git -C "$REPO" remote add origin "$TMP/origin.git"
+mkdir -p "$REPO/scripts/agents" "$REPO/.claude/skills/implement-issue"; : >"$REPO/scripts/agents/guardrails.py"
+cat >"$REPO/.claude/skills/implement-issue/prepare.sh" <<EOF
+#!/bin/sh
+mkdir -p "$WT"; echo "Worktree: $WT"
+EOF
+printf '#!/bin/sh\necho released\n' >"$REPO/scripts/agents/worktree-lock.sh"
+chmod +x "$REPO/.claude/skills/implement-issue/prepare.sh" "$REPO/scripts/agents/worktree-lock.sh"
+git -C "$REPO" add -A; git -C "$REPO" -c user.email=t@t -c user.name=t commit -q -m init
+
+# --- TMPDIR de cada agente ---
+: >"$LOG"; (cd "$REPO" && bk run 7 --role implementer >/dev/null 2>&1) || true
+T1=$(grep -o 'TMPDIR=[^ ]*' "$LOG" | head -1 | cut -d= -f2- || true)
+ROOT_TMP="$HOME/.cache/bk/tmp"
+case "$T1" in "$ROOT_TMP"/?*) rc=0 ;; *) rc=1 ;; esac
+tap_check "$rc" "bk run: el agente arranca con TMPDIR dentro de la carpeta de descartables" "$T1"
+[ -n "$T1" ] && [ -d "$T1" ]; tap_check $? "bk run: la subcarpeta de la sesión existe al lanzar"
+modo=$([ -n "$T1" ] && stat -f %Lp "$T1" 2>/dev/null || true)
+[ "$modo" = 700 ]; tap_check $? "bk run: la subcarpeta es solo del usuario (700)" "$modo"
+rm -rf "$XDG_STATE_HOME"; : >"$LOG"; (cd "$REPO" && bk run 7 --role implementer >/dev/null 2>&1) || true
+T2=$(grep -o 'TMPDIR=[^ ]*' "$LOG" | head -1 | cut -d= -f2- || true)
+[ -n "$T2" ] && [ "$T1" != "$T2" ]; tap_check $? "bk run: cada sesión tiene su propia subcarpeta" "$T1 vs $T2"
+if [ -n "$T1" ] && [ -d "$T1" ]; then
+  made=$(TMPDIR="$T1" bash -c 'mktemp -d "${TMPDIR:-/tmp}/x-XXXXXX"')
+  case "$made" in "$T1"/x-*) rc=0 ;; *) rc=1 ;; esac
+  tap_check "$rc" "mktemp con \${TMPDIR:-/tmp} crea la carpeta en la de la sesión y no en /tmp" "$made"
+  rm -rf "$made"
+  sock=$(TMPDIR="$T1" python3 -c '
+import os, socket
+p = os.path.join(os.environ["TMPDIR"], "s.sock")
+s = socket.socket(socket.AF_UNIX); s.bind(p); print(len(p.encode()))' 2>&1) && rc=0 || rc=1
+  tap_check "$rc" "un socket de Unix dentro del TMPDIR de la sesión se puede abrir" "$sock"
+  [ "${sock:-999}" -lt 90 ] 2>/dev/null; tap_check $? "la ruta del socket deja margen bajo los 104 bytes" "$sock"
+else
+  tap_fail "mktemp con \${TMPDIR:-/tmp} crea la carpeta en la de la sesión y no en /tmp" "no hay TMPDIR de sesión"
+  tap_fail "un socket de Unix dentro del TMPDIR de la sesión se puede abrir" "no hay TMPDIR de sesión"
+  tap_fail "la ruta del socket deja margen bajo los 104 bytes" "no hay TMPDIR de sesión"
+fi
+
+# Si la ruta no deja margen para un socket, no se cambia TMPDIR (y se dice)
+LARGO="$TMP/$(printf 'x%.0s' $(seq 90))"
+rm -rf "$XDG_STATE_HOME"; : >"$LOG"
+raw=$(trap - ERR; cd "$REPO" && BK_TMP_ROOT="$LARGO" bk run 7 --role implementer 2>&1) || true; out=$(strip <<<"$raw")
+[ "$(grep -c 'TMPDIR=' "$LOG")" = 0 ]; tap_check $? "bk run con una ruta demasiado larga: no cambia TMPDIR"
+[ "$(grep -c '^new-session' "$LOG")" = 1 ]; tap_check $? "bk run con una ruta demasiado larga: lanza al agente igual"
+[ "$(grep -c 'TMPDIR' <<<"$out")" -ge 1 ]; tap_check $? "bk run con una ruta demasiado larga: lo dice"
+[ ! -e "$LARGO" ]; tap_check $? "bk run con una ruta demasiado larga: no crea la carpeta"
+
+# bk --dry-run no crea nada
+rm -rf "$HOME/.cache/bk/tmp" "$XDG_STATE_HOME"
+(cd "$REPO" && bk --dry-run run 7 --role implementer >/dev/null 2>&1) || true
+[ ! -e "$HOME/.cache/bk/tmp" ]; tap_check $? "bk --dry-run run: no crea la carpeta de descartables"
+
+# El lock del layout no sigue al TMPDIR del agente (si no, dos agentes ya no se excluyen)
+mkdir -p "$TMP/otro"; : >"$LOG"; rm -f "$LOG.lock"
+TMPDIR="$TMP/otro" bk _layout bkzz >/dev/null 2>&1 || true
+[ -f "$LOG.lock" ]; tap_check $? "bk _layout: el lock está en ~/.cache/bk/locks aunque TMPDIR sea otro"
+
+# --- bk sueltos ---
+R2="$TMP/p2"; W2="$TMP/p2-wt"
+git init -q -b main "$R2"; git -C "$R2" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+mkdir -p "$W2"
+git -C "$R2" worktree add -q -b registrado "$W2/registrado-ok"
+git -C "$R2" worktree add -q -b feat/anidado "$W2/feat/anidado"
+git -C "$R2" worktree add -q -b perdido "$W2/desaparecido"; rm -rf "$W2/desaparecido"
+git -C "$R2" worktree add -q --detach "$TMP/p2-revision-62-abc123"
+printf 'borrador\n' >"$W2/notas-sueltas.md"; : >"$W2/.DS_Store"
+mkdir -p "$W2/copia-parcial/src"; printf 'x\n' >"$W2/copia-parcial/src/a.txt"
+rm -rf "$HOME/.cache/bk/tmp"; mkdir -p "$HOME/.cache/bk/tmp/s-old000" "$HOME/.cache/bk/tmp/s-new000"
+printf 'resto\n' >"$HOME/.cache/bk/tmp/s-old000/f"
+touch -t 202001010000 "$HOME/.cache/bk/tmp/s-old000/f" "$HOME/.cache/bk/tmp/s-old000"
+aviso() { local r; r=$(trap - ERR; cd "$R2" && bk sueltos "$@" 2>&1) || true; strip <<<"$r"; }
+snap() { { find "$TMP/p2" "$W2" "$TMP/p2-revision-62-abc123" "$HOME/.cache/bk" "$BK_CODEX_DIR" | sort; git -C "$R2" worktree list --porcelain; stat -f '%m' "$HOME/.cache/bk/tmp/s-old000"; } 2>&1; }
+ANTES=$(snap)
+rc=0; raw=$(trap - ERR; cd "$R2" && bk sueltos 2>&1) || rc=$?; out=$(strip <<<"$raw")
+tap_check "$rc" "bk sueltos: sale en 0 aunque haya sueltos (es un aviso)"
+[ "$(grep -c 'notas-sueltas.md' <<<"$out")" = 1 ]; tap_check $? "bk sueltos: lista un archivo suelto dentro de <repo>-wt"
+[ "$(grep -c 'copia-parcial' <<<"$out")" = 1 ]; tap_check $? "bk sueltos: lista una carpeta suelta dentro de <repo>-wt"
+[ "$(grep -c 'registrado-ok' <<<"$out")" = 0 ]; tap_check $? "bk sueltos: no lista un worktree registrado"
+[ "$(grep -c 'anidado' <<<"$out")" = 0 ]; tap_check $? "bk sueltos: no lista un worktree registrado dentro de una carpeta (feat/…)"
+[ "$(grep -c -E '(^|[^a-z])feat([^a-z]|$)' <<<"$out")" = 0 ]; tap_check $? "bk sueltos: no lista la carpeta feat/ que solo contiene worktrees"
+[ "$(grep -c 'DS_Store' <<<"$out")" = 0 ]; tap_check $? "bk sueltos: ignora .DS_Store"
+[ "$(grep -c 'desaparecido' <<<"$out")" = 1 ]; tap_check $? "bk sueltos: lista un registro de worktree cuya carpeta ya no existe"
+[ "$(grep -c 'revision-62-abc123' <<<"$out")" = 1 ]; tap_check $? "bk sueltos: lista un worktree de revisión al lado del repo"
+[ "$(grep -c 's-old000' <<<"$out")" = 1 ]; tap_check $? "bk sueltos: lista una sesión vieja de la carpeta de descartables"
+[ "$(marcadas s-old000 "$out")" = 1 ]; tap_check $? "bk sueltos: marca la sesión vieja"
+[ "$(grep -c 's-new000' <<<"$out")" = 1 ]; tap_check $? "bk sueltos: lista también la sesión reciente"
+[ "$(marcadas s-new000 "$out")" = 0 ]; tap_check $? "bk sueltos: no marca la sesión reciente"
+[ "$(grep -c -i 'no se borró ni movió nada' <<<"$out")" = 1 ]; tap_check $? "bk sueltos: dice que no tocó nada"
+[ "$(snap)" = "$ANTES" ]; tap_check $? "bk sueltos: no borra, no mueve y no toca nada"
+[ "$(grep -c 'a.txt' <<<"$out")" = 0 ]; tap_check $? "bk sueltos: lista la carpeta suelta entera y no sus archivos"
+[ "$(marcadas s-old000 "$(aviso --dias 100000)")" = 0 ]; tap_check $? "bk sueltos --dias N: cambia desde cuándo una sesión es vieja"
+[ "$(grep -c '2026-11-29' <<<"$out")" = 0 ]; tap_check $? "bk sueltos: sin --codex no mira ~/Documents/Codex"
+[ "$(grep -c '2026-11-29' <<<"$(aviso --codex)")" = 1 ]; tap_check $? "bk sueltos --codex: lista lo que dejó Codex"
+[ "$(snap)" = "$ANTES" ]; tap_check $? "bk sueltos --codex: tampoco toca nada"
+[ "$(grep -c 'comparten' <<<"$out")" -ge 1 ]; tap_check $? "bk sueltos: avisa que el tamaño no es lo que se libera al borrar"
+
+# Un repo sin sueltos: lo dice
+R3="$TMP/p3"; git init -q -b main "$R3"; git -C "$R3" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+rm -rf "$HOME/.cache/bk/tmp"
+raw=$(trap - ERR; cd "$R3" && bk sueltos 2>&1) || true; out=$(strip <<<"$raw")
+[ "$(grep -c -i 'nada fuera de lugar' <<<"$out")" = 1 ]; tap_check $? "bk sueltos: sin sueltos, dice que no hay nada fuera de lugar"
+
+# --- ayuda y README ---
+help=$(bk --help 2>&1)
+[ "$(grep -c 'sueltos' <<<"$help")" -ge 1 ]; tap_check $? "bk --help nombra el aviso (sueltos)"
+[ "$(grep -c '.cache/bk/tmp' <<<"$help")" -ge 1 ]; tap_check $? "bk --help nombra la carpeta de descartables"
+[ "$(grep -c 'bk sueltos' "$ROOT/README.md")" -ge 1 ]; tap_check $? "README nombra el aviso (bk sueltos)"
+[ "$(grep -c '.cache/bk/tmp' "$ROOT/README.md")" -ge 1 ]; tap_check $? "README nombra la carpeta de descartables"
+
+tap_done
