@@ -95,10 +95,38 @@ kill %1 2>/dev/null; wait 2>/dev/null
 printf '%s' "$SEED" >"$BK_LEARN_STATE"; rm -f "$BK_LEARN_STATE"; printf '%s' "$SEED" >"$BK_LEARN_STATE"
 learn --run r-libre >/dev/null; [ -f "$BK_LEARN_DIR/runs/r-libre.json" ] && ok "soltado el lock, learn corre" || bad "soltado el lock, learn corre"
 
+# --- BK_RUN_ID como id de corrida, y la línea de resultado que lee el orquestador
+out=$(BK_RUN_ID=env-run learn)
+[ -f "$BK_LEARN_DIR/runs/env-run.json" ] && tap_ok "BK_RUN_ID válido es el id de la corrida" || tap_fail "BK_RUN_ID válido es el id de la corrida" "$out"
+r=0; case "$out" in *"resultado: corrida env-run"*) ;; *) r=1 ;; esac; tap_check "$r" "con corrida, learn termina con una línea de resultado" "no está «resultado: corrida env-run»"
+out=$(BK_RUN_ID=env-run learn)
+r=0; case "$out" in *"resultado: corrida env-run · ya corrió"*) ;; *) r=1 ;; esac; tap_check "$r" "repetir BK_RUN_ID dice en el resultado que ya corrió" "no está «resultado: corrida env-run · ya corrió»"
+out=$(BK_RUN_ID=de-env learn --run de-flag)
+[ -f "$BK_LEARN_DIR/runs/de-flag.json" ] && [ ! -f "$BK_LEARN_DIR/runs/de-env.json" ] && tap_ok "--run gana sobre BK_RUN_ID" || tap_fail "--run gana sobre BK_RUN_ID" "$out"
+before=$(find "$BK_LEARN_DIR/runs" -name '*.json' | wc -l | tr -d ' ')
+out=$(BK_RUN_ID="a/b" learn); rc=$?
+r=0; [ "$rc:$(find "$BK_LEARN_DIR/runs" -name '*.json' | wc -l | tr -d ' ')" = "0:$before" ] || r=1; tap_check "$r" "un BK_RUN_ID inválido se ignora: learn corre como manual, sin marca" "got '$rc:$(find "$BK_LEARN_DIR/runs" -name '*.json' | wc -l | tr -d ' ')', want '0:$before'"
+r=0; case "$out" in *"resultado:"*) r=1 ;; esac; tap_check "$r" "sin corrida válida no hay línea de resultado" "está «resultado:»"
+rm -f "$L"
+out=$(learn --run r-novedad)
+r=0; case "$out" in *"resultado: corrida r-novedad · 1 propuesta nueva"*) ;; *) r=1 ;; esac; tap_check "$r" "el resultado cuenta las propuestas nuevas" "no está «resultado: corrida r-novedad · 1 propuesta nueva»"
+r=0; case "$out" in *"verificación-fallida-redsh-falla"*) ;; *) r=1 ;; esac; tap_check "$r" "el resultado dice cuáles son" "no está «verificación-fallida-redsh-falla»"
+out=$(learn --run r-quieta)
+r=0; case "$out" in *"resultado: corrida r-quieta · sin novedades"*) ;; *) r=1 ;; esac; tap_check "$r" "si no pasó nada, el resultado dice sin novedades" "no está «resultado: corrida r-quieta · sin novedades»"
+rm -f "$BK_LEARN_DIR/runs/r-quieta.json"
+python3 -c '
+import fcntl, sys, time
+f = open(sys.argv[1], "w"); fcntl.flock(f, fcntl.LOCK_EX); print("listo", flush=True); time.sleep(30)' "$BK_LEARN_DIR/lock" >"$TMP/holder2" &
+HP2=$!
+for _ in $(seq 50); do grep -q listo "$TMP/holder2" && break; sleep 0.1; done
+out=$(learn --run r-quieta)
+r=0; case "$out" in *"resultado: corrida r-quieta · no corrió"*) ;; *) r=1 ;; esac; tap_check "$r" "con el lock tomado el resultado dice que no corrió" "no está «resultado: corrida r-quieta · no corrió»"
+kill "$HP2" 2>/dev/null || true; wait "$HP2" 2>/dev/null || true
+
 # --- bk lessons: bandeja
 out=$(trap - ERR; lessons_py) || true
 has "$out" "verificación-fallida-redsh-falla" "lessons lista la propuesta"
-has "$out" "r-uno" "lessons dice de qué corrida salió"
+r=0; case "$out" in *"r-novedad"*) ;; *) r=1 ;; esac; tap_check "$r" "lessons dice de qué corrida salió" "no está r-novedad"
 out=$(trap - ERR; lessons_py show verificación-fallida-redsh-falla) || true
 has "$out" "Regla para los agentes" "show muestra la lección"
 echo SECRETO >"$AG/fuera.md"   # existe, pero fuera de lessons/
@@ -150,5 +178,7 @@ check_eq "$(ls "$AG/lessons" | wc -l | tr -d ' ')" 1 "después de retirar, learn
 
 # --- el skill de /orchestrate lo corre al final, una vez
 has "$(cat "$ROOT/.claude/skills/orchestrate/SKILL.md")" 'bk learn --run' "/orchestrate corre bk learn --run al terminar"
+r=0; grep -qF "sin preguntar" "$ROOT/.claude/skills/orchestrate/SKILL.md" || r=1; tap_check "$r" "/orchestrate lo corre solo, sin preguntar" "falta «sin preguntar» en el skill"
+r=0; grep -qF "resultado:" "$ROOT/.claude/skills/orchestrate/SKILL.md" || r=1; tap_check "$r" "/orchestrate reporta la línea de resultado" "falta «resultado:» en el skill"
 
 tap_done
