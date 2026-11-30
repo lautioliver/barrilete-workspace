@@ -2,7 +2,8 @@
 """Los datos del panel derecho de bk en Herdr (herdr/mods/lado), en un JSON: lo que mostraba el riel de tmux
 (lib/rail.py: Status y Changes), sin dibujar nada.
 
-  herdr_side.py <carpeta> [--usage] [--account <nombre>]     (bk _side <carpeta> …)
+  herdr_side.py <carpeta> [--usage] [--account <nombre>] [--provider codex] [--terminal <dirección>]
+                                                             (bk _side <carpeta> …)
 
   project, path   el proyecto de esa carpeta: su repo principal aunque la carpeta sea un worktree
   branch, dirty   la rama de la carpeta y cuántos archivos tiene sin commitear
@@ -11,7 +12,9 @@
   changes         [{name, branch, path, files: [{code, path, add, del}], more}] por cada worktree del proyecto con
                   algo sin commitear (hasta MAX_FILES archivos; `more` dice cuántos quedaron afuera)
   context         {tokens, level, limit} de la sesión de Claude más reciente de esa carpeta (level: "", "warn"
-                  desde 3/4 del umbral, "high" desde el umbral; limit: el umbral de bk context), o null si no tiene
+                  desde 3/4 del umbral, "high" desde el umbral; limit: el umbral de bk context), o null si no tiene.
+                  Con --provider codex, el de la sesión de Codex que el hook de bk registró para --terminal (sin
+                  registro, la de la carpeta), con "unknown" y tokens null si no hay evidencia (lib/codex_usage.py)
   usage           solo con --usage (lee los transcripts, tarda más): tokens y costo de hoy, acá y en total
   email           el mail de la cuenta de Claude de esa terminal (--account, la etiqueta bk.account; sin ella, la
                   de siempre), o null si no tiene sesión iniciada
@@ -222,17 +225,18 @@ def usage(name):
             "here_tokens": sum(v["tokens"] for v in mine), "here_cost": sum(v["cost"] for v in mine)}
 
 
-def context(cwd, provider="", account=""):
-    """El contexto de la terminal enfocada: la sesión de Codex de esa carpeta (con "unknown" si no hay evidencia)
-    o, para Claude u otro proveedor, la sesión de Claude Code más reciente de la carpeta. Una cuenta de Codex
-    distinta de la de siempre lee los rollouts de su propia CODEX_HOME (bk account)."""
+def context(cwd, provider="", account="", terminal=""):
+    """El contexto de la terminal enfocada: para Codex, la sesión que el hook de bk registró para esa terminal o,
+    sin registro, la de esa carpeta (con "unknown" si no hay evidencia); para Claude u otro proveedor, la sesión de
+    Claude Code más reciente de la carpeta. Una cuenta de Codex distinta de la de siempre lee los rollouts de su
+    propia CODEX_HOME (bk account)."""
     sys.path.insert(0, HERE)
     if provider == "codex":
         import codex_usage as CX
         import accounts as ACC
         cuenta = account not in ("", "default") and ACC.provider(account) == "codex"
         home = ACC.path(account) if cuenta else None
-        return CX.context_of_codex(cwd, home=home)
+        return CX.context_of_codex(cwd, home=home, terminal=terminal)
     import usage as U
     return U.context_of_cwd(cwd)
 
@@ -247,13 +251,17 @@ def main():
     if "--provider" in argv:
         i = argv.index("--provider")
         del argv[i:i + 2]
+    terminal = argv[argv.index("--terminal") + 1] if "--terminal" in argv[:-1] else ""
+    if "--terminal" in argv:
+        i = argv.index("--terminal")
+        del argv[i:i + 2]
     args = [a for a in argv if not a.startswith("--")]
     cwd = os.path.abspath(os.path.expanduser(args[0] if args else "."))
     home = os.path.expanduser("~")
     top = project_top(cwd) if os.path.isdir(cwd) else ""
     out = {"project": os.path.basename(top) if top else "", "path": (top or cwd).replace(home, "~", 1),
            "branch": "", "dirty": 0, "profile": profile(top), "profile_name": profile_name(), "changes": [],
-           "context": context(cwd, provider, acct)}
+           "context": context(cwd, provider, acct, terminal)}
     if top:
         out["branch"] = sh("git", "-C", cwd, "branch", "--show-current").strip()
         out["dirty"] = len([l for l in sh("git", "-C", cwd, "status", "--porcelain").splitlines() if l.strip()])

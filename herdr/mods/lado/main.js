@@ -2,7 +2,7 @@
 // redondeado con el título sobre la línea, como las de la TUI de bk. Arriba, tres pestañas: Estado (las tarjetas),
 // TODO (los pasos del issue del chat, de `bk _todo`) y Cambios (lo sin commitear; el clic abre el diff en un popup).
 // La pestaña elegida es shared "bk.lado.tab": la cambia el clic, alt+t o alt+g (mods/bk, comandos todo y cambios).
-//   SESIÓN   proyecto, rama, cuenta, contexto de la sesión de Claude, uso de hoy y perfil de roles
+//   SESIÓN   proyecto, rama, cuenta, contexto de la sesión (Claude o Codex), uso de hoy y perfil de roles
 //   GITHUB   el repo y sus PRs abiertos, cada uno con su estado en color
 // Los datos salen de `bk _side <carpeta>` (lib/herdr_side.py) para la carpeta de la terminal que mirás, cada
 // 4 s (el uso, cada minuto); los PRs, de `gh pr list`, una vez por minuto y por carpeta. Solo lee, y solo se
@@ -73,10 +73,13 @@ export default class Lado extends View {
       const term = focused()?.terminal;
       const labels = (term ? terminals().find((x) => x.address === term)?.labels : null) || {};
       const acct = labels["bk.account"] || "";
-      // El proveedor de la terminal enfocada (bk.provider): el contexto sale de su propia sesión (Claude o Codex)
+      // El proveedor de la terminal enfocada (bk.provider): el contexto sale de su propia sesión (Claude o Codex).
+      // Con Codex va también la terminal: el contexto es el de la sesión que el hook registró para ella, no
+      // el de otra sesión de la misma carpeta
       const provider = labels["bk.provider"] || "";
       const r = await exec(bin(), ["_side", cwd, ...(withUsage ? ["--usage"] : []), ...(acct ? ["--account", acct] : []),
-        ...(provider ? ["--provider", provider] : [])], { timeout: 25000 });
+        ...(provider ? ["--provider", provider] : []), ...(provider === "codex" && term ? ["--terminal", term] : [])],
+        { timeout: 25000 });
       if (r.code !== 0) throw new Error(r.stderr.trim() || `bk _side salió con ${r.code}`);
       const d = JSON.parse(r.stdout);
       if (withUsage) {
