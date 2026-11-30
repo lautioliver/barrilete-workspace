@@ -34,8 +34,13 @@ case "\$1" in
 esac
 exit 0
 EOF
-# codex falso: anota sus argumentos, uno por línea
-printf '#!/bin/sh\nprintf "%%s\\n" "$@" >"%s/codex.args"\n' "$TMP" >"$TMP/fake/codex"
+# codex falso: anota sus argumentos, uno por línea. Su --help ofrece --no-daemon salvo que exista codex-viejo
+# (un Codex anterior, que no la conoce: bk no se la pasa, porque rechazaría el argumento y el chat no abriría)
+cat >"$TMP/fake/codex" <<EOF
+#!/bin/sh
+if [ "\$1" = --help ]; then [ -e "$TMP/codex-viejo" ] || echo "      --no-daemon"; exit 0; fi
+printf '%s\n' "\$@" >"$TMP/codex.args"
+EOF
 for b in claude gh open; do printf '#!/bin/sh\nexit 0\n' >"$TMP/fake/$b"; done
 chmod +x "$TMP/fake"/*
 export PATH="$TMP/fake:$PATH"
@@ -58,8 +63,8 @@ tap_run argv 0 jq -c '.terms.t1.argv[-2:]' "$HD_FAKE/state.json"
 [ "$argv" = '["codex","--no-daemon"]' ]
 tap_check $? "herdr: bk con BK_CHAT_PROVIDER=codex abre el chat del proyecto con codex --no-daemon" "$argv"
 tap_run out 0 "$ROOT/bin/bk" chat --proveedor codex
-tap_run argv 0 jq -r '.terms[] | .argv | join(" ")' "$HD_FAKE/state.json"
-[[ "$argv" == *"codex --no-daemon"* ]]
+tap_run argv 0 jq -r '.terms | to_entries | last | .value.argv | join(" ")' "$HD_FAKE/state.json"
+[[ "$argv" == *"bash -c codex --no-daemon" ]]
 tap_check $? "herdr: bk chat --proveedor codex abre codex --no-daemon" "$argv"
 tap_run out 0 "$ROOT/bin/bk" --dry-run chat --desde cx85
 [[ "$out" == *'exec codex --no-daemon "$p" || exec codex --no-daemon'* ]]
@@ -86,5 +91,17 @@ tap_run out 0 "$ROOT/bin/bk" _ayuda
 tap_run argv 0 head -1 "$TMP/codex.args"
 [ "$argv" = "--no-daemon" ]
 tap_check $? "el ayudante abre codex --no-daemon" "$argv"
+
+# --- un Codex anterior, sin --no-daemon: bk lo abre como antes ---
+: >"$TMP/codex-viejo"; : >"$TMP/tmux.log"
+export BK_CHAT_PROVIDER=codex
+tap_run out 0 "$ROOT/bin/bk" chat
+unset BK_CHAT_PROVIDER
+tap_run argv 0 awk -F'\t' '$1 == "new-session" || $1 == "new-window" { print $(NF-1); exit }' "$TMP/tmux.log"
+[ "$argv" = "codex; exec \$SHELL" ]
+tap_check $? "codex sin --no-daemon: el chat abre codex sin la opción" "$argv"
+tap_run out 0 "$ROOT/bin/bk" _agent_cmd "" codex gpt-x "hacé algo"
+[[ "$out" == "codex -m gpt-x "* ]]
+tap_check $? "codex sin --no-daemon: un agente abre codex sin la opción" "$out"
 
 tap_done
