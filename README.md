@@ -533,7 +533,7 @@ lleva el proyecto al final y después un número; no pasa de 60 caracteres y nun
 `accept` y `retire` fallan desde un agente o una tarea `bk` (`lib/human_cli.py`), también con `!` dentro del chat de Claude Code: van en una terminal aparte: nada se aprueba solo, y `learn` nunca
 escribe `accepted`. `/orchestrate` corre `bk learn --run <run>` una vez, al terminar (`<run>` es el de su retro,
 `YYYYMMDD-HHMM`) y le reporta la línea final `resultado: corrida <run> · …` (`sin novedades`, o las propuestas y desvíos
-nuevos); sin `--run`, `learn` usa `BK_RUN_ID` si es un id válido (si no, lo ignora); a mano, `bk learn` sigue andando sin id. Con `--run`, repetir el id no hace nada (marca en
+nuevos); sin `--run`, la corrida es manual y sin id: `learn` no toma `BK_RUN_ID`, que es el UUID del plan del supervisor y no el id de la retro. Con `--run`, repetir el id no hace nada (marca en
 `~/.local/state/bk/learn/runs/<id>.json`, o `BK_LEARN_DIR`) y cada lección nueva trae `run:` y `origin: auto`. Un
 `flock` (`learn/lock`) cubre todo lo que reescribe el vault: `learn` que lo encuentra tomado sale con 0 sin hacer nada
 (la próxima retoma desde los offsets) y `accept`/`retire` esperan hasta 10 s. Tests: `tests/test_learn_run.sh`.

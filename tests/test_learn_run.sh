@@ -43,15 +43,15 @@ printf '%s' "$SEED" >"$BK_LEARN_STATE"
 
 # --- identidad e idempotencia
 out=$(learn --run 20991231-2359)
-[ -f "$L" ] && ok "la corrida propone la lección del patrón" || bad "la corrida propone la lección del patrón" "$out"
+if [ -f "$L" ]; then ok "la corrida propone la lección del patrón"; else bad "la corrida propone la lección del patrón" "$out"; fi
 has "$(cat "$L" 2>/dev/null)" "status: proposed" "la lección nace proposed"
 has "$(cat "$L" 2>/dev/null)" "run: 20991231-2359" "la lección dice de qué corrida salió"
 has "$(cat "$L" 2>/dev/null)" "origin: auto" "la lección dice que la propuso learn"
-[ -f "$BK_LEARN_DIR/runs/20991231-2359.json" ] && ok "la corrida deja su marca" || bad "la corrida deja su marca"
+if [ -f "$BK_LEARN_DIR/runs/20991231-2359.json" ]; then ok "la corrida deja su marca"; else bad "la corrida deja su marca"; fi
 rm -f "$L"
 out=$(learn --run 20991231-2359)
 has "$out" "ya corrió" "repetir la misma corrida avisa que ya corrió"
-[ -e "$L" ] && bad "repetir la misma corrida no hace nada" "recreó la lección" || ok "repetir la misma corrida no hace nada"
+if [ -e "$L" ]; then bad "repetir la misma corrida no hace nada" "recreó la lección"; else ok "repetir la misma corrida no hace nada"; fi
 
 # --- id inválido
 for bad_id in "../x" "a b" "" ; do
@@ -71,7 +71,7 @@ for st in accepted retired; do
   learn --run "r-$st" >/dev/null
   has "$(cat "$L")" "status: $st" "learn no cambia una lección ya decidida"
 done
-check_eq "$(ls "$AG/lessons" | wc -l | tr -d ' ')" 1 "learn no vuelve a proponer lo ya decidido"
+check_eq "$(find "$AG/lessons" -type f | wc -l | tr -d ' ')" 1 "learn no vuelve a proponer lo ya decidido"
 sed -i.bak "s/^status: .*/status: proposed/" "$L"; rm -f "$L.bak"
 
 # --- concurrencia: con el lock tomado, learn no corre ni pierde nada
@@ -84,8 +84,8 @@ rm -f "$BK_LEARN_STATE"   # si learn lo toca con el lock tomado, reaparece
 rc=0; out=$(trap - ERR; learn --run r-ocupada) || rc=$?
 check_eq "$rc" 0 "con otra corrida en curso, learn sale con 0"
 has "$out" "en curso" "con otra corrida en curso, avisa"
-[ -f "$BK_LEARN_DIR/runs/r-ocupada.json" ] && bad "con el lock tomado no deja marca" || ok "con el lock tomado no deja marca"
-[ -f "$BK_LEARN_STATE" ] && bad "con el lock tomado no toca el estado" || ok "con el lock tomado no toca el estado"
+if [ -f "$BK_LEARN_DIR/runs/r-ocupada.json" ]; then bad "con el lock tomado no deja marca"; else ok "con el lock tomado no deja marca"; fi
+if [ -f "$BK_LEARN_STATE" ]; then bad "con el lock tomado no toca el estado"; else ok "con el lock tomado no toca el estado"; fi
 rc=0; out=$(trap - ERR; python3 -c '
 import sys; sys.path.insert(0, sys.argv[1]); import lessons
 sys.exit(lessons.main(["accept", "x", "--rule", "r"], guard=lambda: None, wait=0.3))' "$ROOT/lib" 2>&1) || rc=$?
@@ -93,20 +93,24 @@ check_eq "$rc" 1 "accept espera el lock y, si no llega, falla"
 has "$out" "ocupad" "accept con el lock tomado lo dice"
 kill %1 2>/dev/null; wait 2>/dev/null
 printf '%s' "$SEED" >"$BK_LEARN_STATE"; rm -f "$BK_LEARN_STATE"; printf '%s' "$SEED" >"$BK_LEARN_STATE"
-learn --run r-libre >/dev/null; [ -f "$BK_LEARN_DIR/runs/r-libre.json" ] && ok "soltado el lock, learn corre" || bad "soltado el lock, learn corre"
+learn --run r-libre >/dev/null
+if [ -f "$BK_LEARN_DIR/runs/r-libre.json" ]; then ok "soltado el lock, learn corre"; else bad "soltado el lock, learn corre"; fi
 
-# --- BK_RUN_ID como id de corrida, y la línea de resultado que lee el orquestador
-out=$(BK_RUN_ID=env-run learn)
-[ -f "$BK_LEARN_DIR/runs/env-run.json" ] && tap_ok "BK_RUN_ID válido es el id de la corrida" || tap_fail "BK_RUN_ID válido es el id de la corrida" "$out"
-r=0; case "$out" in *"resultado: corrida env-run"*) ;; *) r=1 ;; esac; tap_check "$r" "con corrida, learn termina con una línea de resultado" "no está «resultado: corrida env-run»"
-out=$(BK_RUN_ID=env-run learn)
-r=0; case "$out" in *"resultado: corrida env-run · ya corrió"*) ;; *) r=1 ;; esac; tap_check "$r" "repetir BK_RUN_ID dice en el resultado que ya corrió" "no está «resultado: corrida env-run · ya corrió»"
-out=$(BK_RUN_ID=de-env learn --run de-flag)
-[ -f "$BK_LEARN_DIR/runs/de-flag.json" ] && [ ! -f "$BK_LEARN_DIR/runs/de-env.json" ] && tap_ok "--run gana sobre BK_RUN_ID" || tap_fail "--run gana sobre BK_RUN_ID" "$out"
-before=$(find "$BK_LEARN_DIR/runs" -name '*.json' | wc -l | tr -d ' ')
-out=$(BK_RUN_ID="a/b" learn); rc=$?
-r=0; [ "$rc:$(find "$BK_LEARN_DIR/runs" -name '*.json' | wc -l | tr -d ' ')" = "0:$before" ] || r=1; tap_check "$r" "un BK_RUN_ID inválido se ignora: learn corre como manual, sin marca" "got '$rc:$(find "$BK_LEARN_DIR/runs" -name '*.json' | wc -l | tr -d ' ')', want '0:$before'"
-r=0; case "$out" in *"resultado:"*) r=1 ;; esac; tap_check "$r" "sin corrida válida no hay línea de resultado" "está «resultado:»"
+# --- la línea de resultado que lee el orquestador, y BK_RUN_ID que no cuenta como corrida
+out=$(learn --run r-res)
+r=0; case "$out" in *"resultado: corrida r-res"*) ;; *) r=1 ;; esac; tap_check "$r" "con corrida, learn termina con una línea de resultado" "no está «resultado: corrida r-res»"
+out=$(learn --run r-res)
+r=0; case "$out" in *"resultado: corrida r-res · ya corrió"*) ;; *) r=1 ;; esac; tap_check "$r" "repetir el id dice en el resultado que ya corrió" "no está «resultado: corrida r-res · ya corrió»"
+UUID=0b5c6a52-3f1e-4c3d-9a8e-2f7d1c4b6e90   # lo que pone el supervisor (lib/supervisor_launch.py)
+out=$(BK_RUN_ID=$UUID learn --run de-flag)
+if [ -f "$BK_LEARN_DIR/runs/de-flag.json" ] && [ ! -f "$BK_LEARN_DIR/runs/$UUID.json" ]; then tap_ok "--run gana sobre BK_RUN_ID"; else tap_fail "--run gana sobre BK_RUN_ID" "$out"; fi
+for env_id in "$UUID" "a/b"; do
+  before=$(find "$BK_LEARN_DIR/runs" -name '*.json' | wc -l | tr -d ' ')
+  out=$(BK_RUN_ID="$env_id" learn); rc=$?
+  now=$(find "$BK_LEARN_DIR/runs" -name '*.json' | wc -l | tr -d ' ')
+  r=0; [ "$rc:$now" = "0:$before" ] || r=1; tap_check "$r" "sin --run, BK_RUN_ID=$env_id no es corrida: learn corre como manual, sin marca" "got '$rc:$now', want '0:$before'"
+  r=0; case "$out" in *"resultado:"*) r=1 ;; esac; tap_check "$r" "sin --run (BK_RUN_ID=$env_id) no hay línea de resultado" "está «resultado:»"
+done
 rm -f "$L"
 out=$(learn --run r-novedad)
 r=0; case "$out" in *"resultado: corrida r-novedad · 1 propuesta nueva"*) ;; *) r=1 ;; esac; tap_check "$r" "el resultado cuenta las propuestas nuevas" "no está «resultado: corrida r-novedad · 1 propuesta nueva»"
@@ -174,7 +178,7 @@ has "$(cat "$L")" "status: retired" "retire pone retired"
 hasnt "$(cat "$AG/INDEX.md")" "Corré red.sh antes del PR." "retire saca la regla de INDEX.md"
 learn --run r-final >/dev/null
 has "$(cat "$L")" "status: retired" "después de retirar, learn la deja retirada"
-check_eq "$(ls "$AG/lessons" | wc -l | tr -d ' ')" 1 "después de retirar, learn no la vuelve a proponer"
+check_eq "$(find "$AG/lessons" -type f | wc -l | tr -d ' ')" 1 "después de retirar, learn no la vuelve a proponer"
 
 # --- el skill de /orchestrate lo corre al final, una vez
 has "$(cat "$ROOT/.claude/skills/orchestrate/SKILL.md")" 'bk learn --run' "/orchestrate corre bk learn --run al terminar"

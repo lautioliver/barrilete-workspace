@@ -162,8 +162,8 @@ uso: bk [comando] [--dry-run]
   tokens            tokens del día y costo equivalente en API, por modelo y proyecto
   learn [--run <id>] registra desvíos de los agentes en Obsidian y propone lecciones; los de proyectos con el kit
                     (y los hallazgos de review) van también a su store (.barrilete/learning, ADR-007).
-                    --run <id>: la corrida del orquestador (/orchestrate la corre al terminar; sin --run, BK_RUN_ID
-                    si es un id válido); una vez por id, termina con una línea `resultado: …`,
+                    --run <id>: la corrida del orquestador (/orchestrate la corre al terminar; sin --run es una
+                    corrida manual, aunque haya BK_RUN_ID); una vez por id, termina con una línea `resultado: …`,
                     y las lecciones nuevas dicen de qué corrida salieron. Solo propone: nunca acepta una regla
   lessons           la bandeja de lecciones por revisar (status: proposed), por corrida
                     show <nombre> la lee · accept <nombre> [--rule "…"] la acepta · retire <nombre> la retira

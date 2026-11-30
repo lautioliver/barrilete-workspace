@@ -17,9 +17,10 @@ Eventos:
   user_correction   la persona corrigió al agente ("no, ...", "te dije ...")
 
 Uso: learn.py [--quiet] [--rebuild] [--run <id>]
-  --run <id>  la corrida del orquestador (YYYYMMDD-HHMM; sin --run, BK_RUN_ID si es válido): una vez por id
+  --run <id>  la corrida del orquestador (YYYYMMDD-HHMM): una vez por id
               (repetirla no hace nada); termina con `resultado: corrida <id> · …`. Las lecciones
-              nuevas quedan con `run: <id>`. Sin --run, una corrida manual. Si otra corrida tiene el lock, sale con 0.
+              nuevas quedan con `run: <id>`. Sin --run, una corrida manual: BK_RUN_ID no cuenta
+              (es el UUID del plan del supervisor, no el id de la retro). Si otra corrida tiene el lock, sale con 0.
 Nunca aprueba: las lecciones nacen `status: proposed` y solo `bk lessons accept` (una persona) las acepta.
 """
 import glob
@@ -653,8 +654,6 @@ def main():
         if not learn_run.valid_run(run):
             print(f"learn.py: id de corrida inválido «{run}» (letras, números, . _ -; hasta 64)", file=sys.stderr)
             sys.exit(2)
-    elif learn_run.valid_run(os.environ.get("BK_RUN_ID", "")):   # --run gana; un BK_RUN_ID inválido se ignora
-        run = os.environ["BK_RUN_ID"]
     if not os.path.isdir(VAULT):
         sys.exit(f"learn.py: no existe el vault {VAULT}")
     try:
