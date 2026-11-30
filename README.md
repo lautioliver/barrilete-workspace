@@ -499,7 +499,8 @@ las que marcás `accepted` con su regla pasan a `agents/INDEX.md`, que Claude Co
 (exige la regla, deja `accepted_by` y rehace `INDEX.md`) y `retire <nombre>` la retira (`learn` no vuelve a proponerla).
 `accept` y `retire` fallan desde un agente o una tarea `bk` (`lib/human_cli.py`): nada se aprueba solo, y `learn` nunca
 escribe `accepted`. `/orchestrate` corre `bk learn --run <run>` una vez, al terminar (`<run>` es el de su retro,
-`YYYYMMDD-HHMM`); a mano, `bk learn` sigue andando sin `--run`. Con `--run`, repetir el id no hace nada (marca en
+`YYYYMMDD-HHMM`) y le reporta la línea final `resultado: corrida <run> · …` (`sin novedades`, o las propuestas y desvíos
+nuevos); sin `--run`, `learn` usa `BK_RUN_ID` si es un id válido (si no, lo ignora); a mano, `bk learn` sigue andando sin id. Con `--run`, repetir el id no hace nada (marca en
 `~/.local/state/bk/learn/runs/<id>.json`, o `BK_LEARN_DIR`) y cada lección nueva trae `run:` y `origin: auto`. Un
 `flock` (`learn/lock`) cubre todo lo que reescribe el vault: `learn` que lo encuentra tomado sale con 0 sin hacer nada
 (la próxima retoma desde los offsets) y `accept`/`retire` esperan hasta 10 s. Tests: `tests/test_learn_run.sh`.

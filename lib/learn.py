@@ -17,7 +17,8 @@ Eventos:
   user_correction   la persona corrigió al agente ("no, ...", "te dije ...")
 
 Uso: learn.py [--quiet] [--rebuild] [--run <id>]
-  --run <id>  la corrida del orquestador (YYYYMMDD-HHMM): una vez por id (repetirla no hace nada), y las lecciones
+  --run <id>  la corrida del orquestador (YYYYMMDD-HHMM; sin --run, BK_RUN_ID si es válido): una vez por id
+              (repetirla no hace nada); termina con `resultado: corrida <id> · …`. Las lecciones
               nuevas quedan con `run: <id>`. Sin --run, una corrida manual. Si otra corrida tiene el lock, sale con 0.
 Nunca aprueba: las lecciones nacen `status: proposed` y solo `bk lessons accept` (una persona) las acepta.
 """
@@ -604,6 +605,16 @@ def link_vault():
     write_if_changed(os.path.join(AG, "mapa.md"), body)
 
 
+def resultado(run, nuevas, n_events):
+    """La línea que lee el orquestador: qué dejó la corrida (propuestas y desvíos nuevos), o que no pasó nada."""
+    if not nuevas and not n_events:
+        return f"resultado: corrida {run} · sin novedades"
+    n = len(nuevas)
+    props = f"{n} propuesta nueva" if n == 1 else f"{n} propuestas nuevas"
+    return (f"resultado: corrida {run} · {props}" + (f" ({', '.join(nuevas)})" if nuevas else "")
+            + f" · {n_events} desvíos nuevos")
+
+
 def main():
     argv = sys.argv[1:]
     run = None
@@ -613,19 +624,25 @@ def main():
         if not learn_run.valid_run(run):
             print(f"learn.py: id de corrida inválido «{run}» (letras, números, . _ -; hasta 64)", file=sys.stderr)
             sys.exit(2)
+    elif learn_run.valid_run(os.environ.get("BK_RUN_ID", "")):   # --run gana; un BK_RUN_ID inválido se ignora
+        run = os.environ["BK_RUN_ID"]
     if not os.path.isdir(VAULT):
         sys.exit(f"learn.py: no existe el vault {VAULT}")
     try:
         with learn_run.lock():
             if run and learn_run.done(run):
                 print(f"corrida {run}: ya corrió, no hago nada")
+                print(f"resultado: corrida {run} · ya corrió")
                 return
-            scan_and_write("--quiet" in argv, "--rebuild" in argv, "--redraw" in argv, run)
+            n_events, nuevas = scan_and_write("--quiet" in argv, "--rebuild" in argv, "--redraw" in argv, run)
             if run:
-                learn_run.mark(run, {})
+                learn_run.mark(run, {"desvios": n_events, "propuestas": nuevas})
+                print(resultado(run, nuevas, n_events))
     except learn_run.Busy:
         print("otra corrida de learn o una revisión de lecciones está en curso: no hago nada "
               "(la próxima retoma desde donde quedó)")
+        if run:
+            print(f"resultado: corrida {run} · no corrió (hay otra en curso; se reintenta con el mismo id)")
 
 
 def scan_and_write(quiet, rebuild, redraw, run):
@@ -687,6 +704,7 @@ def scan_and_write(quiet, rebuild, redraw, run):
         if store.ok or store.failed:
             print(f"  {store.ok} eventos al store de {len(store.projects)} proyecto(s)"
                   + (f" · {store.failed} no se pudieron escribir" if store.failed else ""))
+    return len(new), nuevas
 
 
 if __name__ == "__main__":
