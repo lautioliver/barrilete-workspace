@@ -457,7 +457,8 @@ las mismas (`/resume` y `alt+s` ven todas).
 - Con Herdr no hay sesión de tmux: `bk account use` elige la cuenta para el espacio del proyecto donde lo corrés
   (queda en `~/.local/state/bk/accounts/.espacios.json`), y lo que lances en ese espacio corre con ella; `bk account`
   dice cuál usa. `--relaunch` abre el chat del espacio de nuevo con esa cuenta, retomando la conversación, y cierra el
-  viejo. En `alt+k` cada cuenta tiene su fila («Usar la cuenta de Claude trabajo en abra»; la que usa, marcada); los
+  viejo. Lo abre con su propio proveedor (un chat de Codex vuelve con `codex resume`) y solo si la cuenta es de ese
+  proveedor; si no, o si no sabe qué conversación retomar, no lo cierra y avisa. En `alt+k` cada cuenta tiene su fila («Usar la cuenta de Claude trabajo en abra»; la que usa, marcada); los
   temas y las fuentes de Ghostty no aparecen (los de Herdr están en «Aspecto»).
 - **Panel Cuentas** (clic en la cuenta de la barra de abajo, o «Cuentas: cambiar de cuenta con un clic…» en `alt+k`): las
   cuentas de Claude y de Codex por su mail (el de Codex sale del `auth.json` de la cuenta), con la que usa el espacio
