@@ -180,6 +180,8 @@ hd_chat() {
   esac
   if [ -z "$launch" ]; then
     case "$provider" in cc) launch=claude ;; codex) launch=$(codex_launch) ;; agy) launch=agy ;; cursor) launch=cursor-agent ;; esac
+    # fuera de la lista no hay qué abrir: sin esto, Herdr abría `env` solo y bk salía con 0
+    [ -n "$launch" ] || { bad_chat_provider "$provider"; exit 1; }
   fi
   for kv in "${CTA[@]+"${CTA[@]}"}"; do [ "$kv" = -e ] || envv+=("$kv"); done
   hd_up
