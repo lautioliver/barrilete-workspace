@@ -1235,7 +1235,7 @@ chat_from() {
   [ -n "$q" ] || die "bk chat --desde <número de workspace|sesión>   (los resumenes listos: bk handoff --listos)"
   row=$(python3 "$WS/lib/handoff.py" find "$q") \
     || die "no hay un resumen listo de «${q}» (bk handoff $q lo pide; los listos: bk handoff --listos)"
-  IFS=$'\t' read -r sid dir acct old provider <<<"$row"
+  IFS=$'\t' read -r sid dir acct provider old <<<"$row"
   provider="${provider:-claude}"
   [ -d "$dir" ] || die "la carpeta del resumen ya no existe: $dir"
   local top base k=2; top=$(project_top "$dir"); base="bk-$(project_of "$top")"
