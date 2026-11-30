@@ -64,7 +64,7 @@ names=${line#*(}; names=${names%%)*}
 rep=$(printf '%s\n' "${names//, /$'\n'}" | sort | uniq -d)
 [[ "$line" == *"3 propuestas nuevas"* && -z "$rep" ]]; tap_check $? "resultado nombra cada propuesta una sola vez" "$line"
 
-named=0; for p in abra-12 abra-34 abra-37; do case "$sigs" in *"$p"*".md stale_grave::¿trabado?::$p"*) named=$((named+1)) ;; esac; done
+named=0; while read -r f sg; do case "$f $sg" in *"${sg##*::}"*".md $sg") named=$((named+1)) ;; esac; done <<<"$sigs"
 [ "$named" = 3 ]; tap_check $? "el nombre de una lección trabada dice su proyecto" "archivos: $sigs"
 
 # Una lección que ya estaba, con el nombre que daría la firma pero de otro grupo, no se pisa
@@ -102,5 +102,28 @@ tap_run sigs 0 python3 "$TMP/sigs.py" "$AG/lessons"
 tap_check $? "la misma firma en dos proyectos deja dos lecciones" "archivos: $sigs"
 [[ "$sigs" == *"-demo-b.md verify_fail::red.sh falla::demo-b"* ]]
 tap_check $? "la segunda lección con la misma firma lleva su proyecto en el nombre" "archivos: $sigs"
+
+# Un proyecto sin nombre («?», un evento sin cwd) o muy largo: el nombre lo dice y no pasa de 60 caracteres
+rm -rf "$AG/lessons" "$BK_LEARN_DIR"; mkdir -p "$AG/lessons"
+: >"$EVENTS"
+LONG="proyecto-con-un-nombre-larguisimo-que-no-entra-en-sesenta-caracteres-de-ninguna-manera"
+cat >"$TMP/seed3.py" <<'PY3'
+import json, sys
+path, day = sys.argv[1], sys.argv[2]
+with open(path, "a") as f:
+    for proj in sys.argv[3:]:
+        for i in range(3):
+            f.write(json.dumps({"type": "verify_fail", "sig": "red.sh falla", "project": proj, "day": day,
+                                "ts": f"{day}T12:0{i}:00Z", "model": "-", "role": "-", "session": f"x{i}",
+                                "detail": "red.sh terminó con error"}) + "\n")
+PY3
+python3 "$TMP/seed3.py" "$EVENTS" "$DAY" demo-a "?" "$LONG"
+printf '%s' '{"offsets": {}, "model": {}, "tools": {}, "plan": {}}' >"$BK_LEARN_STATE"
+tap_run out 0 python3 "$ROOT/lib/learn.py" --run r-raros
+tap_run sigs 0 python3 "$TMP/sigs.py" "$AG/lessons"
+[[ "$sigs" == *"-sin-proyecto.md verify_fail::red.sh falla::?"* ]]
+tap_check $? "una lección sin proyecto lo dice en el nombre" "archivos: $sigs"
+long=0; while read -r f _; do long=$((long + (${#f} > 63))); done <<<"$sigs"
+[ "$long" = 0 ]; tap_check $? "ningún nombre de lección pasa de 60 caracteres" "archivos: $sigs"
 
 tap_done
