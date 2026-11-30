@@ -114,7 +114,7 @@ tap_check $? "apv sin supervisor: dos nodos, 0/3 slots y nada te espera" "$out"
 mkdir -p "$STORE"
 # Los worktrees de #38, #39 y #42 existen y son de o/r en GitHub: su PR y su CI salen del gh falso
 export WT="$TMP/wt"
-for n in 38 39 42; do git init -q "$WT/$n" && git -C "$WT/$n" remote add origin https://github.com/o/r.git; done
+for n in 38 39 42 70 99; do git init -q "$WT/$n" && git -C "$WT/$n" remote add origin https://github.com/o/r.git; done
 python3 - "$STORE" "$BK_STATE_DIR" <<'PY'
 import json, os, sys, time, uuid
 from datetime import datetime, timezone, timedelta
@@ -133,7 +133,7 @@ def lease(status, sid=None, started=None, beat=None, stale=None, ended=None):
             "last_heartbeat_at": iso(beat) if run else None, "stale_at": iso(stale) if stale is not None else None,
             "ended_at": iso(ended) if ended is not None else None}
 a = [asg(38, model="anthropic/haiku"), asg(39), asg(40), asg(66, "reviewer", "pr", "codex", "openai/gpt-5.5")]
-c = [asg(42)]
+c = [asg(42), asg(70, "reviewer", "pr"), asg(99, "reviewer", "pr")]
 p = [asg(41)]
 ra, rc, rp = u(), u(), u()
 plans = [
@@ -145,7 +145,8 @@ plans = [
                 a[3]["lease_id"]: lease("cancelled", ended=10)}},
     {"plan": {"schema": "bk.supervisor-plan.v1", "run_id": rc, "assignments": c}, "status": "reserved",
      "created_at": iso(30), "approved_at": iso(29), "closed_at": None, "queue_reason": None,
-     "leases": {c[0]["lease_id"]: lease("completed", "sid-done", 25, 6, ended=5)}},
+     "leases": {c[0]["lease_id"]: lease("completed", "sid-done", 25, 6, ended=5),
+                c[1]["lease_id"]: lease("running", "sid-rev70", 4, 1), c[2]["lease_id"]: lease("running", "sid-rev99", 4, 1)}},
     {"plan": {"schema": "bk.supervisor-plan.v1", "run_id": rp, "assignments": p}, "status": "pending",
      "created_at": iso(2), "approved_at": None, "closed_at": None, "queue_reason": None},
 ]
@@ -155,13 +156,14 @@ ev = {"v": 1, "event_id": u(), "ts": iso(19), "kind": "plan.reserved", "run_id":
 open(os.path.join(store, "events.jsonl"), "w").write(json.dumps(ev) + "\n")
 json.dump({"pane": "t7", "state": "waiting", "wait": "question", "tool": "AskUserQuestion", "ts": time.time() - 60},
           open(os.path.join(hook, "sid-ask.json"), "w"))
-json.dump({"ids": {"a": [x["lease_id"] for x in a], "c": c[0]["lease_id"], "ra": ra, "rp": rp}},
+json.dump({"ids": {"a": [x["lease_id"] for x in a], "c": c[0]["lease_id"], "rv": [c[1]["lease_id"], c[2]["lease_id"]], "rc": rc, "ra": ra, "rp": rp}},
           open(os.path.join(store, "ids.json"), "w"))
 PY
 IDS=$(cat "$STORE/ids.json")
 id() { printf '%s' "$IDS" | q "$1"; }
 L38="lease-$(id 'd["ids"]["a"][0]')"; L39="lease-$(id 'd["ids"]["a"][1]')"; L40="lease-$(id 'd["ids"]["a"][2]')"
 L66="lease-$(id 'd["ids"]["a"][3]')"; L42="lease-$(id 'd["ids"]["c"]')"; PA="plan-$(id 'd["ids"]["ra"]')"; PP="plan-$(id 'd["ids"]["rp"]')"
+R70="lease-$(id 'd["ids"]["rv"][0]')"; R99="lease-$(id 'd["ids"]["rv"][1]')"; PC="plan-$(id 'd["ids"]["rc"]')"
 
 code=0; out=$(trap - ERR; apv) || code=$?
 [ "$code" = 0 ] && [ "$(printf '%s' "$out" | q 'd["error"]')" = None ]
@@ -200,6 +202,12 @@ JSON
 out=$(trap - ERR; apv | q '(N["'"$L38"'"].get("pr"), N["'"$L42"'"].get("pr"), N["'"$L39"'"].get("pr"))') || true
 [ "$out" = "({'n': 70, 'ci': 'fail'}, {'n': 71, 'ci': 'ok'}, None)" ]
 tap_check $? "apv: cada tarea lleva su PR con el CI; la que no abrió PR, nada" "$out"
+out=$(trap - ERR; apv | q '(N["'"$R70"'"]["parent"], N["'"$R70"'"]["col"])') || true
+[ "$out" = "('$L38', 4)" ]
+tap_check $? "apv: el revisor cuelga de la tarea cuyo PR revisa, aunque sea de otro plan" "$out"
+out=$(trap - ERR; apv | q 'N["'"$R99"'"]["parent"]') || true
+[ "$out" = "$PC" ]
+tap_check $? "apv: el revisor de un PR que no abrió ninguna tarea del árbol sigue colgando de su plan" "$out"
 apv >/dev/null 2>&1 || true
 [ "$(grep -c . "$TMP/gh.log")" = 1 ] && grep -q '^pr list --state open .*-R o/r$' "$TMP/gh.log"
 tap_check $? "apv: un solo gh pr list por repo, guardado entre lecturas" "$(cat "$TMP/gh.log")"
