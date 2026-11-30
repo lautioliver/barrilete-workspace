@@ -90,7 +90,7 @@ def _unknown(limit, why):
     return {"level": "", "limit": limit, "tokens": None, "unknown": why}
 
 
-def context_of_codex(cwd, home=None, now=None):
+def context_of_codex(cwd, home=None, now=None, terminal="", state_dir=None):
     """El contexto de la sesión de Codex enfocada en `cwd`: {"tokens", "level", "limit", "unknown"}.
 
     "unknown" vacío cuando hay tokens; si no, el motivo (y tokens None). Siempre devuelve el umbral en uso."""
