@@ -54,21 +54,19 @@ tap_run out 0 git init -q -b main "$REPO"
 tap_run out 0 git -C "$REPO" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
 cd "$REPO" || exit 1
 
-# --- agentes (bk run): el comando entero ---
-tap_run out 0 "$ROOT/bin/bk" _agent_cmd "" codex gpt-x "hacé algo"
-[[ "$out" == "codex --no-daemon --add-dir $H -m gpt-x "* ]]
-tap_check $? "bk run: un agente codex abre con --add-dir de la carpeta de resúmenes" "$out"
-# bk la crea antes de abrir codex: es donde Codex va a escribir el resumen
-[ -d "$H" ]
-tap_check $? "la carpeta de resúmenes existe antes de abrir codex" "$H"
-
 # --- Herdr: el chat y el chat nuevo de alt+h ---
 export BK_BACKEND=herdr
+# --dry-run no abre nada ni crea la carpeta
+tap_run out 0 "$ROOT/bin/bk" --dry-run chat --proveedor codex
+[ ! -e "$H" ]
+tap_check $? "--dry-run no crea la carpeta de resúmenes" "$H"
 tap_run out 0 "$ROOT/bin/bk" chat --proveedor codex
 tap_run argv 0 jq -r '.terms | to_entries | last | .value.argv | join(" ")' "$HD_FAKE/state.json"
 [[ "$argv" == *"bash -c codex --no-daemon --add-dir $H" ]]
 tap_check $? "herdr: bk chat --proveedor codex abre con --add-dir" "$argv"
-mkdir -p "$H"   # el resumen de un chat de Codex (lo que deja alt+h)
+# bk la crea antes de abrir codex: es donde Codex va a escribir el resumen
+[ -d "$H" ]
+tap_check $? "la carpeta de resúmenes existe antes de abrir codex" "$H"
 printf '# Seguir desde cx90: prueba\n' >"$H/cx90.md"
 printf '{"provider": "codex", "cwd": "%s", "account": "default", "session": "proj"}' "$REPO" >"$H/cx90.json"
 tap_run out 0 "$ROOT/bin/bk" --dry-run chat --desde cx90
@@ -79,25 +77,33 @@ tap_check $? "herdr: el chat nuevo de alt+h abre codex con --add-dir" "$out"
 export BK_BACKEND=tmux BK_CHAT_PROVIDER=codex
 : >"$TMP/tmux.log"
 tap_run out 0 "$ROOT/bin/bk" chat
-unset BK_CHAT_PROVIDER
 tap_run argv 0 awk -F'\t' '$1 == "new-session" || $1 == "new-window" { print $(NF-1); exit }' "$TMP/tmux.log"
 [ "$argv" = "codex --no-daemon --add-dir $H; exec \$SHELL" ]
 tap_check $? "tmux: bk chat con codex abre con --add-dir" "$argv"
 
-# --- el ayudante ---
-tap_run out 0 "$ROOT/bin/bk" _ayuda
-tap_run argv 0 head -3 "$TMP/codex.args"
-[ "$argv" = "--no-daemon"$'\n'"--add-dir"$'\n'"$H" ]
-tap_check $? "el ayudante abre codex con --add-dir" "$argv"
-
-# --- sin la opción en el --help, o con una carpeta que se partiría en palabras: como antes ---
-: >"$TMP/codex-sin-add-dir"
+# --- los agentes y el ayudante no la reciben: el permiso es para que el chat guarde su resumen ---
 tap_run out 0 "$ROOT/bin/bk" _agent_cmd "" codex gpt-x "hacé algo"
 [[ "$out" == "codex --no-daemon -m gpt-x "* ]]
-tap_check $? "codex sin --add-dir en su --help: el agente abre sin la opción" "$out"
+tap_check $? "bk run: un agente codex abre sin --add-dir" "$out"
+tap_run out 0 "$ROOT/bin/bk" _ayuda
+tap_run argv 0 head -2 "$TMP/codex.args"
+[ "$argv" = "--no-daemon"$'\n'"-c" ]
+tap_check $? "el ayudante abre codex sin --add-dir" "$argv"
+
+# --- sin la opción en el --help, o con una carpeta que se partiría en palabras: como antes ---
+: >"$TMP/codex-sin-add-dir"; : >"$TMP/tmux.log"
+tap_run out 0 "$ROOT/bin/bk" chat
 rm -f "$TMP/codex-sin-add-dir"
-BK_HANDOFF_DIR="$TMP/con espacio" tap_run out 0 "$ROOT/bin/bk" _agent_cmd "" codex gpt-x "hacé algo"
-[[ "$out" == "codex --no-daemon -m gpt-x "* ]]
-tap_check $? "una carpeta de resúmenes con espacios no se pasa como --add-dir" "$out"
+tap_run argv 0 awk -F'\t' '$1 == "new-session" || $1 == "new-window" { print $(NF-1); exit }' "$TMP/tmux.log"
+[ "$argv" = "codex --no-daemon; exec \$SHELL" ]
+tap_check $? "codex sin --add-dir en su --help: el chat abre sin la opción" "$argv"
+: >"$TMP/tmux.log"
+BK_HANDOFF_DIR="$TMP/con espacio" tap_run out 0 "$ROOT/bin/bk" chat
+tap_run argv 0 awk -F'\t' '$1 == "new-session" || $1 == "new-window" { print $(NF-1); exit }' "$TMP/tmux.log"
+[ "$argv" = "codex --no-daemon; exec \$SHELL" ]
+tap_check $? "una carpeta de resúmenes con espacios no se pasa como --add-dir" "$argv"
+[[ "$out" == *"pedir permiso"* ]]
+tap_check $? "con una carpeta de resúmenes que no se puede pasar, bk avisa que Codex va a pedir permiso" "$out"
+unset BK_CHAT_PROVIDER
 
 tap_done
