@@ -72,23 +72,29 @@ def lesson_name(typ, sig, proj):
     """Un nombre de lección libre: que no sea de otro archivo del vault, ni de otra propuesta de esta corrida,
     que ya se escribió (ws#84). Lo decide el disco: en macOS no distingue mayúsculas ni la forma Unicode.
     Una lección trabada se nombra por su proyecto (su firma es siempre «¿trabado?»); las demás, por su firma,
-    y si ese nombre ya está tomado, con el proyecto al final y después un número."""
+    y si ese nombre ya está tomado, con el proyecto al final y después un número. Nunca pasa de 60 caracteres."""
     label = LABELS.get(typ, typ)
-    base = slug(f"{label} {proj}") if typ == "stale_grave" else slug(f"{label} {sig}")
+    p = slug(proj)[:30].strip("-") if re.search(r"\w", proj or "") else "sin-proyecto"
+
+    def junto(raiz, *partes):   # las partes entran enteras: se recorta la raíz
+        sufijo = "-".join(str(x) for x in partes)
+        return f"{raiz[:59 - len(sufijo)].rstrip('-')}-{sufijo}"
 
     def libre(n):
         return not os.path.exists(os.path.join(AG, "lessons", f"{n}.md"))
 
-    def con(raiz, sufijo):   # el sufijo entra entero aunque la raíz se recorte a los 60 caracteres de slug
-        return f"{raiz[:max(1, 59 - len(sufijo))].rstrip('-')}-{sufijo}"
-
-    name = base
-    if not libre(name) and typ != "stale_grave":
-        name = con(base, slug(proj))
-    raiz, i = name, 2
-    while not libre(name):
-        name, i = con(raiz, str(i)), i + 1
-    return name
+    if typ == "stale_grave":
+        raiz, candidatos = slug(label), [junto(slug(label), p)]
+    else:
+        raiz = slug(f"{label} {sig}")
+        candidatos = [raiz, junto(raiz, p)]
+    for name in candidatos:
+        if libre(name):
+            return name
+    i = 2
+    while not libre(junto(raiz, p, i)):
+        i += 1
+    return junto(raiz, p, i)
 
 
 def role_for(session_id, cache={}):
@@ -306,7 +312,7 @@ def write_patterns_and_lessons(evs, run=None):
         groups[(e["type"], e["sig"], e["project"])].append(e)
     rows, nuevas = [], []
     lessons = existing_lessons()
-    for (typ, sig, proj), g in sorted(groups.items(), key=lambda kv: -len(kv[1])):
+    for (typ, sig, proj), g in sorted(groups.items(), key=lambda kv: (-len(kv[1]), kv[0][2] in ("?", ""), kv[0])):   # empate: sin proyecto al final, después por clave
         g = sorted(g, key=lambda e: e["ts"])
         rows.append(f"| {len(g)} | {LABELS.get(typ, typ)} | {sig.replace('|', '/')} | {proj} | "
                     f"{', '.join(sorted({short_model(e['model']) for e in g}))} |")
