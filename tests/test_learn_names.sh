@@ -46,26 +46,27 @@ props = json.load(open(sys.argv[1])).get("propuestas", [])
 print(" ".join(sorted(n for n, c in collections.Counter(props).items() if c > 1)))
 PY
 
+out="" sigs="" dups=""   # los asigna tap_run (por nombre)
 tap_run out 0 python3 "$ROOT/lib/learn.py" --run r-nombres
 run_out=$out
 tap_run sigs 0 python3 "$TMP/sigs.py" "$AG/lessons"
 
 n=0; for p in abra-12 abra-34 abra-37; do case "$sigs" in *"stale_grave::¿trabado?::$p"*) n=$((n+1)) ;; esac; done
-[ "$n" = 3 ]; tap_check $? "cada proyecto con la misma firma tiene su propia lección" "firmas: $sigs"
+r=0; [ "$n" = 3 ] || r=1; tap_check "$r" "cada proyecto con la misma firma tiene su propia lección" "firmas: $sigs"
 
 files=$(printf '%s\n' "$sigs" | grep -c .)
-[ "$files" = 3 ]; tap_check $? "ningún grupo pisa el archivo de otro" "archivos: $sigs"
+r=0; [ "$files" = 3 ] || r=1; tap_check "$r" "ningún grupo pisa el archivo de otro" "archivos: $sigs"
 
 tap_run dups 0 python3 "$TMP/dups.py" "$BK_LEARN_DIR/runs/r-nombres.json"
-[ -z "$dups" ]; tap_check $? "la marca nombra cada propuesta una sola vez" "repetidas: $dups"
+r=0; [ -z "$dups" ] || r=1; tap_check "$r" "la marca nombra cada propuesta una sola vez" "repetidas: $dups"
 
 line=$(printf '%s\n' "$run_out" | grep '^resultado:')
 names=${line#*(}; names=${names%%)*}
 rep=$(printf '%s\n' "${names//, /$'\n'}" | sort | uniq -d)
-[[ "$line" == *"3 propuestas nuevas"* && -z "$rep" ]]; tap_check $? "resultado nombra cada propuesta una sola vez" "$line"
+r=0; [[ "$line" == *"3 propuestas nuevas"* && -z "$rep" ]] || r=1; tap_check "$r" "resultado nombra cada propuesta una sola vez" "$line"
 
 named=0; while read -r f sg; do case "$f $sg" in *"${sg##*::}"*".md $sg") named=$((named+1)) ;; esac; done <<<"$sigs"
-[ "$named" = 3 ]; tap_check $? "el nombre de una lección trabada dice su proyecto" "archivos: $sigs"
+r=0; [ "$named" = 3 ] || r=1; tap_check "$r" "el nombre de una lección trabada dice su proyecto" "archivos: $sigs"
 
 # Una lección que ya estaba, con el nombre que daría la firma pero de otro grupo, no se pisa
 rm -rf "$AG/lessons" "$BK_LEARN_DIR"; mkdir -p "$AG/lessons"
@@ -124,6 +125,6 @@ tap_run sigs 0 python3 "$TMP/sigs.py" "$AG/lessons"
 [[ "$sigs" == *"-sin-proyecto.md verify_fail::red.sh falla::?"* ]]
 tap_check $? "una lección sin proyecto lo dice en el nombre" "archivos: $sigs"
 long=0; while read -r f _; do long=$((long + (${#f} > 63))); done <<<"$sigs"
-[ "$long" = 0 ]; tap_check $? "ningún nombre de lección pasa de 60 caracteres" "archivos: $sigs"
+r=0; [ "$long" = 0 ] || r=1; tap_check "$r" "ningún nombre de lección pasa de 60 caracteres" "archivos: $sigs"
 
 tap_done
