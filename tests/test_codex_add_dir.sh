@@ -58,7 +58,7 @@ cd "$REPO" || exit 1
 tap_run out 0 "$ROOT/bin/bk" _agent_cmd "" codex gpt-x "hacé algo"
 [[ "$out" == "codex --no-daemon --add-dir $H -m gpt-x "* ]]
 tap_check $? "bk run: un agente codex abre con --add-dir de la carpeta de resúmenes" "$out"
-# Codex no acepta un --add-dir que no existe: bk la crea antes
+# bk la crea antes de abrir codex: es donde Codex va a escribir el resumen
 [ -d "$H" ]
 tap_check $? "la carpeta de resúmenes existe antes de abrir codex" "$H"
 

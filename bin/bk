@@ -1397,9 +1397,19 @@ chat_branch_wt() {
 # anterior que no conoce la opción la rechazaría y no abriría: ahí va sin ella (lo dice su --help). La ayuda va a
 # una variable y no a una pipe con grep -q: si grep cerrara la pipe antes, codex moriría con SIGPIPE y, con
 # pipefail, bk lo abriría sin la opción. Cada llamada corre codex --help: quien lo use dos veces, que lo guarde.
+# Con --add-dir de la carpeta de resúmenes (#90): alt+h le pide a Codex que guarde ahí el resumen, fuera de su
+# sandbox, y sin la opción frenaba a pedir permiso. Solo esa carpeta, solo si su --help la ofrece y solo si la ruta
+# no tiene espacios ni caracteres de shell (el comando se parte en palabras): si no, Codex pide permiso como antes.
 codex_launch() {
-  local h; h=$(codex --help 2>/dev/null) || true
-  case "$h" in *--no-daemon*) echo "codex --no-daemon" ;; *) echo codex ;; esac
+  local h c=codex hdir
+  h=$(codex --help 2>/dev/null) || true
+  case "$h" in *--no-daemon*) c+=" --no-daemon" ;; esac
+  case "$h" in *--add-dir*)
+    hdir=$(python3 "$WS/lib/handoff.py" dir 2>/dev/null) || hdir=""
+    # la carpeta se crea antes: es donde Codex va a escribir, y así la ruta existe al abrirlo
+    if [[ "$hdir" =~ ^/[A-Za-z0-9._/-]+$ ]] && mkdir -p "$hdir" 2>/dev/null; then c+=" --add-dir $hdir"; fi ;;
+  esac
+  echo "$c"
 }
 
 # chat_provider_cmd <nombre>: el comando que abre cada proveedor del chat. Lista cerrada, para no evaluar texto
