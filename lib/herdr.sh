@@ -213,21 +213,33 @@ hd_free() {
   printf '%s-%s' "$1" "$k"
 }
 
-# hd_relaunch_chat <espacio>: el chat del espacio vuelve a arrancar con la cuenta del espacio (bk account use
-# --relaunch), retomando su conversación: uno nuevo con claude --resume en el mismo espacio y después se cierra el
-# viejo (si el nuevo no abre, el viejo queda). No si está trabajando o esperando una respuesta tuya.
+# hd_relaunch_chat <espacio> <proveedores de la cuenta>: el chat del espacio vuelve a arrancar con la cuenta del
+# espacio (bk account use --relaunch), retomando su conversación: uno nuevo con claude --resume (o codex resume) en
+# el mismo espacio y después se cierra el viejo (si el nuevo no abre, el viejo queda). Lo relanza con su propio
+# proveedor, y solo si la cuenta es de ese proveedor; si no, o si no sabe qué conversación retomar, no lo cierra y
+# avisa. No si está trabajando o esperando una respuesta tuya.
 hd_relaunch_chat() {
-  local name="$1" t sid="" st="" j dir nm
+  local name="$1" provs=" ${2:-claude} " t sid="" st="" j dir nm provider launch
   t=$(hd_chat_term "$name"); [ -n "$t" ] || die "el espacio $name no tiene un chat de bk"
+  j=$(hd_hc get "$t" --json 2>/dev/null) || die "no encuentro el chat de $name en Herdr"
+  provider=$(jq -r '.labels["bk.provider"] // "cc"' <<<"$j"); [ "$provider" != claude ] || provider=cc
+  case "$provider" in cc|codex) ;; *) info "el chat de $name es de $provider: no lo relanzo (la cuenta no le cambia nada)"; return 0 ;; esac
+  case "$provider" in
+    cc) [[ "$provs" == *" claude "* ]] || { info "el chat de $name es de claude y la cuenta no: sigue con la anterior"; return 0; } ;;
+    codex) [[ "$provs" == *" codex "* ]] || { info "el chat de $name es de codex y la cuenta no: sigue con la anterior"; return 0; } ;;
+  esac
   read -r sid st < <(pane_sid "$t"; echo)
   case "$st" in working|waiting|background) die "el chat está trabajando o te espera: relanzalo cuando termine" ;; esac
   case "$sid" in bk-*) sid="" ;; esac
-  j=$(hd_hc get "$t" --json 2>/dev/null) || die "no encuentro el chat de $name en Herdr"
-  # La carpeta de claude (foreground), no la de la shell: --resume busca la conversación por carpeta
+  if [ "$provider" = codex ] && [ -z "$sid" ]; then
+    info "no sé qué conversación retoma el chat de codex de $name: no lo cierro (abrí uno nuevo, ya sale con la cuenta nueva)"; return 0
+  fi
+  # La carpeta del agente (foreground), no la de la shell: --resume busca la conversación por carpeta
   dir=$(jq -r '.foreground.cwd // .cwd // ""' <<<"$j"); [ -d "$dir" ] || dir=$PWD
   nm=$(jq -r '.labels["bk.name"] // ""' <<<"$j")
+  if [ "$provider" = codex ]; then launch="$(codex_launch chat) resume $(sq "$sid")"; else launch="claude${sid:+ --resume $(sq "$sid")}"; fi
   # Sin la cuenta que traía este bk (la del chat viejo, si se corrió desde ahí): manda la del espacio
-  BK_ACCOUNT="" BK_ACCOUNT_CLAUDE="" BK_WS_NAME="$nm" WS_CHAT_CMD="claude${sid:+ --resume $(sq "$sid")}" \
+  BK_ACCOUNT="" BK_ACCOUNT_CLAUDE="" BK_ACCOUNT_CODEX="" BK_WS_NAME="$nm" HD_PROVIDER="$provider" WS_CHAT_CMD="$launch" \
     hd_chat "$name" "$name" chat "$dir" "$(project_top "$dir")"
   hd_hc kill "$t" >/dev/null 2>&1 || info "(no pude cerrar el chat anterior, $t)"
   info "chat relanzado${sid:+ (retoma $sid)}"

@@ -70,8 +70,24 @@ check_eq "$(st -r '.terms.t3.argv | map(select(startswith("CLAUDE_CONFIG_DIR="))
   "CLAUDE_CONFIG_DIR=$A/otra|claude --resume 'sesion-1'" "--relaunch: con la cuenta nueva (no la del bk que lo pidió) y retomando la conversación"
 check_eq "$(st -r '.terms.t3.labels | .["bk.kind"] + " " + .["bk.win"] + " " + .["bk.account"]')" "chat proj otra" "--relaunch: sigue siendo el chat del espacio"
 
+# --relaunch con un chat de Codex (#89): vuelve con Codex y su sesión, no con Claude; sin sesión o con una cuenta que
+# no es de su proveedor, no lo cierra y avisa
+hc_state() { jq "$@" "$HD_FAKE/state.json" >"$HD_FAKE/state.tmp" && mv "$HD_FAKE/state.tmp" "$HD_FAKE/state.json"; }
+hc_state '.terms.t3.labels["bk.provider"] = "codex"'
+printf '{"pane": "t3", "state": "idle"}' >"$SD/sesion-cx.json"; touch -t 203001010000 "$SD/sesion-cx.json"
+out=$(cd "$REPO" && bk account use otra --relaunch 2>&1); rc=$?
+check_eq "$rc|$(st -r '.terms | keys | join(",")')|$(grep -c 'es de codex' <<<"$out")" "0|t2,t3|1" "--relaunch: un chat de Codex con una cuenta de Claude no se toca y avisa"
+out=$(cd "$REPO" && bk account use cx --relaunch 2>&1); rc=$?
+check_eq "$rc|$(st -r '.terms | keys | join(",")')" "0|t2,t4" "--relaunch con una cuenta de Codex: abre el chat nuevo y cierra el viejo"
+check_eq "$(st -r '.terms.t4.argv | join(" ")' | grep -c 'claude')|$(st -r '.terms.t4.argv | join(" ")' | grep -c "codex.* resume 'sesion-cx'")|$(st -r '.terms.t4.labels["bk.provider"]')" "0|1|codex" "--relaunch: el chat nuevo es de Codex y retoma su sesión"
+rm -f "$SD/sesion-cx.json"
+hc_state '.terms.t4.labels["bk.provider"] = "codex"'
+out=$(cd "$REPO" && bk account use cx --relaunch 2>&1); rc=$?
+check_eq "$rc|$(st -r '.terms | keys | join(",")')|$(grep -c 'conversación' <<<"$out")" "0|t2,t4|1" "--relaunch de un chat de Codex sin sesión que retomar: no lo cierra y avisa"
+(cd "$REPO" && bk account use default codex >/dev/null 2>&1)
+
 (cd "$REPO" && bk chat >/dev/null 2>&1 && BK_ACCOUNT=default bk chat >/dev/null 2>&1)
-check_eq "$(st -r '[.terms.t4, .terms.t5] | map(.argv | map(select(startswith("CLAUDE_CONFIG_DIR="))) | first // "-") | join("|")')" \
+check_eq "$(st -r '[.terms | to_entries | sort_by(.key | ltrimstr("t") | tonumber) | .[-2:][].value] | map(.argv | map(select(startswith("CLAUDE_CONFIG_DIR="))) | first // "-") | join("|")')" \
   "CLAUDE_CONFIG_DIR=$A/otra|-" "bk chat en el espacio usa su cuenta; bk --account default chat, la de siempre"
 
 # --- alt+k: una fila por cuenta; los temas y fuentes de Ghostty no aparecen ---
