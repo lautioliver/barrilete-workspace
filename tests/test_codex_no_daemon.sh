@@ -51,7 +51,12 @@ printf '# Seguir desde cx85: prueba\n' >"$BK_HANDOFF_DIR/cx85.md"
 printf '{"provider": "codex", "cwd": "%s", "account": "default", "session": "proj"}' "$REPO" >"$BK_HANDOFF_DIR/cx85.json"
 
 # --- Herdr ---
-export BK_BACKEND=herdr
+export BK_BACKEND=herdr BK_CHAT_PROVIDER=codex
+tap_run out 0 "$ROOT/bin/bk"
+unset BK_CHAT_PROVIDER
+tap_run argv 0 jq -c '.terms.t1.argv[-2:]' "$HD_FAKE/state.json"
+[ "$argv" = '["codex","--no-daemon"]' ]
+tap_check $? "herdr: bk con BK_CHAT_PROVIDER=codex abre el chat del proyecto con codex --no-daemon" "$argv"
 tap_run out 0 "$ROOT/bin/bk" chat --proveedor codex
 tap_run argv 0 jq -r '.terms[] | .argv | join(" ")' "$HD_FAKE/state.json"
 [[ "$argv" == *"codex --no-daemon"* ]]
