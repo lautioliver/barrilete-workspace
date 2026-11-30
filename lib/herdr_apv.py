@@ -224,11 +224,15 @@ def pr_status(nodes, assignments):
 
 def hang_reviewers(tasks):
     """El revisor cuelga de la tarea que abrió el PR que revisa, aunque sea de otro plan. Si ninguna tarea del
-    árbol lo abrió (o sin red no se sabe), sigue colgando de su plan."""
-    by_pr = {n["pr"]["n"]: n["id"] for n, a in tasks if a["role"] in IMPLEMENTERS and n.get("pr")}
+    árbol lo abrió (o sin red no se sabe), sigue colgando de su plan. El PR se identifica por repo y número: el
+    #70 de un repo no es el #70 de otro."""
+    by_pr = {(A.repo_of(a["worktree"]), n["pr"]["n"]): n["id"] for n, a in tasks if a["role"] in IMPLEMENTERS and n.get("pr")}
     for n, a in tasks:
-        if a["role"] not in IMPLEMENTERS and a["resource_kind"] == "pr" and a["resource_number"] in by_pr:
-            n["parent"] = by_pr[a["resource_number"]]
+        if a["role"] in IMPLEMENTERS or a["resource_kind"] != "pr":
+            continue
+        parent = by_pr.get((A.repo_of(a["worktree"]), a["resource_number"]))
+        if parent:
+            n["parent"] = parent
 
 
 def lease_history(lease):
