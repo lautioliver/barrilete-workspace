@@ -131,6 +131,10 @@ uso: bk [comando] [--dry-run]
                     la ventana 7 (el del issue 7 es bk stop i7)
   clean [--yes]     limpiar restos: claude, codex o scripts de bk sin padre (PPID 1) y estado de agentes de
                     panes cerrados. No toca nada vivo ni tmux; sin --yes solo muestra
+  sueltos [--dias N] [--codex]  avisar de lo que quedó fuera de lugar: entradas de <repo>-wt que no son worktrees,
+                    worktrees de revisión al lado del repo, registros sin carpeta y sesiones viejas de
+                    ~/.cache/bk/tmp (BK_TMP_ROOT lo cambia). No borra ni mueve nada; --codex suma ~/Documents/Codex
+                    Cada agente que lanza bk arranca con TMPDIR en ~/.cache/bk/tmp/<ventana>-<azar>/
   done <resultado>  (lo corre el agente) cerrar su tarea: pr <n> | blockers | dropped "…" | escalate "…"
   tasks [--all]     las tareas de los agentes con su estado, su resultado y su carpeta
   tasks prune [--days N] [--yes]  borrar tareas terminadas (nunca las activas; sin --yes solo muestra)
@@ -607,6 +611,9 @@ launch() {
   local env=(-e "BARRILETE_ROLE=$role" -e "BARRILETE_MODEL=$model" -e "BARRILETE_PROVIDER=$provider")
   [ -n "$ref" ] && env+=(-e "BARRILETE_ISSUE=$ref")
   env+=("${CTA[@]+"${CTA[@]}"}")
+  # #72: lo descartable del agente (mktemp "${TMPDIR:-/tmp}/…") cae en una subcarpeta propia de su sesión. Si la ruta
+  # no deja lugar a un socket de Unix, sueltos.py lo dice y el agente sigue con el TMPDIR del sistema.
+  local tmpd; tmpd=$(python3 "$WS/lib/sueltos.py" session "$win") && env+=(-e "TMPDIR=$tmpd") || true
   bot_env "$dir"
   local tdir="" fresh=0
   if [ -n "$tid" ]; then
@@ -1576,7 +1583,9 @@ ws_layout() {
   case "$ses" in bk*) ;; *) return 0 ;; esac            # el hook es global: solo los workspaces
   # De a uno por sesión: cada paso del zoom dispara el hook, y dos a la vez podían prender y apagar el zoom
   # del chat en el mismo momento. mkdir es atómico; un lock de más de 5 s es de uno que murió.
-  local lock="${TMPDIR:-/tmp}/bk-layout-$ses.lock" i
+  # En ~/.cache/bk y no en TMPDIR: cada agente tiene el suyo (#72) y el lock tiene que ser el mismo para todos
+  local lock="$HOME/.cache/bk/locks/bk-layout-$ses.lock" i
+  mkdir -p "${lock%/*}"
   for i in $(seq 50); do
     mkdir "$lock" 2>/dev/null && break
     [ $(( $(date +%s) - $(stat -f %m "$lock" 2>/dev/null || date +%s) )) -gt 5 ] && rmdir "$lock" 2>/dev/null
