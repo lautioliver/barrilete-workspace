@@ -202,12 +202,20 @@ JSON
 out=$(trap - ERR; apv | q '(N["'"$L38"'"].get("pr"), N["'"$L42"'"].get("pr"), N["'"$L39"'"].get("pr"))') || true
 [ "$out" = "({'n': 70, 'ci': 'fail'}, {'n': 71, 'ci': 'ok'}, None)" ]
 tap_check $? "apv: cada tarea lleva su PR con el CI; la que no abrió PR, nada" "$out"
-out=$(trap - ERR; apv | q '(N["'"$R70"'"]["parent"], N["'"$R70"'"]["col"])') || true
-[ "$out" = "('$L38', 4)" ]
-tap_check $? "apv: el revisor cuelga de la tarea cuyo PR revisa, aunque sea de otro plan" "$out"
-out=$(trap - ERR; apv | q 'N["'"$R99"'"]["parent"]') || true
-[ "$out" = "$PC" ]
-tap_check $? "apv: el revisor de un PR que no abrió ninguna tarea del árbol sigue colgando de su plan" "$out"
+PATH="$TMP/fake:$PATH" tap_run snap 0 python3 "$ROOT/lib/herdr_apv.py"
+[ "$(printf '%s' "$snap" | q '(N["'"$R70"'"]["parent"], N["'"$R70"'"]["col"])')" = "('$L38', 4)" ]
+tap_check $? "apv: el revisor cuelga de la tarea cuyo PR revisa, aunque sea de otro plan" "$snap"
+[ "$(printf '%s' "$snap" | q 'N["'"$R99"'"]["parent"]')" = "$PC" ]
+tap_check $? "apv: el revisor de un PR que no abrió ninguna tarea del árbol sigue colgando de su plan" "$snap"
+tap_run out 0 python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import herdr_apv as H
+H.A.repo_of = {"wa": "o/a", "wb": "o/b"}.get
+i, rb, ra = {"id": "impl", "parent": "plan", "pr": {"n": 70, "ci": "ok"}}, {"id": "rb", "parent": "plan"}, {"id": "ra", "parent": "plan"}
+H.hang_reviewers([(i, {"role": "implementer", "resource_kind": "issue", "resource_number": 38, "worktree": "wa"}),
+                  (rb, {"role": "reviewer", "resource_kind": "pr", "resource_number": 70, "worktree": "wb"}),
+                  (ra, {"role": "reviewer", "resource_kind": "pr", "resource_number": 70, "worktree": "wa"})])
+print(rb["parent"], ra["parent"])' "$ROOT/lib"
+[ "$out" = "plan impl" ]
+tap_check $? "hang_reviewers: con el mismo número de PR en dos repos, el revisor cuelga solo de la tarea de su repo" "$out"
 apv >/dev/null 2>&1 || true
 [ "$(grep -c . "$TMP/gh.log")" = 1 ] && grep -q '^pr list --state open .*-R o/r$' "$TMP/gh.log"
 tap_check $? "apv: un solo gh pr list por repo, guardado entre lecturas" "$(cat "$TMP/gh.log")"
