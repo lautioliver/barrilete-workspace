@@ -522,8 +522,11 @@ veces. `bk --dry-run routing dispatch|outcome` solo valida; `bk --dry-run routin
 
 `lib/learn.py` lee los transcripts y registra desvíos en el vault de Obsidian (`~/Documents/Obsidian Vault/agents`):
 barandas, verificaciones fallidas, contratos de subagentes (patrones automáticos) y tus correcciones, rechazos
-e interrupciones (para leer en el resumen del día). Un patrón repetido ≥3 veces en 14 días propone una lección;
-las que marcás `accepted` con su regla pasan a `agents/INDEX.md`, que Claude Code importa desde `~/.claude/CLAUDE.md`.
+e interrupciones (para leer en el resumen del día). Un patrón repetido ≥3 veces en 14 días propone una lección,
+una por tipo, firma y proyecto, cada una en su archivo (`agents/lessons/<nombre>.md`): el nombre sale del tipo y la
+firma (el de una trabada, del proyecto: `trabado-<proyecto>`; sin proyecto, `sin-proyecto`), y si ya está tomado
+lleva el proyecto al final y después un número; no pasa de 60 caracteres y nunca pisa otra lección (tests:
+`tests/test_learn_names.sh`). Las que marcás `accepted` con su regla pasan a `agents/INDEX.md`, que Claude Code importa desde `~/.claude/CLAUDE.md`.
 `bk lessons` es la bandeja de revisión humana, por corrida: sin argumentos lista las que esperan (también salen en
 `bk checkpoints` y en *Te esperan* de `bk monitor`), `show <nombre>` la lee, `accept <nombre> [--rule "…"]` la acepta
 (exige la regla, deja `accepted_by` y rehace `INDEX.md`) y `retire <nombre>` la retira (`learn` no vuelve a proponerla).
