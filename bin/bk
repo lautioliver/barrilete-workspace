@@ -611,9 +611,6 @@ launch() {
   local env=(-e "BARRILETE_ROLE=$role" -e "BARRILETE_MODEL=$model" -e "BARRILETE_PROVIDER=$provider")
   [ -n "$ref" ] && env+=(-e "BARRILETE_ISSUE=$ref")
   env+=("${CTA[@]+"${CTA[@]}"}")
-  # #72: lo descartable del agente (mktemp "${TMPDIR:-/tmp}/…") cae en una subcarpeta propia de su sesión. Si la ruta
-  # no deja lugar a un socket de Unix, sueltos.py lo dice y el agente sigue con el TMPDIR del sistema.
-  local tmpd; tmpd=$(python3 "$WS/lib/sueltos.py" session "$win") && env+=(-e "TMPDIR=$tmpd") || true
   bot_env "$dir"
   local tdir="" fresh=0
   if [ -n "$tid" ]; then
@@ -633,6 +630,10 @@ launch() {
     # (y no a bash) aunque después venga _ended; sin eso, tras reiniciar Herdr el agente se ve como una shell
     full="set -m; $full; $(sq "$WS/bin/bk") _ended $(sq "$tdir")"
   fi
+  # #72: lo descartable del agente (mktemp "${TMPDIR:-/tmp}/…") cae en una subcarpeta propia de su sesión. Se crea
+  # recién acá, ya resueltas la ventana y la tarea, para no dejar una carpeta vacía si el lanzamiento no sigue. Si la
+  # ruta no deja lugar a un socket de Unix, sueltos.py lo dice y el agente sigue con el TMPDIR del sistema.
+  local tmpd; tmpd=$(python3 "$WS/lib/sueltos.py" session "$win") && env+=(-e "TMPDIR=$tmpd") || tmpd=""
   local pane parent
   if [ "$BACKEND" = herdr ]; then
     # Una pestaña del espacio del proyecto; rol, issue y cuenta van como etiquetas de la terminal (lib/herdr.sh)
@@ -643,6 +644,7 @@ launch() {
       # sin etiquetas bk no lo encuentra: no dejar una terminal suelta ni una tarea recién creada sin agente
       [ -z "$pane" ] || hd_hc kill "$pane" >/dev/null 2>&1 || true
       [ "$fresh" = 0 ] || python3 "$TASKS" cancel "$tdir" >/dev/null 2>&1 || true
+      [ -z "$tmpd" ] || rmdir "$tmpd" 2>/dev/null || true
       die "no pude lanzar $win en Herdr"
     fi
     hd_id_give "$pane" >/dev/null 2>&1 || true   # su número fijo de ventana (alt+N, bk go N)

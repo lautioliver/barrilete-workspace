@@ -112,9 +112,15 @@ def entries(path):
         return []
 
 
+def safe(text):
+    """El texto sin caracteres de control: un nombre de archivo con \n o \033 no rompe ni inyecta nada en la terminal."""
+    return "".join(c if c.isprintable() else f"\\x{ord(c):02x}" if ord(c) < 256 else f"\\u{ord(c):04x}"
+                   for c in str(text))
+
+
 def row(path, now, shown=None, label=None):
     sz = size(path) if os.path.isdir(path) and not os.path.islink(path) else ""
-    return f"  {label or kind(path):<8} {shown or os.path.basename(path)}   {age(newest(path), now)}" \
+    return f"  {label or kind(path):<8} {safe(shown or os.path.basename(path))}   {age(newest(path), now)}" \
            + (f" · {sz}" if sz else "")
 
 
@@ -137,7 +143,7 @@ def report(days, codex):
             loose.append(full)
         if loose:
             found += len(loose)
-            print(f"\nDentro de {wt_dir}, y no son worktrees registrados:")
+            print(f"\nDentro de {safe(wt_dir)}, y no son worktrees registrados:")
             for p in loose:
                 print(row(p, now))
         parent = os.path.dirname(main)
@@ -154,14 +160,14 @@ def report(days, codex):
             found += len(missing)
             print("\nRegistros de worktree cuya carpeta ya no existe (git worktree prune los quita):")
             for p in missing:
-                print(f"  registro {p}")
+                print(f"  registro {safe(p)}")
     else:
         print("\nNo estás en un repo git: miro solo la carpeta de descartables.")
 
     root = tmp_root()
     sessions = [e for e in entries(root) if os.path.isdir(os.path.join(root, e))]
     if sessions:
-        print(f"\nDescartables de los agentes en {root}:")
+        print(f"\nDescartables de los agentes en {safe(root)}:")
         for e in sessions:
             p = os.path.join(root, e)
             mt = newest(p)
@@ -172,7 +178,7 @@ def report(days, codex):
 
     if codex:
         cdir = os.environ.get("BK_CODEX_DIR") or os.path.expanduser("~/Documents/Codex")
-        print(f"\nLo que dejó Codex en {cdir} (lo escribe Codex, no bk):")
+        print(f"\nLo que dejó Codex en {safe(cdir)} (lo escribe Codex, no bk):")
         items = entries(cdir)
         for e in items or []:
             print(row(os.path.join(cdir, e), now, e))

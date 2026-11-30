@@ -91,6 +91,16 @@ tap_check "$c" "bk run con una ruta demasiado larga: lo dice"
 c=0; [ ! -e "$LARGO" ] || c=1
 tap_check "$c" "bk run con una ruta demasiado larga: no crea la carpeta"
 
+# Un lanzamiento que no sigue (ya hay una tarea activa) no deja una subcarpeta vacía
+rm -rf "$HOME/.cache/bk/tmp" "$XDG_STATE_HOME"; (cd "$REPO" && bk run 7 --role implementer >/dev/null 2>&1) || true
+antes_n=$(ls "$HOME/.cache/bk/tmp" 2>/dev/null | wc -l | tr -d ' ')
+rc=0; (cd "$REPO" && bk run 7 --role implementer >/dev/null 2>&1) || rc=$?
+despues_n=$(ls "$HOME/.cache/bk/tmp" 2>/dev/null | wc -l | tr -d ' ')
+c=0; [ "$rc" != 0 ] || c=1
+tap_check "$c" "bk run con una tarea ya activa: falla" "rc=$rc"
+c=0; [ "$antes_n" = 1 ] && [ "$despues_n" = 1 ] || c=1
+tap_check "$c" "bk run que falla antes de lanzar: no deja una subcarpeta vacía" "$antes_n -> $despues_n"
+
 # bk --dry-run no crea nada
 rm -rf "$HOME/.cache/bk/tmp" "$XDG_STATE_HOME"
 (cd "$REPO" && bk --dry-run run 7 --role implementer >/dev/null 2>&1) || true
@@ -118,9 +128,18 @@ printf 'resto\n' >"$HOME/.cache/bk/tmp/s-old000/f"
 touch -t 202001010000 "$HOME/.cache/bk/tmp/s-old000/f" "$HOME/.cache/bk/tmp/s-old000"
 aviso() { local r; r=$(trap - ERR; cd "$R2" && bk sueltos "$@" 2>&1) || true; strip <<<"$r"; }
 snap() { { find "$TMP/p2" "$W2" "$TMP/p2-revision-62-abc123" "$HOME/.cache/bk" "$BK_CODEX_DIR" | sort; git -C "$R2" worktree list --porcelain; stat -f '%m' "$HOME/.cache/bk/tmp/s-old000" || echo falta; } 2>&1; }
+ESC=$(printf '\033')
+printf 'x\n' >"$W2/hostil${ESC}[31mrojo"; printf 'x\n' >"$W2/dos
+lineas"
 ANTES=$(snap)
 rc=0; raw=$(trap - ERR; cd "$R2" && bk sueltos 2>&1) || rc=$?; out=$(strip <<<"$raw")
 tap_check "$rc" "bk sueltos: sale en 0 aunque haya sueltos (es un aviso)"
+c=0; case "$raw" in *"$ESC"*) c=1 ;; esac
+tap_check "$c" "bk sueltos: un nombre con una secuencia de escape no llega crudo a la terminal"
+c=0; [ "$(grep -c 'dos$' <<<"$raw")" = 0 ] || c=1
+tap_check "$c" "bk sueltos: un nombre con salto de línea sigue en una sola línea"
+c=0; [ "$(grep -c 'hostil' <<<"$out")" = 1 ] || c=1
+tap_check "$c" "bk sueltos: el nombre saneado igual aparece"
 c=0; [ "$(grep -c 'notas-sueltas.md' <<<"$out")" = 1 ] || c=1
 tap_check "$c" "bk sueltos: lista un archivo suelto dentro de <repo>-wt"
 c=0; [ "$(grep -c 'copia-parcial' <<<"$out")" = 1 ] || c=1
