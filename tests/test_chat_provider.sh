@@ -59,7 +59,7 @@ while IFS='|' read -r prov want; do
   open_chat "$prov"
   [ "$cmd" = "$want; exec \$SHELL" ]; tap_check $? "bk chat con BK_CHAT_PROVIDER abre ese proveedor" "$prov → $cmd"
 done <<'EOF'
-codex|codex
+codex|codex --no-daemon
 cursor|cursor-agent
 agy|agy
 cc|claude
@@ -71,7 +71,7 @@ while IFS='|' read -r prov want; do
   open_chat "$prov" --suelto
   [ "$cmd" = "$want" ]; tap_check $? "bk chat --suelto abre el proveedor elegido" "$prov → $cmd"
 done <<'EOF'
-codex|codex
+codex|codex --no-daemon
 cursor|cursor-agent
 agy|agy
 cc|claude
@@ -112,7 +112,7 @@ while IFS='|' read -r args want; do
   open_chat "" $args
   [ "$cmd" = "$want" ]; tap_check $? "bk chat --proveedor abre ese proveedor" "$args → $cmd"
 done <<'EOF2'
---proveedor codex|codex; exec $SHELL
+--proveedor codex|codex --no-daemon; exec $SHELL
 --suelto --proveedor cursor|cursor-agent
 --proveedor agy --suelto|agy
 EOF2
@@ -125,7 +125,7 @@ tap_check $? "bk chat --proveedor desconocido falla y lo dice" "$out"
 # --- bk (el chat del workspace del proyecto) abre el proveedor de BK_CHAT_PROVIDER, con su cuenta ---
 export BK_ACCOUNT_CODEX=cdx
 open_bk codex ws "$REPO"
-[ "$cmd" = "codex; exec \$SHELL" ]; tap_check $? "bk con BK_CHAT_PROVIDER abre ese proveedor en el workspace" "$cmd"
+[ "$cmd" = "codex --no-daemon; exec \$SHELL" ]; tap_check $? "bk con BK_CHAT_PROVIDER abre ese proveedor en el workspace" "$cmd"
 printf '%s\n' "$envs" | grep -qx "CODEX_HOME=$ACC/cdx"
 tap_check $? "bk con BK_CHAT_PROVIDER pasa la cuenta de ese proveedor" "$(printf '%s' "$envs" | tr '\n' ' ')"
 unset BK_ACCOUNT_CODEX

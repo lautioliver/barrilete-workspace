@@ -281,8 +281,8 @@ for _ in $(seq 150); do [ "$(newterm)" != "$CX" ] && log | grep -q "kill $CX" &&
 NEWCX=$(newterm)
 # shellcheck disable=SC2016  # jq: los $variables son de jq (--arg), no de bash
 last=$(st -r --arg t "$NEWCX" '.terms[$t].argv | join(" ")')
-# shellcheck disable=SC2016  # 'codex "$p"' es el texto literal que se busca en el argv
-check_eq "$([ "$NEWCX" != "$CX" ] && echo otra) $(has "$last" "take 'cx77'") $(has "$last" 'codex "$p"')" "otra si si" "alt+h Codex: al terminar el turno abre un chat nuevo de Codex con el resumen"
+# shellcheck disable=SC2016  # 'codex --no-daemon "$p"' es el texto literal que se busca en el argv
+check_eq "$([ "$NEWCX" != "$CX" ] && echo otra) $(has "$last" "take 'cx77'") $(has "$last" 'codex --no-daemon "$p"')" "otra si si" "alt+h Codex: al terminar el turno abre un chat nuevo de Codex con el resumen"
 # shellcheck disable=SC2016  # jq: los $variables son de jq (--arg), no de bash
 check_eq "$(lab "$NEWCX" bk.provider) $(lab "$NEWCX" bk.account) $(st -r --arg t "$NEWCX" '.terms[$t].cwd')" "codex perso $REPO" "alt+h Codex: el chat nuevo es de Codex, con la misma cuenta y en la misma carpeta"
 check_eq "$(log | grep -c "kill $CX")" "1" "alt+h Codex (cerrar): el chat viejo se cierra cuando abre el nuevo"

@@ -14,7 +14,7 @@ B="$ROOT/bin/bk"
 cmd() { "$B" _agent_cmd "$@"; }
 
 check_eq "$("$B" codex | grep -c ': falta$')" "3" "sin instalar: los tres faltan"
-check_eq "$(cmd implementer codex gpt-6.2-sol 'x')" "codex -m gpt-6.2-sol 'x'" "sin el perfil instalado, codex sin -p"
+check_eq "$(cmd implementer codex gpt-6.2-sol 'x')" "codex --no-daemon -m gpt-6.2-sol 'x'" "sin el perfil instalado, codex sin -p"
 check_eq "$("$B" --dry-run codex install 2>&1 | sed "s/\x1b\[[0-9;]*m//g"; find "$CODEX_HOME" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l | tr -d ' ')" "(dry-run: copiaría $ROOT/codex/bk-*.config.toml a $CODEX_HOME y registraría el hook de bk en $CODEX_HOME/hooks.json)
 0" "install --dry-run no copia nada ni registra el hook"
 check_eq "$("$B" codex install | grep -c ': instalado$')" "3" "install copia los tres"
@@ -26,10 +26,10 @@ echo '# a mano' >>"$CODEX_HOME/bk-liviano.config.toml"
 check_eq "$("$B" codex | grep bk-liviano)" "bk-liviano.config.toml: desactualizado" "status ve un archivo cambiado"
 check_eq "$("$B" codex install | grep bk-liviano)" "bk-liviano.config.toml: actualizado" "install lo vuelve al del repo"
 
-check_eq "$(cmd implementer codex gpt-6.2-sol 'issue #3 ñ')" "codex -p bk-implementador -m gpt-6.2-sol 'issue #3 ñ'" "implementer: bk-implementador, con acentos"
-check_eq "$(cmd orchestrator codex gpt-6.2-sol x) | $(cmd planner codex m x)" "codex -p bk-orquestador -m gpt-6.2-sol 'x' | codex -p bk-orquestador -m m 'x'" "orchestrator y planner: bk-orquestador"
-check_eq "$(cmd reviewer codex m x) | $(cmd implementer-light codex m x)" "codex -p bk-liviano -m m 'x' | codex -p bk-liviano -m m 'x'" "reviewer e implementer-light: bk-liviano"
-check_eq "$(cmd otro codex m x)" "codex -m m 'x'" "un rol sin perfil: sin -p"
+check_eq "$(cmd implementer codex gpt-6.2-sol 'issue #3 ñ')" "codex --no-daemon -p bk-implementador -m gpt-6.2-sol 'issue #3 ñ'" "implementer: bk-implementador, con acentos"
+check_eq "$(cmd orchestrator codex gpt-6.2-sol x) | $(cmd planner codex m x)" "codex --no-daemon -p bk-orquestador -m gpt-6.2-sol 'x' | codex --no-daemon -p bk-orquestador -m m 'x'" "orchestrator y planner: bk-orquestador"
+check_eq "$(cmd reviewer codex m x) | $(cmd implementer-light codex m x)" "codex --no-daemon -p bk-liviano -m m 'x' | codex --no-daemon -p bk-liviano -m m 'x'" "reviewer e implementer-light: bk-liviano"
+check_eq "$(cmd otro codex m x)" "codex --no-daemon -m m 'x'" "un rol sin perfil: sin -p"
 check_eq "$(cmd implementer claude sonnet x)" "claude --model sonnet 'x'" "claude no cambia"
 
 # Cada perfil es TOML válido y solo con lo que se espera (Codex valida aparte con --strict-config)
@@ -48,7 +48,7 @@ check_eq "$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import acco
 # De punta a punta: bk --dry-run orchestrate en un proyecto que pone el orquestador en codex
 REPO="$TMP/proj"; git init -q -b main "$REPO"; mkdir -p "$REPO/.barrilete"; echo "{}" >"$REPO/.agent-kit.json"; mkdir -p "$REPO/scripts/agents"; : >"$REPO/scripts/agents/guardrails.py"
 echo "orchestrator: codex/gpt-6.2-sol main" >"$REPO/.barrilete/roles.yml"
-check_eq "$(cd "$REPO" && "$B" --dry-run orchestrate 2>&1 | sed -n 's/^  cmd: //p')" "codex -p bk-orquestador -m gpt-6.2-sol '/orchestrate'" "launch (orchestrate --dry-run) le pasa el rol a agent_cmd"
+check_eq "$(cd "$REPO" && "$B" --dry-run orchestrate 2>&1 | sed -n 's/^  cmd: //p')" "codex --no-daemon -p bk-orquestador -m gpt-6.2-sol '/orchestrate'" "launch (orchestrate --dry-run) le pasa el rol a agent_cmd"
 
 echo "1..$N"
 [ "$FAILED" -eq 0 ]
