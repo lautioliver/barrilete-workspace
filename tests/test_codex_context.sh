@@ -3,11 +3,15 @@
 # (CODEX_HOME/sessions/**/rollout-*.jsonl). Sin evidencia suficiente da "desconocido", nunca el de otra sesión.
 # Con una terminal, el de la sesión que el hook de bk registró para esa terminal (BK_AGENT_STATE_DIR/<sesión>.json).
 # Rollouts y estado de prueba en una carpeta temporal: no toca ~/.codex ni ~/.cache.
+# shellcheck disable=SC2319  # tap_check recibe $? de la aserción inmediata ([ / [[)
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
+# shellcheck disable=SC1091  # tap.sh se carga al correr
 . "$ROOT/scripts/agents/tap.sh"
 tap_begin "tests/test_codex_context.sh"
-TMP=$(mktemp -d); tap_at_exit 'rm -rf "$TMP"'
+TMP=$(mktemp -d)
+# shellcheck disable=SC2016  # se expande al salir, no ahora
+tap_at_exit 'rm -rf "$TMP"'
 export BK_CONTEXT_FILE="$TMP/context"   # el umbral: sin archivo, el por defecto (200k); nunca el de ~/.config
 export CODEX_HOME="$TMP/codex" BK_AGENT_STATE_DIR="$TMP/agents" PYTHONPYCACHEPREFIX="$TMP/pycache"
 mkdir -p "$BK_AGENT_STATE_DIR"

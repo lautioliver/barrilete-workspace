@@ -15,7 +15,7 @@ cmd() { "$B" _agent_cmd "$@"; }
 
 check_eq "$("$B" codex | grep -c ': falta$')" "3" "sin instalar: los tres faltan"
 check_eq "$(cmd implementer codex gpt-6.2-sol 'x')" "codex -m gpt-6.2-sol 'x'" "sin el perfil instalado, codex sin -p"
-check_eq "$("$B" --dry-run codex install 2>&1 | sed "s/\x1b\[[0-9;]*m//g"; ls "$CODEX_HOME" 2>/dev/null | wc -l | tr -d ' ')" "(dry-run: copiaría $ROOT/codex/bk-*.config.toml a $CODEX_HOME y registraría el hook de bk en $CODEX_HOME/hooks.json)
+check_eq "$("$B" --dry-run codex install 2>&1 | sed "s/\x1b\[[0-9;]*m//g"; find "$CODEX_HOME" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l | tr -d ' ')" "(dry-run: copiaría $ROOT/codex/bk-*.config.toml a $CODEX_HOME y registraría el hook de bk en $CODEX_HOME/hooks.json)
 0" "install --dry-run no copia nada ni registra el hook"
 check_eq "$("$B" codex install | grep -c ': instalado$')" "3" "install copia los tres"
 for f in "$ROOT"/codex/bk-*.config.toml; do
