@@ -348,7 +348,9 @@ uso: bk account [--json]              las cuentas (● con sesión iniciada) y l
      bk account use <nombre> [--relaunch]   usarla en esta sesión: lo que lances desde acá
                                        (agentes, chats) corre con ella. --relaunch: el chat principal
                                        también, retomando la misma conversación
-                                       (con Herdr, para el espacio del proyecto de acá; es lo que hace
+                                       (con Herdr, para el espacio del proyecto de acá, con su propio
+                                       proveedor: un chat de Codex vuelve con codex resume, y si la cuenta
+                                       no es de su proveedor o no hay conversación que retomar, no lo toca; es lo que hace
                                        un clic en el panel Cuentas, el clic en la cuenta de la barra)
                                        --relaunch --terminal tX (Herdr): ese chat de Claude, en su lugar
      bk account use default [claude|codex]   volver a la de siempre
@@ -411,7 +413,7 @@ account_use() {
       # --terminal (el panel Cuentas): ese chat, en su misma terminal; si no se puede, la cuenta cambió igual
       [[ " ${provs[*]} " == *" claude "* ]] && { hd_relaunch "$term" "$name" || true; }
     elif [ "$relaunch" = 1 ]; then
-      [[ " ${provs[*]} " == *" claude "* ]] && hd_relaunch_chat "$s"
+      hd_relaunch_chat "$s" "${provs[*]}"
     else
       info "el chat del espacio sigue con la anterior hasta relanzarlo (bk account use $name --relaunch)"
     fi
