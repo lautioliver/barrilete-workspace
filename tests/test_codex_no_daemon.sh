@@ -5,7 +5,7 @@
 # servidor corre dentro del proceso del chat y el hook ve su terminal. Acá se mira cada lugar desde donde bk abre
 # Codex: el chat (Herdr y tmux), el chat nuevo de alt+h (Herdr y tmux), los agentes y el ayudante.
 # Herdr, tmux y codex son falsos; HOME, el estado y los resúmenes viven en una carpeta temporal.
-# shellcheck disable=SC2319  # tap_check recibe $? de la aserción inmediata ([ / [[)
+# shellcheck disable=SC2319,SC2016  # tap_check recibe $? de la aserción inmediata; las comillas simples son texto literal
 set -u
 exec </dev/null   # bk chat pregunta el proveedor si ve una terminal
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
