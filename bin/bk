@@ -61,7 +61,8 @@ uso: bk [comando] [--dry-run]
   chat --desde N    seguir en un chat nuevo desde el resumen del workspace N (misma carpeta y cuenta; alt+n también)
   handoff [N]       pedirle al chat del workspace N (o de este) el resumen para seguir; --listos: los que hay
                     Vale para chats de Claude Code y de Codex: el chat nuevo es del mismo proveedor, misma
-                    carpeta y cuenta, y arranca con la plantilla de bk handoff
+                    carpeta y cuenta, y arranca con la plantilla de bk handoff. Codex necesita el hook de bk
+                    (hooks/codex_handoff.py) en ~/.codex/hooks.json; sin él, bk lo dice y no pide el resumen
   context [n|default]  con cuánto contexto un chat deja su resumen y sigue en uno nuevo (200k por defecto; el
                     aviso ámbar sale en 3/4). bk context 300k lo cambia para todos los chats. En alt+h: «Umbral»
                     cuando el chat lo guarda, el chat nuevo se abre solo (si lo pidió el aviso de contexto: un
@@ -1319,7 +1320,12 @@ cmd_handoff() {
     [ -n "$pane" ] || die "no encontré el chat de $s (si hay un agente en su lugar, alt+q lo devuelve)"
   fi
   read -r sid st < <(pane_sid "$pane"; echo)
-  case "$sid" in ""|bk-*) die "no sé qué sesión de Claude corre en el chat de $s" ;; esac
+  case "$sid" in ""|bk-*)
+    # Un chat de Codex sin el hook de bk (hooks/codex_handoff.py en ~/.codex/hooks.json) no deja su sesión registrada
+    [ "$(hd_label "$pane" bk.provider 2>/dev/null)" != codex ] \
+      || die "no sé qué sesión de Codex corre en el chat de $s: falta el hook de bk en ~/.codex/hooks.json (ver README, alt+h)"
+    die "no sé qué sesión de Claude corre en el chat de $s" ;;
+  esac
   # --cerrar (solo con Herdr): cuando el chat nuevo abra, este se cierra (bk handoff --listo lo lee)
   if [ "${cerrar:-0}" = 1 ]; then
     local hdir; hdir=$(python3 "$WS/lib/handoff.py" dir); mkdir -p "$hdir" && printf '%s\n' "$pane" >"$hdir/$sid.cerrar"
