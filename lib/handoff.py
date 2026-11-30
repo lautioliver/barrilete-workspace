@@ -280,8 +280,9 @@ def main(argv):
         m = find(argv[1])
         if not m:
             sys.exit(1)
-        print("\t".join([m["sid"], m.get("cwd") or "", m.get("account") or "default", m.get("session") or "",
-                          m.get("provider") or "claude"]))
+        # «session» va al final: es lo único que puede venir vacío, y `read` con IFS de tab junta los tabs seguidos
+        print("\t".join([m["sid"], m.get("cwd") or "", m.get("account") or "default",
+                          m.get("provider") or "claude", m.get("session") or ""]))
     elif cmd == "take" and len(argv) > 1:
         text = take(argv[1])
         if text is None:

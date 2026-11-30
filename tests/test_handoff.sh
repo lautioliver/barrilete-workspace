@@ -43,7 +43,7 @@ printf '# Seguir desde ws 5: acentos ñ y `backticks` $(no) "comillas"\n- línea
 python3 - "$TMP/h/s-rojo.json" <<'PY'
 import json, sys; p = sys.argv[1]; m = json.load(open(p)); m.update(ws="5", session="bk-proj-3", name="mejoras"); json.dump(m, open(p, "w"))
 PY
-check_eq "$(python3 "$H" find s-rojo | cut -f1,2,3,4)" "s-rojo	$REPO	default	bk-proj-3" "find por sesión de Claude: sid, carpeta, cuenta y workspace"
+check_eq "$(python3 "$H" find s-rojo | cut -f1,2,3,5)" "s-rojo	$REPO	default	bk-proj-3" "find por sesión de Claude: sid, carpeta, cuenta y workspace"
 check_eq "$(python3 "$H" find 5 | cut -f1)" "s-rojo" "find por número de workspace"
 check_eq "$(python3 "$H" find 'ws 5' | cut -f1)" "s-rojo" "find con «ws 5»"
 check_eq "$(python3 "$H" find bk-proj-3 | cut -f1)" "s-rojo" "find por nombre de la sesión de tmux"
@@ -74,6 +74,16 @@ python3 "$H" pedido --sid s-cta2 --cwd "$REPO" >/dev/null; printf 'x\n' >"$TMP/h
 sed -i '' 's/"account": "default"/"account": "otra"/' "$TMP/h/s-cta2.json"
 check_eq "$(bk --dry-run chat --desde s-cta2 | cut -f3)" "otra" "--desde usa la cuenta del chat viejo"
 check_eq "$(BK_ACCOUNT=default bk --dry-run chat --desde s-cta2 | cut -f3)" "default" "bk --account X chat --desde: manda la que pediste"
+
+# Un resumen de Codex sin workspace viejo (sin «session»): el campo vacío no corre a los demás (#88)
+python3 "$H" pedido --sid s-cod --cwd "$REPO" >/dev/null; printf 'x\n' >"$TMP/h/s-cod.md"
+python3 - "$TMP/h/s-cod.json" <<'PY2'
+import json, sys; p = sys.argv[1]; m = json.load(open(p)); m["provider"] = "codex"; m.pop("session", None); json.dump(m, open(p, "w"))
+PY2
+cmd=$(bk --dry-run chat --desde s-cod | cut -f4)
+has "$cmd" "codex" "--desde un resumen de Codex sin session: abre codex"
+case "$cmd" in *claude*) bad "--desde un resumen de Codex sin session no abre claude" ;; *) ok "--desde un resumen de Codex sin session no abre claude" ;; esac
+rm -f "$TMP/h/s-cod".*
 
 # Viejos sin resumen: se borran a las dos semanas
 python3 "$H" pedido --sid s-viejo --cwd "$REPO" >/dev/null
