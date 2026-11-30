@@ -84,6 +84,20 @@ tap_run out 0 "$ROOT/bin/bk" --dry-run chat --desde cx85
 [[ "$out" == *'exec codex --no-daemon "$p" || exec codex --no-daemon'* ]]
 tap_check $? "herdr: el chat nuevo de alt+h abre codex --no-daemon" "$out"
 
+# un proveedor que no está en la lista no abre una terminal sin nada que correr: falla y lo dice. bk chat ya lo
+# frenaba; bk solo, en un proyecto sin chat todavía, abría `env` sin comando y salía con 0
+tap_run out 0 git init -q -b main "$TMP/otro"
+tap_run out 0 git -C "$TMP/otro" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+n=$(jq '.terms | length' "$HD_FAKE/state.json")
+cd "$TMP/otro" || exit 1
+export BK_CHAT_PROVIDER=xyz
+tap_run out 1 "$ROOT/bin/bk"
+unset BK_CHAT_PROVIDER
+cd "$REPO" || exit 1
+tap_run argv 0 jq '.terms | length' "$HD_FAKE/state.json"
+[ "$argv" = "$n" ] && [[ "$out" == *xyz* ]]
+tap_check $? "herdr: BK_CHAT_PROVIDER=xyz falla sin abrir una terminal" "$out · terminales: $n → $argv"
+
 # --- tmux ---
 export BK_BACKEND=tmux
 : >"$TMP/tmux.log"
