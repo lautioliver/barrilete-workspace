@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# #85: bk abre Codex con --no-daemon. Codex 0.172 corre los hooks dentro de su daemon compartido (codex app-server
+# --managed-daemon), con el entorno de la terminal desde la que arrancó el daemon: el hook de bk
+# (hooks/codex_handoff.py) registraba la sesión en otra terminal y alt+h no la encontraba. Con --no-daemon el
+# servidor corre dentro del proceso del chat y el hook ve su terminal. Acá se mira cada lugar desde donde bk abre
+# Codex: el chat (Herdr y tmux), el chat nuevo de alt+h (Herdr y tmux), los agentes y el ayudante.
+# Herdr, tmux y codex son falsos; HOME, el estado y los resúmenes viven en una carpeta temporal.
+# shellcheck disable=SC2319  # tap_check recibe $? de la aserción inmediata ([ / [[)
+set -u
+exec </dev/null   # bk chat pregunta el proveedor si ve una terminal
+HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
+# shellcheck disable=SC1091  # tap.sh se carga al correr
+. "$ROOT/scripts/agents/tap.sh"
+tap_begin "tests/test_codex_no_daemon.sh"
+TMP=$(mktemp -d); TMP=$(cd "$TMP" && pwd -P)
+# shellcheck disable=SC2016  # se expande al salir, no ahora
+tap_at_exit 'rm -rf "$TMP"'
+unset TMUX TMUX_PANE HC_TERMINAL_ID BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_ACCOUNT_CODEX CLAUDE_CONFIG_DIR CODEX_HOME \
+      BK_PROJECT BK_WS_NAME BK_SESSION BK_CHAT_PROVIDER WS_CHAT_CMD WS_CHAT_PROVIDER WS_SESSION BK_ACCOUNTS_DIR \
+      BK_TASK_DIR BK_HC BK_HERDR_APP HERDR_APP_HOME BK_HD_IDS_LOCK WORKTREE_LOCK_AGENT WORKTREE_LOCK_PID
+export HOME="$TMP/home" XDG_STATE_HOME="$TMP/state" XDG_CACHE_HOME="$TMP/cache" XDG_CONFIG_HOME="$TMP/config" \
+       BK_FORCE=1 BK_BOT=0 PYTHONPYCACHEPREFIX="$TMP/pycache" HD_FAKE="$TMP/hd" BK_HANDOFF_DIR="$TMP/handoff" \
+       BK_HERDR_WAIT=1 BK_HERDR_OPEN="touch $TMP/opened" BK_AGENT_STATE_DIR="$TMP/agents"
+mkdir -p "$HOME" "$TMP/fake" "$HD_FAKE" "$BK_HANDOFF_DIR" "$BK_AGENT_STATE_DIR"
+printf '#!/bin/sh\nexec python3 "%s/herdr_fake.py" app "$@"\n' "$HERE" >"$TMP/fake/herdr-app"
+printf '#!/bin/sh\nexec python3 "%s/herdr_fake.py" hc "$@"\n' "$HERE" >"$TMP/fake/hc"
+# tmux falso: anota cada llamada (argumentos separados por tab), no hay sesiones y lo que crea es el pane %1
+cat >"$TMP/fake/tmux" <<EOF
+#!/bin/sh
+printf '%s\t' "\$@" >>"$TMP/tmux.log"; printf '\n' >>"$TMP/tmux.log"
+case "\$1" in
+  has-session) exit 1 ;;
+  new-session|new-window|split-window) echo %1 ;;
+esac
+exit 0
+EOF
+# codex falso: anota sus argumentos, uno por línea
+printf '#!/bin/sh\nprintf "%%s\\n" "$@" >"%s/codex.args"\n' "$TMP" >"$TMP/fake/codex"
+for b in claude gh open; do printf '#!/bin/sh\nexit 0\n' >"$TMP/fake/$b"; done
+chmod +x "$TMP/fake"/*
+export PATH="$TMP/fake:$PATH"
+out=""; argv=""                         # los asigna tap_run
+
+REPO="$TMP/proj"
+tap_run out 0 git init -q -b main "$REPO"
+tap_run out 0 git -C "$REPO" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+cd "$REPO" || exit 1
+
+# un resumen de Codex listo para seguir (lo que deja alt+h): bk chat --desde cx85 abre el chat nuevo
+printf '# Seguir desde cx85: prueba\n' >"$BK_HANDOFF_DIR/cx85.md"
+printf '{"provider": "codex", "cwd": "%s", "account": "default", "session": "proj"}' "$REPO" >"$BK_HANDOFF_DIR/cx85.json"
+
+# --- Herdr ---
+export BK_BACKEND=herdr
+tap_run out 0 "$ROOT/bin/bk" chat --proveedor codex
+tap_run argv 0 jq -r '.terms[] | .argv | join(" ")' "$HD_FAKE/state.json"
+[[ "$argv" == *"codex --no-daemon"* ]]
+tap_check $? "herdr: bk chat --proveedor codex abre codex --no-daemon" "$argv"
+tap_run out 0 "$ROOT/bin/bk" --dry-run chat --desde cx85
+[[ "$out" == *'exec codex --no-daemon "$p" || exec codex --no-daemon'* ]]
+tap_check $? "herdr: el chat nuevo de alt+h abre codex --no-daemon" "$out"
+
+# --- tmux ---
+export BK_BACKEND=tmux
+: >"$TMP/tmux.log"
+export BK_CHAT_PROVIDER=codex
+tap_run out 0 "$ROOT/bin/bk" chat
+unset BK_CHAT_PROVIDER
+tap_run argv 0 awk -F'\t' '$1 == "new-session" || $1 == "new-window" { print $(NF-1); exit }' "$TMP/tmux.log"
+[ "$argv" = "codex --no-daemon; exec \$SHELL" ]
+tap_check $? "tmux: bk chat con codex abre codex --no-daemon" "$argv"
+tap_run out 0 "$ROOT/bin/bk" --dry-run chat --desde cx85
+[[ "$out" == *'&& codex --no-daemon "$p" || codex --no-daemon'* ]]
+tap_check $? "tmux: el chat nuevo de alt+h abre codex --no-daemon" "$out"
+
+# --- agentes (bk run) y el ayudante ---
+tap_run out 0 "$ROOT/bin/bk" _agent_cmd "" codex gpt-x "hacé algo"
+[[ "$out" == "codex --no-daemon -m gpt-x "* ]]
+tap_check $? "bk run: un agente codex abre codex --no-daemon" "$out"
+tap_run out 0 "$ROOT/bin/bk" _ayuda
+tap_run argv 0 head -1 "$TMP/codex.args"
+[ "$argv" = "--no-daemon" ]
+tap_check $? "el ayudante abre codex --no-daemon" "$argv"
+
+tap_done
