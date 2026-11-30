@@ -179,7 +179,7 @@ hd_chat() {
     *) account_provider=""; CTA=() ;;
   esac
   if [ -z "$launch" ]; then
-    case "$provider" in cc) launch=claude ;; codex) launch=$(codex_launch) ;; agy) launch=agy ;; cursor) launch=cursor-agent ;; esac
+    case "$provider" in cc) launch=claude ;; codex) launch=$(codex_launch chat) ;; agy) launch=agy ;; cursor) launch=cursor-agent ;; esac
     # fuera de la lista no hay qué abrir: sin esto, Herdr abría `env` solo y bk salía con 0
     [ -n "$launch" ] || { bad_chat_provider "$provider"; exit 1; }
   fi
@@ -190,7 +190,8 @@ hd_chat() {
     t=$(hd_open_tab "$space" "$tab" "$dir" \
           env BK_BACKEND=herdr "BK_PROJECT=$top" "${envv[@]+"${envv[@]}"}" bash -c "$WS_CHAT_CMD") || exit 1
   else
-    # $launch sin comillas: sale de la lista fija de arriba (codex puede llevar --no-daemon, codex_launch en bin/bk)
+    # $launch sin comillas: sale de la lista fija de arriba (codex puede llevar --no-daemon y --add-dir <carpeta>;
+    # codex_launch en bin/bk solo pasa una carpeta sin espacios ni caracteres de shell, así no se parte ni se expande)
     # shellcheck disable=SC2086
     t=$(hd_open_tab "$space" "$tab" "$dir" \
           env BK_BACKEND=herdr "BK_PROJECT=$top" "${envv[@]+"${envv[@]}"}" $launch) || exit 1
@@ -358,7 +359,7 @@ hd_chat_from() {
   # con exec, claude queda al frente de la terminal: Herdr lo ve como agente y no como el bash de -c
   HD_PROVIDER="$provider"
   if [ "$provider" = codex ]; then
-    local cx; cx=$(codex_launch)
+    local cx; cx=$(codex_launch chat)
     WS_CHAT_CMD="p=\$(python3 $(sq "$WS/lib/handoff.py") take $(sq "$sid")) && exec $cx \"\$p\" || exec $cx"
   else
     WS_CHAT_CMD="p=\$(python3 $(sq "$WS/lib/handoff.py") take $(sq "$sid")) && exec claude -- \"\$p\" || exec claude"

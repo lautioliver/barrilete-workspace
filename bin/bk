@@ -63,7 +63,8 @@ uso: bk [comando] [--dry-run]
                     Vale para chats de Claude Code y de Codex: el chat nuevo es del mismo proveedor, misma
                     carpeta y cuenta, y arranca con la plantilla de bk handoff. Codex necesita el hook de bk
                     (hooks/codex_handoff.py) en ~/.codex/hooks.json: lo registra bk codex install; sin él, bk lo
-                    dice y no pide el resumen. bk abre Codex con --no-daemon, así el hook ve la terminal del chat;
+                    dice y no pide el resumen. bk abre Codex con --no-daemon, así el hook ve la terminal del chat, y
+                    el chat, con --add-dir de la carpeta de resúmenes, así lo guarda sin pedir permiso;
                     un codex abierto a mano usa el daemon de Codex y alt+h no encuentra su sesión
   context [n|default]  con cuánto contexto un chat deja su resumen y sigue en uno nuevo (200k por defecto; el
                     aviso ámbar sale en 3/4). bk context 300k lo cambia para todos los chats. En alt+h: «Umbral»
@@ -1243,7 +1244,7 @@ chat_from() {
   local chat_provider="$provider"; [ "$chat_provider" = claude ] && chat_provider=cc
   WS_SESSION="$base-$k" WS_NOSWITCH=1 BK_ACCOUNT="$acct" WS_CHAT_PROVIDER="$chat_provider"
   if [ "$provider" = codex ]; then
-    local cx; cx=$(codex_launch)
+    local cx; cx=$(codex_launch chat)
     WS_CHAT_CMD="p=\$(python3 $(sq "$WS/lib/handoff.py") take $(sq "$sid")) && $cx \"\$p\" || $cx"
   else
     WS_CHAT_CMD="p=\$(python3 $(sq "$WS/lib/handoff.py") take $(sq "$sid")) && claude -- \"\$p\" || claude"
@@ -1397,15 +1398,30 @@ chat_branch_wt() {
 # anterior que no conoce la opción la rechazaría y no abriría: ahí va sin ella (lo dice su --help). La ayuda va a
 # una variable y no a una pipe con grep -q: si grep cerrara la pipe antes, codex moriría con SIGPIPE y, con
 # pipefail, bk lo abriría sin la opción. Cada llamada corre codex --help: quien lo use dos veces, que lo guarde.
+# codex_launch chat: además, --add-dir de la carpeta de resúmenes (#90). alt+h le pide al chat que guarde ahí el
+# resumen, fuera del sandbox de Codex, y sin la opción frenaba a pedir permiso. Solo los chats: los agentes (bk run)
+# y el ayudante no la reciben. Solo esa carpeta, solo si su --help la ofrece y solo si la ruta no tiene espacios ni
+# caracteres de shell (el comando se parte en palabras, $launch en hd_chat): si no, avisa y Codex pide permiso.
 codex_launch() {
-  local h; h=$(codex --help 2>/dev/null) || true
-  case "$h" in *--no-daemon*) echo "codex --no-daemon" ;; *) echo codex ;; esac
+  local h c=codex hdir
+  h=$(codex --help 2>/dev/null) || true
+  case "$h" in *--no-daemon*) c+=" --no-daemon" ;; esac
+  if [ "${1:-}" = chat ]; then
+    case "$h" in *--add-dir*)
+      hdir=$(python3 "$WS/lib/handoff.py" dir 2>/dev/null) || hdir=""
+      if [[ ! "$hdir" =~ ^/[A-Za-z0-9._/-]+$ ]]; then
+        info "la carpeta de resúmenes ($hdir) tiene espacios o caracteres raros: Codex va a pedir permiso para guardar el resumen" >&2   # stderr: la salida es el comando
+      # la carpeta se crea antes (no en --dry-run): es donde Codex va a escribir, y así la ruta existe al abrirlo
+      elif [ "${DRY:-0}" = 1 ] || mkdir -p "$hdir" 2>/dev/null; then c+=" --add-dir $hdir"; fi ;;
+    esac
+  fi
+  echo "$c"
 }
 
 # chat_provider_cmd <nombre>: el comando que abre cada proveedor del chat. Lista cerrada, para no evaluar texto
 # ingresado; otro nombre falla.
 chat_provider_cmd() {
-  case "$1" in agy) echo agy ;; codex) codex_launch ;; cc|claude) echo claude ;; cursor) echo cursor-agent ;; *) return 1 ;; esac
+  case "$1" in agy) echo agy ;; codex) codex_launch chat ;; cc|claude) echo claude ;; cursor) echo cursor-agent ;; *) return 1 ;; esac
 }
 
 bad_chat_provider() {
