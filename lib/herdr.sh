@@ -356,7 +356,8 @@ hd_chat_from() {
   # con exec, claude queda al frente de la terminal: Herdr lo ve como agente y no como el bash de -c
   HD_PROVIDER="$provider"
   if [ "$provider" = codex ]; then
-    WS_CHAT_CMD="p=\$(python3 $(sq "$WS/lib/handoff.py") take $(sq "$sid")) && exec $(codex_launch) \"\$p\" || exec $(codex_launch)"
+    local cx; cx=$(codex_launch)
+    WS_CHAT_CMD="p=\$(python3 $(sq "$WS/lib/handoff.py") take $(sq "$sid")) && exec $cx \"\$p\" || exec $cx"
   else
     WS_CHAT_CMD="p=\$(python3 $(sq "$WS/lib/handoff.py") take $(sq "$sid")) && exec claude -- \"\$p\" || exec claude"
   fi

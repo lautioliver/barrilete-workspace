@@ -1243,7 +1243,8 @@ chat_from() {
   local chat_provider="$provider"; [ "$chat_provider" = claude ] && chat_provider=cc
   WS_SESSION="$base-$k" WS_NOSWITCH=1 BK_ACCOUNT="$acct" WS_CHAT_PROVIDER="$chat_provider"
   if [ "$provider" = codex ]; then
-    WS_CHAT_CMD="p=\$(python3 $(sq "$WS/lib/handoff.py") take $(sq "$sid")) && $(codex_launch) \"\$p\" || $(codex_launch)"
+    local cx; cx=$(codex_launch)
+    WS_CHAT_CMD="p=\$(python3 $(sq "$WS/lib/handoff.py") take $(sq "$sid")) && $cx \"\$p\" || $cx"
   else
     WS_CHAT_CMD="p=\$(python3 $(sq "$WS/lib/handoff.py") take $(sq "$sid")) && claude -- \"\$p\" || claude"
   fi
@@ -1393,9 +1394,12 @@ chat_branch_wt() {
 
 # codex_launch: cómo abre bk a Codex. Con --no-daemon (#85): Codex 0.172 corre los hooks en su daemon compartido,
 # con el entorno de la terminal que lo arrancó, y el hook de bk anotaría esa terminal y no la del chat. Un Codex
-# anterior que no conoce la opción la rechazaría y no abriría: ahí va sin ella (lo dice su --help).
+# anterior que no conoce la opción la rechazaría y no abriría: ahí va sin ella (lo dice su --help). La ayuda va a
+# una variable y no a una pipe con grep -q: si grep cerrara la pipe antes, codex moriría con SIGPIPE y, con
+# pipefail, bk lo abriría sin la opción. Cada llamada corre codex --help: quien lo use dos veces, que lo guarde.
 codex_launch() {
-  if codex --help 2>/dev/null | grep -q -- '--no-daemon'; then echo "codex --no-daemon"; else echo codex; fi
+  local h; h=$(codex --help 2>/dev/null) || true
+  case "$h" in *--no-daemon*) echo "codex --no-daemon" ;; *) echo codex ;; esac
 }
 
 # chat_provider_cmd <nombre>: el comando que abre cada proveedor del chat. Lista cerrada, para no evaluar texto
