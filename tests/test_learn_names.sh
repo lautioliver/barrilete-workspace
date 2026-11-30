@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# bk learn y el nombre de cada lección (ws#84): grupos con el mismo tipo y firma en proyectos distintos
+# tienen cada uno su archivo, ninguno pisa a otro (ni a una lección que ya estaba), y la corrida nombra
+# cada propuesta una sola vez. Todo en un HOME y un vault de prueba: no toca tu vault, tu caché ni tu estado.
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
+TMP=$(cd "$(mktemp -d)" && pwd -P)
+cleanup() { rm -rf "$TMP"; }
+# shellcheck disable=SC1091  # tap.sh se carga en tiempo de ejecución
+. "$ROOT/scripts/agents/tap.sh"
+tap_begin "tests/test_learn_names.sh"
+tap_at_exit cleanup
+export HOME="$TMP/home"; mkdir -p "$HOME"
+export BARRILETE_VAULT="$TMP/vault"; AG="$BARRILETE_VAULT/agents"; mkdir -p "$AG/data" "$AG/lessons"
+export BK_LEARN_STATE="$TMP/learn-state.json" BK_LEARN_DIR="$TMP/learn" BK_BACKEND=tmux
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+unset TMUX BK_TASK_DIR BK_RUN_ID BK_LEASE_ID BK_HUMAN
+
+DAY=$(date +%Y-%m-%d); MONTH=${DAY%-*}
+EVENTS="$AG/data/events-$MONTH.jsonl"
+# Tres «¿trabado?» en cada uno de tres proyectos: tres grupos, tres lecciones
+cat >"$TMP/seed.py" <<'PY'
+import json, sys
+path, day = sys.argv[1], sys.argv[2]
+with open(path, "a") as f:
+    for proj in sys.argv[3:]:
+        for i in range(3):
+            f.write(json.dumps({"type": "stale_grave", "sig": "¿trabado?", "project": proj, "day": day,
+                                "ts": f"{day}T10:0{i}:00Z", "model": "-", "role": "-", "session": f"{proj}-{i}",
+                                "detail": "59 min trabajando sin eventos (herramienta: Bash)"}) + "\n")
+PY
+python3 "$TMP/seed.py" "$EVENTS" "$DAY" abra-12 abra-34 abra-37
+printf '%s' '{"offsets": {}, "model": {}, "tools": {}, "plan": {}}' >"$BK_LEARN_STATE"
+
+# Las firmas de las lecciones del vault, una por archivo
+cat >"$TMP/sigs.py" <<'PY'
+import glob, os, re, sys
+for f in sorted(glob.glob(os.path.join(sys.argv[1], "*.md"))):
+    m = re.search(r'^signature:\s*"?(.*?)"?\s*$', open(f, encoding="utf-8").read(), re.M)
+    print(os.path.basename(f), m.group(1) if m else "-")
+PY
+# Los nombres repetidos en la lista de propuestas de la marca (vacío si no hay)
+cat >"$TMP/dups.py" <<'PY'
+import collections, json, sys
+props = json.load(open(sys.argv[1])).get("propuestas", [])
+print(" ".join(sorted(n for n, c in collections.Counter(props).items() if c > 1)))
+PY
+
+tap_run out 0 python3 "$ROOT/lib/learn.py" --run r-nombres
+run_out=$out
+tap_run sigs 0 python3 "$TMP/sigs.py" "$AG/lessons"
+
+n=0; for p in abra-12 abra-34 abra-37; do case "$sigs" in *"stale_grave::¿trabado?::$p"*) n=$((n+1)) ;; esac; done
+[ "$n" = 3 ]; tap_check $? "cada proyecto con la misma firma tiene su propia lección" "firmas: $sigs"
+
+files=$(printf '%s\n' "$sigs" | grep -c .)
+[ "$files" = 3 ]; tap_check $? "ningún grupo pisa el archivo de otro" "archivos: $sigs"
+
+tap_run dups 0 python3 "$TMP/dups.py" "$BK_LEARN_DIR/runs/r-nombres.json"
+[ -z "$dups" ]; tap_check $? "la marca nombra cada propuesta una sola vez" "repetidas: $dups"
+
+line=$(printf '%s\n' "$run_out" | grep '^resultado:')
+names=${line#*(}; names=${names%%)*}
+rep=$(printf '%s\n' "${names//, /$'\n'}" | sort | uniq -d)
+[[ "$line" == *"3 propuestas nuevas"* && -z "$rep" ]]; tap_check $? "resultado nombra cada propuesta una sola vez" "$line"
+
+named=0; for p in abra-12 abra-34 abra-37; do case "$sigs" in *"$p"*".md stale_grave::¿trabado?::$p"*) named=$((named+1)) ;; esac; done
+[ "$named" = 3 ]; tap_check $? "el nombre de una lección trabada dice su proyecto" "archivos: $sigs"
+
+# Una lección que ya estaba, con el nombre que daría la firma pero de otro grupo, no se pisa
+rm -rf "$AG/lessons" "$BK_LEARN_DIR"; mkdir -p "$AG/lessons"
+: >"$EVENTS"; python3 "$TMP/seed.py" "$EVENTS" "$DAY" abra-34
+printf '%s' '{"offsets": {}, "model": {}, "tools": {}, "plan": {}}' >"$BK_LEARN_STATE"
+OLD="$AG/lessons/trabado-abra-34.md"
+printf -- '---\nstatus: accepted\ntype: verify_fail\nsignature: "verify_fail::otra::abra-34"\n---\n# a mano\n' >"$OLD"
+tap_run out 0 python3 "$ROOT/lib/learn.py" --run r-viejo
+old=$(<"$OLD")
+[[ "$old" == *"status: accepted"* && "$old" == *"verify_fail::otra::abra-34"* ]]
+tap_check $? "learn no pisa una lección que ya estaba con ese nombre" "$old"
+tap_run sigs 0 python3 "$TMP/sigs.py" "$AG/lessons"
+[[ "$sigs" == *"stale_grave::¿trabado?::abra-34"* ]]
+tap_check $? "la lección nueva va a otro archivo si el nombre está tomado" "archivos: $sigs"
+
+tap_done
