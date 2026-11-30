@@ -34,12 +34,26 @@ case "\$1" in
 esac
 exit 0
 EOF
-# codex falso: anota sus argumentos, uno por línea. Su --help ofrece --no-daemon salvo que exista codex-viejo
-# (un Codex anterior, que no la conoce: bk no se la pasa, porque rechazaría el argumento y el chat no abriría)
+# codex falso: anota sus argumentos, uno por línea, y cada --help en help.log. Su --help ofrece --no-daemon salvo
+# que exista codex-viejo (un Codex anterior, que no la conoce: bk no se la pasa, porque rechazaría el argumento y
+# el chat no abriría); con codex-ayuda-larga, la ayuda sigue con 1 MB de texto (más que el buffer de una pipe).
+# Al abrir corre el hook de bk (hooks/codex_handoff.py) como Codex 0.172: con --no-daemon, en su propio proceso y
+# con su entorno; sin la opción, en el daemon compartido, con el entorno de la terminal que lo arrancó (w-daemon).
 cat >"$TMP/fake/codex" <<EOF
 #!/bin/sh
-if [ "\$1" = --help ]; then [ -e "$TMP/codex-viejo" ] || echo "      --no-daemon"; exit 0; fi
+if [ "\$1" = --help ]; then
+  echo help >>"$TMP/help.log"
+  [ -e "$TMP/codex-viejo" ] || echo "      --no-daemon"
+  # exec: el que escribe es el mismo proceso de codex, y si la pipe se cierra recibe SIGPIPE como el real
+  [ -e "$TMP/codex-ayuda-larga" ] && exec head -c 1048576 /dev/zero
+  exit 0
+fi
 printf '%s\n' "\$@" >"$TMP/codex.args"
+ev='{"session_id": "cxnd", "hook_event_name": "SessionStart", "cwd": "/tmp"}'
+case " \$* " in
+  *" --no-daemon "*) printf '%s' "\$ev" | python3 "$ROOT/hooks/codex_handoff.py" ;;
+  *) printf '%s' "\$ev" | HC_TERMINAL_ID=w-daemon TMUX_PANE= python3 "$ROOT/hooks/codex_handoff.py" ;;
+esac
 EOF
 for b in claude gh open; do printf '#!/bin/sh\nexit 0\n' >"$TMP/fake/$b"; done
 chmod +x "$TMP/fake"/*
@@ -87,10 +101,33 @@ tap_check $? "tmux: el chat nuevo de alt+h abre codex --no-daemon" "$out"
 tap_run out 0 "$ROOT/bin/bk" _agent_cmd "" codex gpt-x "hacé algo"
 [[ "$out" == "codex --no-daemon -m gpt-x "* ]]
 tap_check $? "bk run: un agente codex abre codex --no-daemon" "$out"
-tap_run out 0 "$ROOT/bin/bk" _ayuda
+HC_TERMINAL_ID=w-chat tap_run out 0 "$ROOT/bin/bk" _ayuda
 tap_run argv 0 head -1 "$TMP/codex.args"
 [ "$argv" = "--no-daemon" ]
 tap_check $? "el ayudante abre codex --no-daemon" "$argv"
+# lo que arregla #85: el hook de Codex registra la sesión en la terminal desde donde bk lo abrió, no en la del daemon
+tap_run argv 0 jq -r '.pane' "$BK_AGENT_STATE_DIR/cxnd.json"
+[ "$argv" = "w-chat" ]
+tap_check $? "el hook de un codex que abre bk registra la terminal del chat, no la del daemon" "$argv"
+
+# cada comando le pregunta a codex --help una sola vez, aunque lo abra en dos lugares (el resumen y el de respaldo)
+: >"$TMP/help.log"
+tap_run out 0 "$ROOT/bin/bk" --dry-run chat --desde cx85
+tap_run argv 0 wc -l <"$TMP/help.log"
+[ "$argv" -eq 1 ]
+tap_check $? "tmux: el chat nuevo de alt+h mira codex --help una sola vez" "$argv"
+: >"$TMP/help.log"
+BK_BACKEND=herdr tap_run out 0 "$ROOT/bin/bk" --dry-run chat --desde cx85
+tap_run argv 0 wc -l <"$TMP/help.log"
+[ "$argv" -eq 1 ]
+tap_check $? "herdr: el chat nuevo de alt+h mira codex --help una sola vez" "$argv"
+
+# una ayuda más larga que el buffer de una pipe no hace perder la opción
+: >"$TMP/codex-ayuda-larga"
+tap_run out 0 "$ROOT/bin/bk" _agent_cmd "" codex gpt-x "hacé algo"
+rm -f "$TMP/codex-ayuda-larga"
+[[ "$out" == "codex --no-daemon -m gpt-x "* ]]
+tap_check $? "con una ayuda de codex de 1 MB, el agente sigue abriendo codex --no-daemon" "${out:0:80}"
 
 # --- un Codex anterior, sin --no-daemon: bk lo abre como antes ---
 : >"$TMP/codex-viejo"; : >"$TMP/tmux.log"
