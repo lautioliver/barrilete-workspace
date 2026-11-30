@@ -181,4 +181,7 @@ has "$(cat "$ROOT/.claude/skills/orchestrate/SKILL.md")" 'bk learn --run' "/orch
 r=0; grep -qF "sin preguntar" "$ROOT/.claude/skills/orchestrate/SKILL.md" || r=1; tap_check "$r" "/orchestrate lo corre solo, sin preguntar" "falta «sin preguntar» en el skill"
 r=0; grep -qF "resultado:" "$ROOT/.claude/skills/orchestrate/SKILL.md" || r=1; tap_check "$r" "/orchestrate reporta la línea de resultado" "falta «resultado:» en el skill"
 
+r=0; grep -qF "terminal aparte" "$ROOT/.claude/skills/orchestrate/SKILL.md" || r=1; tap_check "$r" "/orchestrate dice que revisar las propuestas se hace en una terminal aparte" "falta «terminal aparte» en el skill"
+r=0; grep -qF "terminal aparte" "$ROOT/README.md" || r=1; tap_check "$r" "el README dice que accept y retire van en una terminal aparte" "falta «terminal aparte» en el README"
+
 tap_done
