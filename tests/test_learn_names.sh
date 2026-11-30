@@ -91,7 +91,7 @@ path, day = sys.argv[1], sys.argv[2]
 with open(path, "a") as f:
     for proj in ("demo-a", "demo-b"):
         for i in range(3):
-            f.write(json.dumps({"type": "verify_fail", "sig": "red.sh falla", "project": proj, "day": day,
+            f.write(json.dumps({"type": "contract_escalate", "sig": "escaló", "project": proj, "day": day,
                                 "ts": f"{day}T11:0{i}:00Z", "model": "-", "role": "-", "session": f"{proj}-{i}",
                                 "detail": "red.sh terminó con error"}) + "\n")
 PY2
@@ -99,9 +99,9 @@ python3 "$TMP/seed2.py" "$EVENTS" "$DAY"
 printf '%s' '{"offsets": {}, "model": {}, "tools": {}, "plan": {}}' >"$BK_LEARN_STATE"
 tap_run out 0 python3 "$ROOT/lib/learn.py" --run r-firma
 tap_run sigs 0 python3 "$TMP/sigs.py" "$AG/lessons"
-[[ "$sigs" == *"verify_fail::red.sh falla::demo-a"* && "$sigs" == *"verify_fail::red.sh falla::demo-b"* ]]
+[[ "$sigs" == *"contract_escalate::escaló::demo-a"* && "$sigs" == *"contract_escalate::escaló::demo-b"* ]]
 tap_check $? "la misma firma en dos proyectos deja dos lecciones" "archivos: $sigs"
-[[ "$sigs" == *"-demo-b.md verify_fail::red.sh falla::demo-b"* ]]
+[[ "$sigs" == *"-demo-b.md contract_escalate::escaló::demo-b"* ]]
 tap_check $? "la segunda lección con la misma firma lleva su proyecto en el nombre" "archivos: $sigs"
 
 # Un proyecto sin nombre («?», un evento sin cwd) o muy largo: el nombre lo dice y no pasa de 60 caracteres
@@ -114,7 +114,7 @@ path, day = sys.argv[1], sys.argv[2]
 with open(path, "a") as f:
     for proj in sys.argv[3:]:
         for i in range(3):
-            f.write(json.dumps({"type": "verify_fail", "sig": "red.sh falla", "project": proj, "day": day,
+            f.write(json.dumps({"type": "contract_escalate", "sig": "escaló", "project": proj, "day": day,
                                 "ts": f"{day}T12:0{i}:00Z", "model": "-", "role": "-", "session": f"x{i}",
                                 "detail": "red.sh terminó con error"}) + "\n")
 PY3
@@ -122,7 +122,7 @@ python3 "$TMP/seed3.py" "$EVENTS" "$DAY" demo-a "?" "$LONG"
 printf '%s' '{"offsets": {}, "model": {}, "tools": {}, "plan": {}}' >"$BK_LEARN_STATE"
 tap_run out 0 python3 "$ROOT/lib/learn.py" --run r-raros
 tap_run sigs 0 python3 "$TMP/sigs.py" "$AG/lessons"
-[[ "$sigs" == *"-sin-proyecto.md verify_fail::red.sh falla::?"* ]]
+[[ "$sigs" == *"-sin-proyecto.md contract_escalate::escaló::?"* ]]
 tap_check $? "una lección sin proyecto lo dice en el nombre" "archivos: $sigs"
 long=0; while read -r f _; do long=$((long + (${#f} > 63))); done <<<"$sigs"
 r=0; [ "$long" = 0 ] || r=1; tap_check "$r" "ningún nombre de lección pasa de 60 caracteres" "archivos: $sigs"

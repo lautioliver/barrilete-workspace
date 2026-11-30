@@ -522,7 +522,7 @@ veces. `bk --dry-run routing dispatch|outcome` solo valida; `bk --dry-run routin
 
 `lib/learn.py` lee los transcripts y registra desvíos en el vault de Obsidian (`~/Documents/Obsidian Vault/agents`):
 barandas, verificaciones fallidas, contratos de subagentes (patrones automáticos) y tus correcciones, rechazos
-e interrupciones (para leer en el resumen del día). Un patrón repetido ≥3 veces en 14 días propone una lección,
+e interrupciones (para leer en el resumen del día). Un patrón repetido ≥3 veces en 14 días propone una lección (salvo el ruido que se cuenta más abajo),
 una por tipo, firma y proyecto, cada una en su archivo (`agents/lessons/<nombre>.md`): el nombre sale del tipo y la
 firma (el de una trabada, del proyecto: `trabado-<proyecto>`; sin proyecto, `sin-proyecto`), y si ya está tomado
 lleva el proyecto al final y después un número; no pasa de 60 caracteres y nunca pisa otra lección (tests:
@@ -537,6 +537,14 @@ nuevos); sin `--run`, la corrida es manual y sin id: `learn` no toma `BK_RUN_ID`
 `~/.local/state/bk/learn/runs/<id>.json`, o `BK_LEARN_DIR`) y cada lección nueva trae `run:` y `origin: auto`. Un
 `flock` (`learn/lock`) cubre todo lo que reescribe el vault: `learn` que lo encuentra tomado sale con 0 sin hacer nada
 (la próxima retoma desde los offsets) y `accept`/`retire` esperan hasta 10 s. Tests: `tests/test_learn_run.sh`.
+La bandeja se revisa una vez por día (ws#94): `bk monitor`, al abrirse, lanza `bk learn --daily --quiet` en segundo
+plano si la marca `learn/daily.json` no es de hoy (`BK_LEARN_DAILY_OFF=1` la apaga); `learn --daily` repite esa
+comprobación bajo su lock, así que dos monitores abiertos no duplican, y solo deja la marca si terminó bien. Las
+propuestas nuevas salen en *Te esperan*; para mirarlas con una recomendación cada una, pedile a un chat que revise
+`bk lessons`: aceptar o retirar sigue siendo tuyo, en una terminal aparte. No va con `--run` (la diaria es por fecha;
+la corrida del orquestador, por id). `learn` no propone como lección lo que ya cubre otra cosa (`NO_PROPONER` en
+`lib/learn.py`: baranda, hook, verificación fallida y loop); sigue contándose en `agents/patterns.md`. Tests:
+`tests/test_learn_daily.sh`.
 Además, cada desvío de una sesión de un proyecto con el kit, y cada hallazgo de las reviews de los repos de
 `~/.config/bk/retros.json`, va al store de ese proyecto como evento v1 (ADR-007 del kit, `lib/learn_store.py`). Lo
 escribe el `scripts/agents/learning.py` del proyecto, así que el store (`local` o `branch`), el nombre y el validador
