@@ -62,7 +62,8 @@ uso: bk [comando] [--dry-run]
   handoff [N]       pedirle al chat del workspace N (o de este) el resumen para seguir; --listos: los que hay
                     Vale para chats de Claude Code y de Codex: el chat nuevo es del mismo proveedor, misma
                     carpeta y cuenta, y arranca con la plantilla de bk handoff. Codex necesita el hook de bk
-                    (hooks/codex_handoff.py) en ~/.codex/hooks.json; sin él, bk lo dice y no pide el resumen
+                    (hooks/codex_handoff.py) en ~/.codex/hooks.json: lo registra bk codex install; sin él, bk lo
+                    dice y no pide el resumen
   context [n|default]  con cuánto contexto un chat deja su resumen y sigue en uno nuevo (200k por defecto; el
                     aviso ámbar sale en 3/4). bk context 300k lo cambia para todos los chats. En alt+h: «Umbral»
                     cuando el chat lo guarda, el chat nuevo se abre solo (si lo pidió el aviso de contexto: un
@@ -96,7 +97,8 @@ uso: bk [comando] [--dry-run]
   mode <rol>        cómo lo lanza el orquestador: main, bk (ventana propia) o sub (subagente)
   profile [nombre]  perfiles de modelos (normal, barato, a-fondo…): un provider/modelo por rol, para todos los
                     proyectos. set <perfil> <rol> <provider>/<modelo> lo edita; new, rm, edit, off. En alt+k: «Perfil»
-  codex [install]   perfiles de Codex de bk (codex/): install los copia a ~/.codex; sin nada, si están al día.
+  codex [install]   perfiles de Codex de bk (codex/): install los copia a ~/.codex y registra el hook de bk
+                    (hooks/codex_handoff.py) en su hooks.json, sin tocar lo que ya hay; sin nada, si están al día.
                     Un agente codex los usa según su rol (codex -p bk-implementador…)
   ask [tarea "…"]   un trabajo puntual al modelo de una tarea (imagenes e investigar → codex…): corre sin
                     pantalla y devuelve la respuesta y los archivos. set <tarea> <provider>/<modelo> <para qué>, rm
@@ -2072,7 +2074,7 @@ case "${1:-}" in
   profile|perfil) shift; exec python3 "$WS/lib/profiles.py" "$@" ;;
   codex)       shift; CH="${CODEX_HOME:-$HOME/.codex}"
                case "${1:-}" in
-                 install) [ "$DRY" -eq 0 ] || { info "(dry-run: copiaría $WS/codex/bk-*.config.toml a $CH)"; exit 0; }
+                 install) [ "$DRY" -eq 0 ] || { info "(dry-run: copiaría $WS/codex/bk-*.config.toml a $CH y registraría el hook de bk en $CH/hooks.json)"; exit 0; }
                           exec python3 "$WS/lib/codex_profiles.py" install "$WS/codex" "$CH" ;;
                  ""|status) exec python3 "$WS/lib/codex_profiles.py" status "$WS/codex" "$CH" ;;
                  *) die "bk codex [install|status]" ;;

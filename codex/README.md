@@ -3,6 +3,8 @@
 Un perfil por tipo de rol, para gastar menos tokens. `bk codex install` los copia a `$CODEX_HOME` (`~/.codex`) y
 `bk` los usa al lanzar un agente con provider `codex` (`codex -p <perfil> -m <modelo>`): el modelo sigue saliendo
 del perfil de bk o de `roles.yml`; el perfil de Codex pone el resto. A mano: `codex -p bk-liviano`.
+`bk codex install` además registra el hook de handoff (`hooks/codex_handoff.py`) en el `hooks.json` de ese `CODEX_HOME`,
+agregando los eventos que faltan y conservando lo que ya estaba; con `bk codex install` en dry-run solo lo anuncia.
 
 | perfil | roles | qué pone |
 |---|---|---|
