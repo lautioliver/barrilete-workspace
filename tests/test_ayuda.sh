@@ -9,6 +9,7 @@ unset TMUX TMUX_PANE BK_ACCOUNT BK_BACKEND
 export HOME="$TMP/home"; mkdir -p "$HOME" "$TMP/fake" "$TMP/otra"
 cat >"$TMP/fake/codex" <<FAKE
 #!/bin/sh
+[ "\$1" = --help ] && { echo "      --no-daemon"; exit 0; }   # como Codex 0.172: bk se la pasa solo si la ve (#85)
 pwd -P >"$TMP/codex.cwd"; echo "\$#" >"$TMP/codex.argc"
 i=0; for a in "\$@"; do i=\$((i+1)); printf '%s' "\$a" >"$TMP/codex.arg\$i"; done
 FAKE

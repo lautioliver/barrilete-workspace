@@ -17,6 +17,9 @@ for b in app hc; do
   printf '#!/bin/sh\nexec python3 "%s/herdr_fake.py" %s "$@"\n' "$HERE" "$b" >"$TMP/fake/$n"
 done
 for b in tmux gh open; do printf '#!/bin/sh\necho "%s $*" >> "%s/otros.log"\nexit 1\n' "$b" "$TMP" >"$TMP/fake/$b"; done
+# codex falso: su --help ofrece --no-daemon, como Codex 0.172 (bk se la pasa solo si la ve, #85)
+# shellcheck disable=SC2016  # $1 es del codex falso, no de este script
+printf '#!/bin/sh\n[ "$1" = --help ] && echo "      --no-daemon"\nexit 0\n' >"$TMP/fake/codex"
 chmod +x "$TMP/fake"/*; : >"$TMP/otros.log"
 N=0; FAILED=0
 check_eq() { N=$((N+1)); if [ "$1" = "$2" ]; then echo "ok $N - $3"; else echo "not ok $N - $3 (got '$1', want '$2')"; FAILED=$((FAILED+1)); fi; }

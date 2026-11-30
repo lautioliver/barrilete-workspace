@@ -6,8 +6,10 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 TMP=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home" CODEX_HOME="$TMP/codex"; mkdir -p "$HOME"
 unset BK_BACKEND BK_PROJECT
-# codex falso: agent_cmd solo pide que exista
-mkdir -p "$TMP/fake"; printf '#!/bin/sh\nexit 0\n' >"$TMP/fake/codex"; chmod +x "$TMP/fake/codex"; export PATH="$TMP/fake:$PATH"
+# codex falso: agent_cmd pide que exista, y su --help ofrece --no-daemon como Codex 0.172 (#85)
+mkdir -p "$TMP/fake"
+# shellcheck disable=SC2016  # $1 es del codex falso, no de este script
+printf '#!/bin/sh\n[ "$1" = --help ] && echo "      --no-daemon"\nexit 0\n' >"$TMP/fake/codex"; chmod +x "$TMP/fake/codex"; export PATH="$TMP/fake:$PATH"
 N=0; FAILED=0
 check_eq() { N=$((N+1)); if [ "$1" = "$2" ]; then echo "ok $N - $3"; else echo "not ok $N - $3 (got '$1', want '$2')"; FAILED=$((FAILED+1)); fi; }
 B="$ROOT/bin/bk"

@@ -27,7 +27,10 @@ case "\$1" in
 esac
 exit 0
 EOF
-for b in claude codex agy cursor-agent open gh; do printf '#!/bin/sh\nexit 0\n' >"$TMP/fake/$b"; done
+for b in claude agy cursor-agent open gh; do printf '#!/bin/sh\nexit 0\n' >"$TMP/fake/$b"; done
+# codex falso: su --help ofrece --no-daemon, como Codex 0.172 (bk se la pasa solo si la ve, #85)
+# shellcheck disable=SC2016  # $1 es del codex falso, no de este script
+printf '#!/bin/sh\n[ "$1" = --help ] && echo "      --no-daemon"\nexit 0\n' >"$TMP/fake/codex"
 chmod +x "$TMP/fake"/*
 export PATH="$TMP/fake:$PATH"
 out=""                                  # lo asigna tap_run
