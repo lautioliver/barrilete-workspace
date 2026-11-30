@@ -4,13 +4,14 @@
 # No lanza agentes ni toca ~/.local/state real.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
+# shellcheck disable=SC1091  # tap.sh se carga en tiempo de ejecución
+. "$ROOT/scripts/agents/tap.sh"
+tap_begin "tests/test_supervisor.sh"
 TMP=$(mktemp -d)
 PIDS=()
-cleanup() { for p in "${PIDS[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null; done; rm -rf "$TMP"; }
-trap cleanup EXIT
-N=0; FAILED=0
-check_eq() { N=$((N+1)); if [ "$1" = "$2" ]; then echo "ok $N - $3"; else echo "not ok $N - $3 (got '$1', want '$2')"; FAILED=$((FAILED+1)); fi; }
-check_has() { N=$((N+1)); case "$1" in *"$2"*) echo "ok $N - $3" ;; *) echo "not ok $N - $3 (got '$1', want '*$2*')"; FAILED=$((FAILED+1)) ;; esac; }
+cleanup() { for p in "${PIDS[@]:-}"; do if [ -n "$p" ]; then kill "$p" 2>/dev/null || true; fi; done; rm -rf "$TMP"; }
+tap_at_exit cleanup
+got=""; out=""                          # los asigna cada caso y tap_run
 
 export XDG_STATE_HOME="$TMP/state"
 export PYTHONPYCACHEPREFIX="$TMP/pycache"
@@ -140,93 +141,93 @@ spawn() { sleep 600 & PIDS+=("$!"); LAST=$!; }
 session() { printf '%s\n' "$2" >"$SESSIONS/$1"; }
 
 # --- reserva y slots ---------------------------------------------------------------------------------
-check_eq "$(sv propose a implementer:issue:1:normal implementer:issue:2:normal reviewer:pr:9:normal)" pending "propose deja el plan pendiente"
-check_eq "$(sv approve a)" reserved "approve reserva el plan"
-check_eq "$(sv lease a 0)" reserved "cada asignación recibe un lease reserved"
-check_eq "$(sv slots)" 2 "los implementadores ocupan slot; el reviewer no"
-check_eq "$(sv propose b implementer:issue:3:normal implementer:issue:4:normal)" pending "otro plan se propone"
-check_eq "$(sv approve b)" queued "sin slots el plan queda en cola"
-check_eq "$(sv propose c implementer:issue:1:hotfix)" pending "un plan sobre un issue reservado se propone"
-check_has "$(sv approve c)" "ya está reservado" "no se aprueba un issue con lease activo"
-check_eq "$(sv propose d implementer:issue:5:hotfix)" pending "un hotfix se propone"
-check_eq "$(sv approve d)" reserved "un hotfix que entra en el slot libre se reserva"
-check_eq "$(sv slots)" 3 "tres implementadores es el máximo"
+got="$(sv propose a implementer:issue:1:normal implementer:issue:2:normal reviewer:pr:9:normal)"; [ "$got" = "pending" ]; tap_check $? "propose deja el plan pendiente" "got: $got"
+got="$(sv approve a)"; [ "$got" = "reserved" ]; tap_check $? "approve reserva el plan" "got: $got"
+got="$(sv lease a 0)"; [ "$got" = "reserved" ]; tap_check $? "cada asignación recibe un lease reserved" "got: $got"
+got="$(sv slots)"; [ "$got" = "2" ]; tap_check $? "los implementadores ocupan slot; el reviewer no" "got: $got"
+got="$(sv propose b implementer:issue:3:normal implementer:issue:4:normal)"; [ "$got" = "pending" ]; tap_check $? "otro plan se propone" "got: $got"
+got="$(sv approve b)"; [ "$got" = "queued" ]; tap_check $? "sin slots el plan queda en cola" "got: $got"
+got="$(sv propose c implementer:issue:1:hotfix)"; [ "$got" = "pending" ]; tap_check $? "un plan sobre un issue reservado se propone" "got: $got"
+got="$(sv approve c)"; [[ "$got" == *"ya está reservado"* ]]; tap_check $? "no se aprueba un issue con lease activo" "got: $got"
+got="$(sv propose d implementer:issue:5:hotfix)"; [ "$got" = "pending" ]; tap_check $? "un hotfix se propone" "got: $got"
+got="$(sv approve d)"; [ "$got" = "reserved" ]; tap_check $? "un hotfix que entra en el slot libre se reserva" "got: $got"
+got="$(sv slots)"; [ "$got" = "3" ]; tap_check $? "tres implementadores es el máximo" "got: $got"
 
 # --- arranque: adaptador, proceso y sesión -----------------------------------------------------------
 spawn; P0=$LAST; spawn; P1=$LAST
 session s0 alive; session s1 alive
-check_has "$(ADAPTER=0 sv start a 0 "$P0" s0)" "no hay adaptador verificado" "sin adaptador el lease no arranca"
-check_eq "$(sv lease a 0)" reserved "sin adaptador sigue reserved"
-check_has "$(sv start a 0 "$P0" s0 'Thu Jan  1 00:00:00 1970')" "no pudo confirmar" "otra hora de inicio no es el mismo proceso"
-check_has "$(sv start a 0 "$P0" nadie)" "no pudo confirmar" "una sesión que el adaptador no ve no arranca"
-check_eq "$(sv start a 0 "$P0" s0)" running "con proceso y sesión confirmados arranca"
-check_eq "$(sv events lease.started)" 1 "el arranque deja un evento lease.started"
-check_has "$(sv start a 1 "$P0" s1)" "lease ambiguo" "el mismo proceso no toma dos leases"
-check_has "$(sv start a 1 "$P1" s0)" "lease ambiguo" "la misma sesión no toma dos leases"
-check_has "$(sv start a 0 "$P0" s0)" "no está reservado" "un lease no arranca dos veces"
-check_eq "$(sv start a 1 "$P1" s1)" running "el segundo implementador arranca"
-check_has "$(sv cancel a)" "leases iniciados" "no se cancela un plan con leases iniciados"
+got="$(ADAPTER=0 sv start a 0 "$P0" s0)"; [[ "$got" == *"no hay adaptador verificado"* ]]; tap_check $? "sin adaptador el lease no arranca" "got: $got"
+got="$(sv lease a 0)"; [ "$got" = "reserved" ]; tap_check $? "sin adaptador sigue reserved" "got: $got"
+got="$(sv start a 0 "$P0" s0 'Thu Jan  1 00:00:00 1970')"; [[ "$got" == *"no pudo confirmar"* ]]; tap_check $? "otra hora de inicio no es el mismo proceso" "got: $got"
+got="$(sv start a 0 "$P0" nadie)"; [[ "$got" == *"no pudo confirmar"* ]]; tap_check $? "una sesión que el adaptador no ve no arranca" "got: $got"
+got="$(sv start a 0 "$P0" s0)"; [ "$got" = "running" ]; tap_check $? "con proceso y sesión confirmados arranca" "got: $got"
+got="$(sv events lease.started)"; [ "$got" = "1" ]; tap_check $? "el arranque deja un evento lease.started" "got: $got"
+got="$(sv start a 1 "$P0" s1)"; [[ "$got" == *"lease ambiguo"* ]]; tap_check $? "el mismo proceso no toma dos leases" "got: $got"
+got="$(sv start a 1 "$P1" s0)"; [[ "$got" == *"lease ambiguo"* ]]; tap_check $? "la misma sesión no toma dos leases" "got: $got"
+got="$(sv start a 0 "$P0" s0)"; [[ "$got" == *"no está reservado"* ]]; tap_check $? "un lease no arranca dos veces" "got: $got"
+got="$(sv start a 1 "$P1" s1)"; [ "$got" = "running" ]; tap_check $? "el segundo implementador arranca" "got: $got"
+got="$(sv cancel a)"; [[ "$got" == *"leases iniciados"* ]]; tap_check $? "no se cancela un plan con leases iniciados" "got: $got"
 
 # --- heartbeat y stale -------------------------------------------------------------------------------
-check_has "$(sv heartbeat a 0 "$P1" s0)" "no coincide" "un heartbeat con otra identidad se rechaza"
+got="$(sv heartbeat a 0 "$P1" s0)"; [[ "$got" == *"no coincide"* ]]; tap_check $? "un heartbeat con otra identidad se rechaza" "got: $got"
 BEFORE=$(sv events lease.started)
-check_eq "$(OFFSET=120 sv heartbeat a 0 "$P0" s0)" running "el heartbeat renueva el lease"
-check_eq "$(sv events lease.started)" "$BEFORE" "el heartbeat no escribe eventos"
-check_eq "$(OFFSET=360 sv reconcile)" "stale=1 released=0 human=1" "a los 5 min sin heartbeat el lease 1 queda stale y retenido"
-check_eq "$(sv lease a 0)" running "el lease 0, renovado a los 2 min, sigue running"
-check_eq "$(sv lease a 1)" stale "el lease 1 pasa a stale"
-check_eq "$(sv slots)" 3 "un lease stale conserva su slot"
-check_has "$(OFFSET=360 sv heartbeat a 1 "$P0" s1)" "no coincide" "un lease stale no vuelve con otra identidad"
+got="$(OFFSET=120 sv heartbeat a 0 "$P0" s0)"; [ "$got" = "running" ]; tap_check $? "el heartbeat renueva el lease" "got: $got"
+got="$(sv events lease.started)"; [ "$got" = "$BEFORE" ]; tap_check $? "el heartbeat no escribe eventos" "got: $got"
+got="$(OFFSET=360 sv reconcile)"; [ "$got" = "stale=1 released=0 human=1" ]; tap_check $? "a los 5 min sin heartbeat el lease 1 queda stale y retenido" "got: $got"
+got="$(sv lease a 0)"; [ "$got" = "running" ]; tap_check $? "el lease 0, renovado a los 2 min, sigue running" "got: $got"
+got="$(sv lease a 1)"; [ "$got" = "stale" ]; tap_check $? "el lease 1 pasa a stale" "got: $got"
+got="$(sv slots)"; [ "$got" = "3" ]; tap_check $? "un lease stale conserva su slot" "got: $got"
+got="$(OFFSET=360 sv heartbeat a 1 "$P0" s1)"; [[ "$got" == *"no coincide"* ]]; tap_check $? "un lease stale no vuelve con otra identidad" "got: $got"
 session s1 unknown
-check_has "$(OFFSET=360 sv heartbeat a 1 "$P1" s1)" "sigue stale" "sin sesión confirmada un lease stale no vuelve"
+got="$(OFFSET=360 sv heartbeat a 1 "$P1" s1)"; [[ "$got" == *"sigue stale"* ]]; tap_check $? "sin sesión confirmada un lease stale no vuelve" "got: $got"
 session s1 absent
-check_has "$(OFFSET=360 sv heartbeat a 1 "$P1" s1)" "sigue stale" "con la sesión ausente un lease stale no vuelve"
+got="$(OFFSET=360 sv heartbeat a 1 "$P1" s1)"; [[ "$got" == *"sigue stale"* ]]; tap_check $? "con la sesión ausente un lease stale no vuelve" "got: $got"
 session s1 alive
-check_has "$(OFFSET=360 ADAPTER=0 sv heartbeat a 1 "$P1" s1)" "no hay adaptador" "sin adaptador un lease stale no vuelve"
-check_eq "$(sv lease a 1)" stale "los heartbeats rechazados lo dejan stale"
-check_eq "$(sv events lease.recovered)" 0 "un heartbeat rechazado no escribe lease.recovered"
-check_eq "$(OFFSET=360 sv heartbeat a 1 "$P1" s1)" running "misma identidad con proceso y sesión vivos: vuelve a running"
-check_eq "$(sv field a 1 stale_at)" None "al volver se limpia stale_at"
-check_eq "$(sv events lease.recovered)" 1 "la recuperación deja un evento lease.recovered"
-check_eq "$(OFFSET=420 sv heartbeat a 1 "$P1" s1)" running "un heartbeat común después no escribe otro evento"
-check_eq "$(sv events lease.recovered)" 1 "sigue habiendo un solo lease.recovered"
-check_eq "$(OFFSET=650 sv heartbeat a 0 "$P0" s0)" running "el lease 0 se renueva"
-check_eq "$(OFFSET=730 sv reconcile)" "stale=1 released=0 human=1" "sin heartbeat otra vez, el lease 1 vuelve a stale"
-check_eq "$(OFFSET=360 sv reconcile --dry-run)" "stale=0 released=0 human=1" "dry-run informa el retenido"
+got="$(OFFSET=360 ADAPTER=0 sv heartbeat a 1 "$P1" s1)"; [[ "$got" == *"no hay adaptador"* ]]; tap_check $? "sin adaptador un lease stale no vuelve" "got: $got"
+got="$(sv lease a 1)"; [ "$got" = "stale" ]; tap_check $? "los heartbeats rechazados lo dejan stale" "got: $got"
+got="$(sv events lease.recovered)"; [ "$got" = "0" ]; tap_check $? "un heartbeat rechazado no escribe lease.recovered" "got: $got"
+got="$(OFFSET=360 sv heartbeat a 1 "$P1" s1)"; [ "$got" = "running" ]; tap_check $? "misma identidad con proceso y sesión vivos: vuelve a running" "got: $got"
+got="$(sv field a 1 stale_at)"; [ "$got" = "None" ]; tap_check $? "al volver se limpia stale_at" "got: $got"
+got="$(sv events lease.recovered)"; [ "$got" = "1" ]; tap_check $? "la recuperación deja un evento lease.recovered" "got: $got"
+got="$(OFFSET=420 sv heartbeat a 1 "$P1" s1)"; [ "$got" = "running" ]; tap_check $? "un heartbeat común después no escribe otro evento" "got: $got"
+got="$(sv events lease.recovered)"; [ "$got" = "1" ]; tap_check $? "sigue habiendo un solo lease.recovered" "got: $got"
+got="$(OFFSET=650 sv heartbeat a 0 "$P0" s0)"; [ "$got" = "running" ]; tap_check $? "el lease 0 se renueva" "got: $got"
+got="$(OFFSET=730 sv reconcile)"; [ "$got" = "stale=1 released=0 human=1" ]; tap_check $? "sin heartbeat otra vez, el lease 1 vuelve a stale" "got: $got"
+got="$(OFFSET=360 sv reconcile --dry-run)"; [ "$got" = "stale=0 released=0 human=1" ]; tap_check $? "dry-run informa el retenido" "got: $got"
 
 # --- liberación verificada ---------------------------------------------------------------------------
-kill "$P1"; wait "$P1" 2>/dev/null
-check_eq "$(OFFSET=360 sv reconcile)" "stale=0 released=0 human=1" "proceso muerto con sesión viva: no se libera"
+kill "$P1"; wait "$P1" 2>/dev/null || true
+got="$(OFFSET=360 sv reconcile)"; [ "$got" = "stale=0 released=0 human=1" ]; tap_check $? "proceso muerto con sesión viva: no se libera" "got: $got"
 session s1 raise
-check_eq "$(OFFSET=360 sv reconcile)" "stale=0 released=0 human=1" "si el adaptador falla, no se libera"
+got="$(OFFSET=360 sv reconcile)"; [ "$got" = "stale=0 released=0 human=1" ]; tap_check $? "si el adaptador falla, no se libera" "got: $got"
 session s1 unknown
-check_eq "$(OFFSET=360 sv reconcile)" "stale=0 released=0 human=1" "sesión desconocida: no se libera"
+got="$(OFFSET=360 sv reconcile)"; [ "$got" = "stale=0 released=0 human=1" ]; tap_check $? "sesión desconocida: no se libera" "got: $got"
 session s1 absent
-check_eq "$(OFFSET=360 sv reconcile --dry-run)" "stale=0 released=1 human=0" "dry-run dice que liberaría"
-check_eq "$(sv lease a 1)" stale "dry-run no escribe"
-check_eq "$(OFFSET=360 ADAPTER=0 sv reconcile)" "stale=0 released=0 human=1" "sin adaptador no se libera"
-check_eq "$(OFFSET=360 sv reconcile)" "stale=0 released=1 human=0" "proceso y sesión ausentes: se libera"
-check_eq "$(sv lease a 1)" released "el lease queda released"
-check_eq "$(sv events lease.released)" 1 "la liberación deja un evento lease.released"
+got="$(OFFSET=360 sv reconcile --dry-run)"; [ "$got" = "stale=0 released=1 human=0" ]; tap_check $? "dry-run dice que liberaría" "got: $got"
+got="$(sv lease a 1)"; [ "$got" = "stale" ]; tap_check $? "dry-run no escribe" "got: $got"
+got="$(OFFSET=360 ADAPTER=0 sv reconcile)"; [ "$got" = "stale=0 released=0 human=1" ]; tap_check $? "sin adaptador no se libera" "got: $got"
+got="$(OFFSET=360 sv reconcile)"; [ "$got" = "stale=0 released=1 human=0" ]; tap_check $? "proceso y sesión ausentes: se libera" "got: $got"
+got="$(sv lease a 1)"; [ "$got" = "released" ]; tap_check $? "el lease queda released" "got: $got"
+got="$(sv events lease.released)"; [ "$got" = "1" ]; tap_check $? "la liberación deja un evento lease.released" "got: $got"
 
 # --- cierre del lease y del plan ---------------------------------------------------------------------
-check_has "$(sv finish a 0)" "no se verificó" "no se cierra con el proceso vivo"
-kill "$P0"; wait "$P0" 2>/dev/null
-check_has "$(sv finish a 0)" "no se verificó" "no se cierra con la sesión viva"
+got="$(sv finish a 0)"; [[ "$got" == *"no se verificó"* ]]; tap_check $? "no se cierra con el proceso vivo" "got: $got"
+kill "$P0"; wait "$P0" 2>/dev/null || true
+got="$(sv finish a 0)"; [[ "$got" == *"no se verificó"* ]]; tap_check $? "no se cierra con la sesión viva" "got: $got"
 session s0 absent
-check_eq "$(sv plan a)" reserved "el plan sigue reservado mientras falte un lease"
-check_has "$(sv finish a 2)" "no está iniciado" "el reviewer sin arrancar no se cierra"
-check_eq "$(sv cancel d)" cancelled "un plan sin leases iniciados se cancela"
-check_eq "$(sv lease d 0)" cancelled "cancelar cancela sus leases"
-check_eq "$(sv plan b)" reserved "cancelar libera slots y promueve la cola"
+got="$(sv plan a)"; [ "$got" = "reserved" ]; tap_check $? "el plan sigue reservado mientras falte un lease" "got: $got"
+got="$(sv finish a 2)"; [[ "$got" == *"no está iniciado"* ]]; tap_check $? "el reviewer sin arrancar no se cierra" "got: $got"
+got="$(sv cancel d)"; [ "$got" = "cancelled" ]; tap_check $? "un plan sin leases iniciados se cancela" "got: $got"
+got="$(sv lease d 0)"; [ "$got" = "cancelled" ]; tap_check $? "cancelar cancela sus leases" "got: $got"
+got="$(sv plan b)"; [ "$got" = "reserved" ]; tap_check $? "cancelar libera slots y promueve la cola" "got: $got"
 spawn; P2=$LAST; session s2 alive
-check_eq "$(sv start a 2 "$P2" s2)" running "arranca el reviewer"
-kill "$P2"; wait "$P2" 2>/dev/null; session s2 absent
-check_eq "$(sv finish a 2)" completed "el reviewer se cierra con salida verificada"
-check_eq "$(sv finish a 0)" completed "el lease 0 se cierra con salida verificada"
-check_eq "$(sv plan a)" closed "con todos los leases terminados el plan se cierra"
-check_eq "$(sv events plan.closed)" 1 "el cierre deja un evento plan.closed"
-check_eq "$(sv slots)" 2 "el plan cerrado ya no ocupa slots"
+got="$(sv start a 2 "$P2" s2)"; [ "$got" = "running" ]; tap_check $? "arranca el reviewer" "got: $got"
+kill "$P2"; wait "$P2" 2>/dev/null || true; session s2 absent
+got="$(sv finish a 2)"; [ "$got" = "completed" ]; tap_check $? "el reviewer se cierra con salida verificada" "got: $got"
+got="$(sv finish a 0)"; [ "$got" = "completed" ]; tap_check $? "el lease 0 se cierra con salida verificada" "got: $got"
+got="$(sv plan a)"; [ "$got" = "closed" ]; tap_check $? "con todos los leases terminados el plan se cierra" "got: $got"
+got="$(sv events plan.closed)"; [ "$got" = "1" ]; tap_check $? "el cierre deja un evento plan.closed" "got: $got"
+got="$(sv slots)"; [ "$got" = "2" ]; tap_check $? "el plan cerrado ya no ocupa slots" "got: $got"
 
 # --- carreras: varios procesos a la vez sobre el mismo store -----------------------------------------
 export XDG_STATE_HOME="$TMP/race"
@@ -234,53 +235,52 @@ R="$TMP/r"
 race "$R/p" propose r1 implementer:issue:7:normal \; propose r2 implementer:issue:7:normal \; \
             propose r3 implementer:issue:7:normal \; propose r4 implementer:issue:7:normal \; \
             propose r5 implementer:issue:7:normal \; propose r6 implementer:issue:7:normal
-check_eq "$(outs "$R/p")" "6 pending|" "seis propose simultáneos terminan bien"
-check_eq "$(sv plans pending)" 6 "ningún propose simultáneo pierde su plan"
+got="$(outs "$R/p")"; [ "$got" = "6 pending|" ]; tap_check $? "seis propose simultáneos terminan bien" "got: $got"
+got="$(sv plans pending)"; [ "$got" = "6" ]; tap_check $? "ningún propose simultáneo pierde su plan" "got: $got"
 race "$R/dup" propose d1 implementer:issue:8:normal \; propose d1 implementer:issue:8:normal \; \
               propose d1 implementer:issue:8:normal
-check_eq "$(outs "$R/dup")" "2 error: run_id ya existe|1 pending|" "tres propose con el mismo run_id: uno solo entra"
+got="$(outs "$R/dup")"; [ "$got" = "2 error: run_id ya existe|1 pending|" ]; tap_check $? "tres propose con el mismo run_id: uno solo entra" "got: $got"
 race "$R/a" approve r1 \; approve r2 \; approve r3 \; approve r4 \; approve r5 \; approve r6
-check_eq "$(grep -l '^reserved$' "$R/a"/[0-9]* | wc -l | tr -d ' ')" 1 "seis approve sobre el mismo issue: uno solo reserva"
-check_eq "$(grep -l 'ya está reservado' "$R/a"/[0-9]* | wc -l | tr -d ' ')" 5 "los otros cinco ven el issue reservado"
-check_eq "$(sv plans reserved)" 1 "el estado tiene un solo plan reservado"
-check_eq "$(sv events plan.reserved)" 1 "el bus tiene un solo plan.reserved"
-check_eq "$(sv slots)" 1 "el issue ocupa un solo slot"
+got="$(grep -l '^reserved$' "$R/a"/[0-9]* | wc -l | tr -d ' ')"; [ "$got" = "1" ]; tap_check $? "seis approve sobre el mismo issue: uno solo reserva" "got: $got"
+got="$(grep -l 'ya está reservado' "$R/a"/[0-9]* | wc -l | tr -d ' ')"; [ "$got" = "5" ]; tap_check $? "los otros cinco ven el issue reservado" "got: $got"
+got="$(sv plans reserved)"; [ "$got" = "1" ]; tap_check $? "el estado tiene un solo plan reservado" "got: $got"
+got="$(sv events plan.reserved)"; [ "$got" = "1" ]; tap_check $? "el bus tiene un solo plan.reserved" "got: $got"
+got="$(sv slots)"; [ "$got" = "1" ]; tap_check $? "el issue ocupa un solo slot" "got: $got"
 
 export XDG_STATE_HOME="$TMP/race-slots"
 for n in 1 2 3 4 5 6; do sv propose "s$n" "implementer:issue:2$n:normal" >/dev/null; done
 race "$R/s" approve s1 \; approve s2 \; approve s3 \; approve s4 \; approve s5 \; approve s6
-check_eq "$(outs "$R/s")" "3 queued|3 reserved|" "seis approve en issues distintos: tres reservan y tres esperan"
-check_eq "$(sv slots)" 3 "la carrera no pasa el límite de tres implementadores"
-check_eq "$(sv events plan.queued)" 3 "el bus registra los tres encolados"
+got="$(outs "$R/s")"; [ "$got" = "3 queued|3 reserved|" ]; tap_check $? "seis approve en issues distintos: tres reservan y tres esperan" "got: $got"
+got="$(sv slots)"; [ "$got" = "3" ]; tap_check $? "la carrera no pasa el límite de tres implementadores" "got: $got"
+got="$(sv events plan.queued)"; [ "$got" = "3" ]; tap_check $? "el bus registra los tres encolados" "got: $got"
 export XDG_STATE_HOME="$TMP/state"
 
 # --- estado viejo y CLI ------------------------------------------------------------------------------
-check_eq "$(sv legacy b)" ok "se simula un estado anterior a los leases"
-check_eq "$(sv lease b 0)" reserved "un plan reservado sin leases los recibe al leerse"
-OUT=$(python3 "$ROOT/lib/supervisor.py" status)
-check_has "$OUT" '"verified_harnesses": []' "status: sin adaptadores reales registrados"
-check_has "$OUT" '"stale_after_seconds": 300' "status muestra el umbral de stale"
-check_has "$(python3 "$ROOT/lib/supervisor.py" reconcile --dry-run)" '"dry_run": true' "el CLI expone reconcile --dry-run"
+got="$(sv legacy b)"; [ "$got" = "ok" ]; tap_check $? "se simula un estado anterior a los leases" "got: $got"
+got="$(sv lease b 0)"; [ "$got" = "reserved" ]; tap_check $? "un plan reservado sin leases los recibe al leerse" "got: $got"
+tap_run out 0 python3 "$ROOT/lib/supervisor.py" status
+got="$out"; [[ "$got" == *'"verified_harnesses": []'* ]]; tap_check $? "status: sin adaptadores reales registrados" "got: $got"
+got="$out"; [[ "$got" == *'"stale_after_seconds": 300'* ]]; tap_check $? "status muestra el umbral de stale" "got: $got"
+tap_run out 0 python3 "$ROOT/lib/supervisor.py" reconcile --dry-run
+got="$out"; [[ "$got" == *'"dry_run": true'* ]]; tap_check $? "el CLI expone reconcile --dry-run" "got: $got"
 # approve y cancel controlan ellos mismos que no los llame un agente (no solo bin/bk): entrar directo al módulo,
 # con una terminal (un pty se consigue en una línea), desde una tarea bk (BK_TASK_DIR), se niega y no cambia nada.
 sv propose gate implementer:issue:91:normal >/dev/null
-OUT=$(SV_REAL_HUMAN=1 BK_TASK_DIR="$TMP" sv approve gate)
-check_has "$OUT" "error: " "supervisor.approve desde una tarea se niega aunque haya terminal"
-check_eq "$(sv plan gate)" pending "supervisor.approve negado no reserva el plan"
-OUT=$(SV_REAL_HUMAN=1 BK_TASK_DIR="$TMP" sv cancel gate)
-check_has "$OUT" "error: " "supervisor.cancel desde una tarea se niega aunque haya terminal"
-check_eq "$(sv plan gate)" pending "supervisor.cancel negado no cancela el plan"
-check_eq "$(sv cancel gate)" cancelled "setup: se limpia el plan del control"
+got=$(SV_REAL_HUMAN=1 BK_TASK_DIR="$TMP" sv approve gate)
+[[ "$got" == *"error: "* ]]; tap_check $? "supervisor.approve desde una tarea se niega aunque haya terminal" "got: $got"
+got="$(sv plan gate)"; [ "$got" = "pending" ]; tap_check $? "supervisor.approve negado no reserva el plan" "got: $got"
+got=$(SV_REAL_HUMAN=1 BK_TASK_DIR="$TMP" sv cancel gate)
+[[ "$got" == *"error: "* ]]; tap_check $? "supervisor.cancel desde una tarea se niega aunque haya terminal" "got: $got"
+got="$(sv plan gate)"; [ "$got" = "pending" ]; tap_check $? "supervisor.cancel negado no cancela el plan" "got: $got"
+got="$(sv cancel gate)"; [ "$got" = "cancelled" ]; tap_check $? "setup: se limpia el plan del control" "got: $got"
 
 # bk supervisor sin subcomando: el uso del supervisor, no un "unbound variable" de bin/bk (set -u).
-bkr() { HOME="$TMP/home" "$ROOT/bin/bk" "$@"; }
 mkdir -p "$TMP/home"
-OUT=$(bkr supervisor 2>&1); RC=$?
-check_eq "$RC" 2 "bk supervisor sin subcomando sale con el código de uso"
-check_has "$OUT" "uso: bk supervisor" "bk supervisor sin subcomando muestra el uso"
-case "$OUT" in *"unbound variable"*) R=hay ;; *) R=no ;; esac
-check_eq "$R" no "bk supervisor sin subcomando no corta por set -u"
-check_eq "$(stat -f %Lp "$STORE" 2>/dev/null || stat -c %a "$STORE")" 700 "el store es privado"
+tap_run out 2 env HOME="$TMP/home" "$ROOT/bin/bk" supervisor
+[ "$TAP_RC" = 2 ]; tap_check $? "bk supervisor sin subcomando sale con el código de uso" "status $TAP_RC"
+[[ "$out" == *"uso: bk supervisor"* ]]; tap_check $? "bk supervisor sin subcomando muestra el uso" "got: $out"
+[[ "$out" != *"unbound variable"* ]]; tap_check $? "bk supervisor sin subcomando no corta por set -u" "got: $out"
+tap_run out 0 python3 -c 'import os, sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777)[2:])' "$STORE"
+[ "$out" = 700 ]; tap_check $? "el store es privado" "got: $out"
 
-echo "1..$N"
-[ "$FAILED" -eq 0 ]
+tap_done
