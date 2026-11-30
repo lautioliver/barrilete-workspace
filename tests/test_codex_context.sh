@@ -16,7 +16,7 @@ import sys, json; sys.path.insert(0, sys.argv[1]); import codex_usage as C
 home, cmd, args = sys.argv[2], sys.argv[3], sys.argv[4:]
 if cmd == "ctx":
     r = C.context_of_codex(args[0], home=home)
-    print("none" if r is None else json.dumps(r, sort_keys=True))
+    print("none" if r is None else json.dumps(r, sort_keys=True, ensure_ascii=False))
 PY
 }
 
@@ -43,24 +43,24 @@ hace() { touch -t "$(date -v-"$2"M +%Y%m%d%H%M.%S)" "$1"; }
 S="$CODEX_HOME/sessions/2026/11/28"
 rollout "$S/rollout-a.jsonl" "$TMP/proyecto" 27548 150000
 hace "$S/rollout-a.jsonl" 30
-check_eq "$(codex ctx "$TMP/proyecto")" '{"level": "", "limit": 200000, "tokens": 150000, "unknown": ""}' \
+check_eq "$(codex ctx "$TMP/proyecto")" '{"level": "warn", "limit": 200000, "tokens": 150000, "unknown": ""}' \
   "toma el input del último token_count de la sesión de la carpeta (sin los de otra) y el umbral configurado"
 
 rollout "$S/rollout-otra.jsonl" "$TMP/otro" 999999
-check_eq "$(codex ctx "$TMP/proyecto")" '{"level": "", "limit": 200000, "tokens": 150000, "unknown": ""}' \
+check_eq "$(codex ctx "$TMP/proyecto")" '{"level": "warn", "limit": 200000, "tokens": 150000, "unknown": ""}' \
   "no mira las sesiones de otra carpeta, aunque sean más nuevas"
 
 rollout "$S/rollout-b.jsonl" "$TMP/proyecto" 160000
 hace "$S/rollout-b.jsonl" 25
-check_eq "$(codex ctx "$TMP/proyecto")" '{"level": "", "limit": 200000, "tokens": 160000, "unknown": ""}' \
+check_eq "$(codex ctx "$TMP/proyecto")" '{"level": "warn", "limit": 200000, "tokens": 160000, "unknown": ""}' \
   "dos sesiones en la carpeta, ninguna activa hace poco: toma la más nueva"
 
-check_eq "$(codex ctx "$TMP/proyecto")" '{"level": "", "limit": 200000, "tokens": 160000, "unknown": ""}' \
+check_eq "$(codex ctx "$TMP/proyecto")" '{"level": "warn", "limit": 200000, "tokens": 160000, "unknown": ""}' \
   "el mismo resultado si se pide otra vez (la cache no devuelve un valor viejo)"
 
 # El rollout crece: el contexto se actualiza mientras trabaja
 rollout "$S/rollout-b.jsonl" "$TMP/proyecto" 160000 170000
-check_eq "$(codex ctx "$TMP/proyecto")" '{"level": "", "limit": 200000, "tokens": 170000, "unknown": ""}' \
+check_eq "$(codex ctx "$TMP/proyecto")" '{"level": "warn", "limit": 200000, "tokens": 170000, "unknown": ""}' \
   "se actualiza cuando el rollout recibe un token_count nuevo"
 
 # Dos sesiones de la carpeta activas a la vez: no se sabe cuál es la enfocada

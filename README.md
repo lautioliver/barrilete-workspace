@@ -55,6 +55,11 @@ siguen todos en la sesión `agents`. `bk open` sin argumento lista los workspace
   La tira marca `▪` (rojo desde el umbral, 200k por defecto; ámbar desde 3/4 del umbral; el número en el tooltip), el riel lo muestra por agente y
   para este chat, `bk monitor` en la columna CTX, y `bk land` sugiere `/clear` o un chat nuevo si el chat que lo
   corrió pasa el ámbar. Sale del último turno del transcript (`usage.context_of`), sin llamar a ningún modelo.
+  **Codex:** la vista de sesión de Herdr (`lado`) muestra el contexto de la sesión de Codex enfocada, leído de sus
+  rollouts locales (`CODEX_HOME/sessions/**/rollout-*.jsonl`, último `token_count`, `lib/codex_usage.py`), con el mismo
+  umbral y niveles que Claude. Si no hay sesión de Codex en la carpeta, si hay dos activas a la vez (no se sabe cuál
+  es la enfocada) o si Codex todavía no informó uso, dice `desconocido` con el motivo en el aviso; nunca muestra el de
+  otra sesión ni el de Claude. Una sesión se considera activa si su rollout se escribió en los últimos 10 minutos.
   Al agente se lo dice un hook de Claude Code (`lib/context_hook.py`, en `UserPromptSubmit` y `PostToolUse`): un mensaje
   en su contexto al cruzar el ámbar (recomendar `/clear` o un chat nuevo: con Herdr, `alt+h`, que pide el resumen; con tmux, `alt+n`), al cruzar el umbral (cerrar en un punto estable y dejar
   el resumen para seguir, abajo; un agente de bk termina con su `bk done`) y después cada +100k. No repite (estado en `~/.cache/bk/context_hook/`),

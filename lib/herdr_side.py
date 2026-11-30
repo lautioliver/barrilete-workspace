@@ -222,8 +222,17 @@ def usage(name):
             "here_tokens": sum(v["tokens"] for v in mine), "here_cost": sum(v["cost"] for v in mine)}
 
 
-def context(cwd):
+def context(cwd, provider="", account=""):
+    """El contexto de la terminal enfocada: la sesión de Codex de esa carpeta (con "unknown" si no hay evidencia)
+    o, para Claude u otro proveedor, la sesión de Claude Code más reciente de la carpeta. Una cuenta de Codex
+    distinta de la de siempre lee los rollouts de su propia CODEX_HOME (bk account)."""
     sys.path.insert(0, HERE)
+    if provider == "codex":
+        import codex_usage as CX
+        import accounts as ACC
+        cuenta = account not in ("", "default") and ACC.provider(account) == "codex"
+        home = ACC.path(account) if cuenta else None
+        return CX.context_of_codex(cwd, home=home)
     import usage as U
     return U.context_of_cwd(cwd)
 
@@ -234,13 +243,17 @@ def main():
     if "--account" in argv:
         i = argv.index("--account")
         del argv[i:i + 2]
+    provider = argv[argv.index("--provider") + 1] if "--provider" in argv[:-1] else ""
+    if "--provider" in argv:
+        i = argv.index("--provider")
+        del argv[i:i + 2]
     args = [a for a in argv if not a.startswith("--")]
     cwd = os.path.abspath(os.path.expanduser(args[0] if args else "."))
     home = os.path.expanduser("~")
     top = project_top(cwd) if os.path.isdir(cwd) else ""
     out = {"project": os.path.basename(top) if top else "", "path": (top or cwd).replace(home, "~", 1),
            "branch": "", "dirty": 0, "profile": profile(top), "profile_name": profile_name(), "changes": [],
-           "context": context(cwd)}
+           "context": context(cwd, provider, acct)}
     if top:
         out["branch"] = sh("git", "-C", cwd, "branch", "--show-current").strip()
         out["dirty"] = len([l for l in sh("git", "-C", cwd, "status", "--porcelain").splitlines() if l.strip()])
