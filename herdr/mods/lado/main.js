@@ -2,7 +2,7 @@
 // redondeado con el título sobre la línea, como las de la TUI de bk. Arriba, tres pestañas: Estado (las tarjetas),
 // TODO (los pasos del issue del chat, de `bk _todo`) y Cambios (lo sin commitear; el clic abre el diff en un popup).
 // La pestaña elegida es shared "bk.lado.tab": la cambia el clic, alt+t o alt+g (mods/bk, comandos todo y cambios).
-//   SESIÓN   proyecto, rama, cuenta, contexto de la sesión de Claude, uso de hoy y perfil de roles
+//   SESIÓN   proyecto, rama, cuenta, contexto de la sesión (Claude o Codex), uso de hoy y perfil de roles
 //   GITHUB   el repo y sus PRs abiertos, cada uno con su estado en color
 // Los datos salen de `bk _side <carpeta>` (lib/herdr_side.py) para la carpeta de la terminal que mirás, cada
 // 4 s (el uso, cada minuto); los PRs, de `gh pr list`, una vez por minuto y por carpeta. Solo lee, y solo se
@@ -71,8 +71,15 @@ export default class Lado extends View {
     const before = this.raw + (this.error ?? "");
     try {
       const term = focused()?.terminal;
-      const acct = (term ? terminals().find((x) => x.address === term)?.labels?.["bk.account"] : "") || "";
-      const r = await exec(bin(), ["_side", cwd, ...(withUsage ? ["--usage"] : []), ...(acct ? ["--account", acct] : [])], { timeout: 25000 });
+      const labels = (term ? terminals().find((x) => x.address === term)?.labels : null) || {};
+      const acct = labels["bk.account"] || "";
+      // El proveedor de la terminal enfocada (bk.provider): el contexto sale de su propia sesión (Claude o Codex).
+      // Con Codex va también la terminal: el contexto es el de la sesión que el hook registró para ella, no
+      // el de otra sesión de la misma carpeta
+      const provider = labels["bk.provider"] || "";
+      const r = await exec(bin(), ["_side", cwd, ...(withUsage ? ["--usage"] : []), ...(acct ? ["--account", acct] : []),
+        ...(provider ? ["--provider", provider] : []), ...(provider === "codex" && term ? ["--terminal", term] : [])],
+        { timeout: 25000 });
       if (r.code !== 0) throw new Error(r.stderr.trim() || `bk _side salió con ${r.code}`);
       const d = JSON.parse(r.stdout);
       if (withUsage) {
@@ -228,10 +235,16 @@ export default class Lado extends View {
         .child(div().flex_1().min_w(0).truncate().text_color(d.email ? t.foreground : t.muted).child(d.email || (account ? "" : "la de siempre")))),
     ];
     // El contexto de la sesión de Claude de esta carpeta: una barra que se llena, ámbar desde 3/4 del umbral, rojo desde el umbral.
+    // Codex (su contexto trae "unknown", vacío si hay datos): sin evidencia, dice desconocido, nunca el de otra sesión
     const c = d.context;
-    if (c) {
+    if (c && c.unknown !== undefined && !c.tokens) {
+      rows.push(h_flex().id("lado-contexto").gap(8).items_center().min_h(18).tooltip(`Codex: ${c.unknown}`)
+        .child(div().w(66).flex_none().text_color(t.dim).child("Contexto"))
+        .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child("desconocido")));
+    } else if (c) {
       const color = c.level === "high" ? t.ansi1 : c.level === "warn" ? t.blocked : t.done;
-      const hint = c.level === "high" ? "sesión muy larga: conviene cortarla (/clear o chat nuevo)" : c.level === "warn" ? "sesión larga" : "contexto de la sesión de Claude de esta carpeta";
+      const origen = c.unknown !== undefined ? "sesión de Codex enfocada" : "sesión de Claude de esta carpeta";
+      const hint = c.level === "high" ? "sesión muy larga: conviene cortarla (/clear o chat nuevo)" : c.level === "warn" ? "sesión larga" : `contexto de la ${origen}`;
       rows.push(h_flex().id("lado-contexto").gap(8).items_center().min_h(18).tooltip(`${c.tokens.toLocaleString("es-AR")} tokens · ${hint}`)
         .child(div().w(66).flex_none().text_color(t.dim).child("Contexto"))
         .child(div().flex_1().h(5).rounded_full().bg(t.raised).child(div().h(5).rounded_full().bg(color).w(`${Math.max(4, Math.min(100, Math.round((c.tokens / ctxFull(c)) * 100)))}%`)))

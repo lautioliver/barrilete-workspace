@@ -60,6 +60,10 @@ uso: bk [comando] [--dry-run]
   chat --carpeta D  un chat en esa carpeta (el worktree de una rama: Enter en alt+b), en su propio espacio
   chat --desde N    seguir en un chat nuevo desde el resumen del workspace N (misma carpeta y cuenta; alt+n también)
   handoff [N]       pedirle al chat del workspace N (o de este) el resumen para seguir; --listos: los que hay
+                    Vale para chats de Claude Code y de Codex: el chat nuevo es del mismo proveedor, misma
+                    carpeta y cuenta, y arranca con la plantilla de bk handoff. Codex necesita el hook de bk
+                    (hooks/codex_handoff.py) en ~/.codex/hooks.json: lo registra bk codex install; sin él, bk lo
+                    dice y no pide el resumen
   context [n|default]  con cuánto contexto un chat deja su resumen y sigue en uno nuevo (200k por defecto; el
                     aviso ámbar sale en 3/4). bk context 300k lo cambia para todos los chats. En alt+h: «Umbral»
                     cuando el chat lo guarda, el chat nuevo se abre solo (si lo pidió el aviso de contexto: un
@@ -93,7 +97,8 @@ uso: bk [comando] [--dry-run]
   mode <rol>        cómo lo lanza el orquestador: main, bk (ventana propia) o sub (subagente)
   profile [nombre]  perfiles de modelos (normal, barato, a-fondo…): un provider/modelo por rol, para todos los
                     proyectos. set <perfil> <rol> <provider>/<modelo> lo edita; new, rm, edit, off. En alt+k: «Perfil»
-  codex [install]   perfiles de Codex de bk (codex/): install los copia a ~/.codex; sin nada, si están al día.
+  codex [install]   perfiles de Codex de bk (codex/): install los copia a ~/.codex y registra el hook de bk
+                    (hooks/codex_handoff.py) en su hooks.json, sin tocar lo que ya hay; sin nada, si están al día.
                     Un agente codex los usa según su rol (codex -p bk-implementador…)
   ask [tarea "…"]   un trabajo puntual al modelo de una tarea (imagenes e investigar → codex…): corre sin
                     pantalla y devuelve la respuesta y los archivos. set <tarea> <provider>/<modelo> <para qué>, rm
@@ -1322,7 +1327,12 @@ cmd_handoff() {
     [ -n "$pane" ] || die "no encontré el chat de $s (si hay un agente en su lugar, alt+q lo devuelve)"
   fi
   read -r sid st < <(pane_sid "$pane"; echo)
-  case "$sid" in ""|bk-*) die "no sé qué sesión de Claude corre en el chat de $s" ;; esac
+  case "$sid" in ""|bk-*)
+    # Un chat de Codex sin el hook de bk (hooks/codex_handoff.py en ~/.codex/hooks.json) no deja su sesión registrada
+    [ "$(hd_label "$pane" bk.provider 2>/dev/null)" != codex ] \
+      || die "no sé qué sesión de Codex corre en el chat de $s: falta el hook de bk en ~/.codex/hooks.json (ver README, alt+h)"
+    die "no sé qué sesión de Claude corre en el chat de $s" ;;
+  esac
   # --cerrar (solo con Herdr): cuando el chat nuevo abra, este se cierra (bk handoff --listo lo lee)
   if [ "${cerrar:-0}" = 1 ]; then
     local hdir; hdir=$(python3 "$WS/lib/handoff.py" dir); mkdir -p "$hdir" && printf '%s\n' "$pane" >"$hdir/$sid.cerrar"
@@ -2069,7 +2079,7 @@ case "${1:-}" in
   profile|perfil) shift; exec python3 "$WS/lib/profiles.py" "$@" ;;
   codex)       shift; CH="${CODEX_HOME:-$HOME/.codex}"
                case "${1:-}" in
-                 install) [ "$DRY" -eq 0 ] || { info "(dry-run: copiaría $WS/codex/bk-*.config.toml a $CH)"; exit 0; }
+                 install) [ "$DRY" -eq 0 ] || { info "(dry-run: copiaría $WS/codex/bk-*.config.toml a $CH y registraría el hook de bk en $CH/hooks.json)"; exit 0; }
                           exec python3 "$WS/lib/codex_profiles.py" install "$WS/codex" "$CH" ;;
                  ""|status) exec python3 "$WS/lib/codex_profiles.py" status "$WS/codex" "$CH" ;;
                  *) die "bk codex [install|status]" ;;

@@ -55,6 +55,14 @@ siguen todos en la sesión `agents`. `bk open` sin argumento lista los workspace
   La tira marca `▪` (rojo desde el umbral, 200k por defecto; ámbar desde 3/4 del umbral; el número en el tooltip), el riel lo muestra por agente y
   para este chat, `bk monitor` en la columna CTX, y `bk land` sugiere `/clear` o un chat nuevo si el chat que lo
   corrió pasa el ámbar. Sale del último turno del transcript (`usage.context_of`), sin llamar a ningún modelo.
+  **Codex:** la vista de sesión de Herdr (`lado`) muestra el contexto de la sesión de Codex enfocada, leído de sus
+  rollouts locales (`CODEX_HOME/sessions/**/rollout-*.jsonl`, último `token_count`, `lib/codex_usage.py`), con el mismo
+  umbral y niveles que Claude. La sesión es la de la terminal enfocada: la que el hook de bk (`hooks/codex_handoff.py`,
+  lo registra `bk codex install`) anotó para esa terminal, aunque haya otra más nueva en la misma carpeta. Si la
+  terminal no tiene registro (sin el hook), se elige por carpeta. Si no hay sesión de Codex en la carpeta, si hay dos
+  activas a la vez y la terminal no dice cuál es, si la sesión de la terminal no tiene rollout o si Codex todavía no
+  informó uso, dice `desconocido` con el motivo en el aviso; nunca muestra el de otra sesión ni el de Claude. Una
+  sesión se considera activa si su rollout se escribió en los últimos 10 minutos.
   Al agente se lo dice un hook de Claude Code (`lib/context_hook.py`, en `UserPromptSubmit` y `PostToolUse`): un mensaje
   en su contexto al cruzar el ámbar (recomendar `/clear` o un chat nuevo: con Herdr, `alt+h`, que pide el resumen; con tmux, `alt+n`), al cruzar el umbral (cerrar en un punto estable y dejar
   el resumen para seguir, abajo; un agente de bk termina con su `bk done`) y después cada +100k. No repite (estado en `~/.cache/bk/context_hook/`),
@@ -70,7 +78,7 @@ siguen todos en la sesión `agents`. `bk open` sin argumento lista los workspace
   `~/.local/state/bk/handoffs/<session_id>.md`. Lo pide el aviso rojo, o vos: `bk handoff [N]` se lo pide al chat del
   workspace N (desde Claude, `! bk handoff` imprime el pedido; desde Codex, corré `bk handoff` en su terminal). `bk chat --desde N` (o «↪ Seguir desde ws N» en
   `alt+n`) abre un workspace más en la misma carpeta y con la misma cuenta, con el resumen como primer mensaje (va como
-  argumento del proveedor de origen, sin `send-keys`), lo borra y te pregunta si cierra el viejo. Codex registra su sesión con `hooks/codex_handoff.py` y, al terminar el turno que guardó el resumen, bk abre el chat nuevo con Codex. `bk handoff --listos`: los que hay. Los tres están también en la paleta (`alt+k`). Mientras espera, la tira
+  argumento del proveedor de origen, sin `send-keys`), lo borra y te pregunta si cierra el viejo. Codex registra su sesión con `hooks/codex_handoff.py` y, al terminar el turno que guardó el resumen, bk abre el chat nuevo con Codex. Ese hook tiene que estar en `~/.codex/hooks.json` (`.codex/hooks.json` del repo solo aplica dentro del repo). `bk codex install` lo registra en el `hooks.json` del `CODEX_HOME` elegido: agrega los ocho eventos del hook (`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PermissionRequest`, `Interrupt`, `SessionEnd`, `Stop`) y conserva lo que ya estaba en el archivo; si el archivo no es un JSON con la forma esperada, no lo toca. Sin ese registro, alt+h sobre un chat de Codex dice que falta el hook y no pide el resumen. `bk handoff --listos`: los que hay. Los tres están también en la paleta (`alt+k`). Mientras espera, la tira
   marca ese workspace con `↪` (en lugar del `▪` de contexto) y `bk s` marca su fila con `↪`, también en recientes.
   **El chat nuevo se abre solo**: cuando Claude guarda el resumen, su hook (`lib/context_hook.py`, en el Write de
   ese archivo) corre `bk handoff --listo <sesión>`; Codex hace lo mismo al terminar el turno que lo guardó (`Stop`,

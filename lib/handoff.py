@@ -78,7 +78,8 @@ def origin(sid, pane=None, cwd=None):
         except ValueError:
             g = {}
         labels = g.get("labels") or {}
-        session, name, account = labels.get("bk.win", ""), labels.get("bk.name", ""), labels.get("bk.account", "")
+        session, name = labels.get("bk.win", ""), labels.get("bk.name", "")
+        account = labels.get("bk.account", "") or account   # la etiqueta manda; sin ella, la del hook de estado
         # La carpeta del proceso de adelante (claude), no la de la shell de la terminal: si la terminal se abrió en
         # otro proyecto y después se hizo cd, la de la shell es la del otro
         cwd = cwd or (g.get("foreground") or {}).get("cwd") or g.get("cwd") or ""
@@ -128,7 +129,7 @@ def pedido(o):
     else:
         after = (f"Después decile a la persona que siga con {desde} (o «Seguir desde» en alt+n, o con un clic en "
                  f"el aviso de Herdr), que abre el chat nuevo con este resumen.")
-    return (f"Dejá el resumen para seguir en un chat nuevo: escribilo en {path} (con Write), con esta plantilla. "
+    return (f"Dejá el resumen para seguir en un chat nuevo: escribilo en {path} (con la herramienta de escritura de archivos o un comando de shell), con esta plantilla. "
             f"Las seis secciones siempre, en este orden; reemplazá lo que está entre <> y no cambies la línea "
             f"«De dónde». Viñetas cortas, como mucho {MAX_LINES} líneas: es el primer mensaje del chat nuevo, que no "
             f"sabe nada de esta conversación.\n\n{template(o)}\n\n"

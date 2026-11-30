@@ -221,6 +221,7 @@ check_eq "$(( $(tabs) - n0 )) $(has "$last" "take 'rojo1'")" "1 si" "handoff --s
 rm -f "$BK_HANDOFF_DIR"/rojo1.*
 bk handoff --seguir >/dev/null 2>&1; check_eq "$?" "1" "handoff --seguir sin resumenes listos: falla"
 
+
 # --- el chat nuevo de un handoff sigue siendo el mismo trabajo: nombre, estado y unión con el viejo ---
 newterm() { st -r '.terms | keys_unsorted | last'; }
 # shellcheck disable=SC2016  # jq: los $variables son de jq (--arg), no de bash
@@ -248,6 +249,44 @@ check_eq "$(tabname "$T") | $(lab "$T" bk.autotitle)" "Escáner de staff | Escá
 resumen her5; printf '# Seguir desde abc: <en qué andabas, en pocas palabras>\n## Falta (en orden)\n1. Primer paso: <lo próximo>\n' >"$BK_HANDOFF_DIR/her5.md"
 bk chat --desde her5 >/dev/null 2>&1; T=$(newterm)
 check_eq "$(tabname "$T" | sed 's/[0-9]*$//') | $(lab "$T" bk.status) | $(lab "$T" bk.autotitle)" "chat- |  | " "handoff: lo que quedó como <placeholder> no nombra (pestaña chat-N, sin estado)"
+
+# --- alt+h con un chat de Codex, de punta a punta (#77). La sesión de Codex es su hook real
+# (hooks/codex_handoff.py) con los eventos que manda Codex; Herdr es el falso. Estado y resúmenes en $TMP ---
+cxhook() {   # cxhook <terminal> <evento>: lo que corre Codex en ese evento, para la sesión cx77 y la cuenta perso
+  printf '{"session_id": "cx77", "hook_event_name": "%s", "cwd": "%s"}' "$2" "$REPO" \
+    | PATH="$TMP/fake:$PATH" BK_BACKEND=herdr HC_TERMINAL_ID="$1" BK_AGENT_STATE_DIR="$STATE" BK_ACCOUNT_CODEX=perso \
+      BK_HANDOFF_BK="$ROOT/bin/bk" python3 "$ROOT/hooks/codex_handoff.py"
+}
+# una cuenta de Codex aparte (en $TMP: HOME y XDG_STATE_HOME son de la prueba), para ver que el chat nuevo la conserva
+BK_CODEX_MAIN="$HOME/.codex" python3 "$ROOT/lib/accounts.py" new codex perso >/dev/null
+(cd "$REPO" && bk chat --proveedor codex >/dev/null 2>&1); CX=$(newterm)
+check_eq "$(lab "$CX" bk.provider)" "codex" "alt+h Codex: el chat de Codex lleva bk.provider=codex"
+# sin el hook de bk, Codex no registró su sesión: alt+h lo dice y no le escribe al chat
+: >"$HD_FAKE/log"; out=$(bk handoff --term "$CX" --cerrar 2>&1); rc=$?
+check_eq "$rc $(has "$out" "falta el hook de bk") $(log | grep -c "send $CX")" "1 si 0" "alt+h Codex sin el hook: falla, dice que falta el hook y no le escribe al chat"
+cxhook "$CX" SessionStart
+check_eq "$(jq -r '.provider + " " + .pane + " " + .account' "$STATE/cx77.json")" "codex $CX perso" "alt+h Codex: el hook registra la sesión con su terminal y su cuenta"
+: >"$HD_FAKE/log"; bk handoff --term "$CX" --cerrar >/dev/null 2>&1
+check_eq "$(has "$(log)" "bk handoff --pedido --sid cx77")" "si" "alt+h Codex: le pide el resumen al chat, con la sesión de Codex"
+check_eq "$(cat "$BK_HANDOFF_DIR/cx77.cerrar" 2>/dev/null)" "$CX" "alt+h Codex (cerrar): anota que este chat se cierra cuando abra el nuevo"
+# Codex corre lo que le pidieron: el pedido trae la plantilla y anota proveedor, carpeta y cuenta
+out=$(cd "$REPO" && PATH="$TMP/fake:$PATH" BK_BACKEND=herdr HC_TERMINAL_ID="$CX" BK_AGENT_STATE_DIR="$STATE" "$ROOT/bin/bk" handoff --pedido --sid cx77 2>&1)
+check_eq "$(has "$out" "$BK_HANDOFF_DIR/cx77.md") $(has "$out" "Write")" "si no" "alt+h Codex: el pedido dice dónde guardar el resumen y no asume la herramienta Write"
+check_eq "$(jq -r '[.provider, .cwd, .account] | join(" ")' "$BK_HANDOFF_DIR/cx77.json")" "codex $REPO perso" "alt+h Codex: el pedido anota proveedor codex, la carpeta del proyecto y la cuenta"
+# Codex guarda el resumen y termina el turno: su Stop corre bk handoff --listo, que abre el chat nuevo
+printf '# Seguir desde cx77: prueba de Codex\n## Falta (en orden)\n1. Primer paso: seguir\n' >"$BK_HANDOFF_DIR/cx77.md"
+: >"$HD_FAKE/log"; cxhook "$CX" Stop
+# bk handoff --listo corre en segundo plano (lo lanza el hook): esperar hasta 15 s a que abra el nuevo y cierre el viejo
+for _ in $(seq 150); do [ "$(newterm)" != "$CX" ] && log | grep -q "kill $CX" && break; sleep 0.1; done
+NEWCX=$(newterm)
+# shellcheck disable=SC2016  # jq: los $variables son de jq (--arg), no de bash
+last=$(st -r --arg t "$NEWCX" '.terms[$t].argv | join(" ")')
+# shellcheck disable=SC2016  # 'codex "$p"' es el texto literal que se busca en el argv
+check_eq "$([ "$NEWCX" != "$CX" ] && echo otra) $(has "$last" "take 'cx77'") $(has "$last" 'codex "$p"')" "otra si si" "alt+h Codex: al terminar el turno abre un chat nuevo de Codex con el resumen"
+# shellcheck disable=SC2016  # jq: los $variables son de jq (--arg), no de bash
+check_eq "$(lab "$NEWCX" bk.provider) $(lab "$NEWCX" bk.account) $(st -r --arg t "$NEWCX" '.terms[$t].cwd')" "codex perso $REPO" "alt+h Codex: el chat nuevo es de Codex, con la misma cuenta y en la misma carpeta"
+check_eq "$(log | grep -c "kill $CX")" "1" "alt+h Codex (cerrar): el chat viejo se cierra cuando abre el nuevo"
+rm -f "$BK_HANDOFF_DIR"/cx77.* "$STATE/cx77.json"
 
 # --- bk s retoma una sesión cerrada (lib/sessions.py): bk chat con WS_CHAT_CMD, un chat más del proyecto ---
 n0=$(tabs); WS_CHAT_CMD="cd '$REPO' && claude --resume abc-123" BK_PROJECT="$REPO" bk chat >/dev/null 2>&1
