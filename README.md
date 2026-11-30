@@ -117,7 +117,7 @@ pisan con los del repo (se editan acá).
   `<proyecto>-<x>` en su worktree y `bk chat --suelto` va al espacio `chats`. `--proveedor <proveedor>` o
   `BK_CHAT_PROVIDER=<proveedor>` lo elige sin
   preguntar y fija qué abre, con la cuenta de ese proveedor (con tmux, también el chat de `bk` y el de `--suelto`); en `bk chat`,
-  y con tmux también en `bk`, un nombre que no está en la lista falla. Sin terminal (lo que lanza un panel de Herdr con
+  y en `bk` cuando abre el chat del proyecto, un nombre que no está en la lista falla (en Herdr, sin abrir una terminal). Sin terminal (lo que lanza un panel de Herdr con
   `bk _do`) no hay menú: sin proveedor elegido abre Claude. Por eso `alt+n` pregunta el proveedor en el panel.
 - **Una pestaña por agente**: `bk run`, `fix`, `review`, `plan` y `orchestrate` lanzan al agente en una pestaña
   del espacio de su proyecto (`i42`, `pr57`…) sin sacarte de la que estás mirando. Herdr muestra su estado.
