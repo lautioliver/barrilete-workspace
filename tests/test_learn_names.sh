@@ -81,4 +81,26 @@ tap_run sigs 0 python3 "$TMP/sigs.py" "$AG/lessons"
 [[ "$sigs" == *"stale_grave::¿trabado?::abra-34"* ]]
 tap_check $? "la lección nueva va a otro archivo si el nombre está tomado" "archivos: $sigs"
 
+# La misma firma de otro tipo en dos proyectos: la segunda lleva su proyecto en el nombre
+rm -rf "$AG/lessons" "$BK_LEARN_DIR"; mkdir -p "$AG/lessons"
+: >"$EVENTS"
+cat >"$TMP/seed2.py" <<'PY2'
+import json, sys
+path, day = sys.argv[1], sys.argv[2]
+with open(path, "a") as f:
+    for proj in ("demo-a", "demo-b"):
+        for i in range(3):
+            f.write(json.dumps({"type": "verify_fail", "sig": "red.sh falla", "project": proj, "day": day,
+                                "ts": f"{day}T11:0{i}:00Z", "model": "-", "role": "-", "session": f"{proj}-{i}",
+                                "detail": "red.sh terminó con error"}) + "\n")
+PY2
+python3 "$TMP/seed2.py" "$EVENTS" "$DAY"
+printf '%s' '{"offsets": {}, "model": {}, "tools": {}, "plan": {}}' >"$BK_LEARN_STATE"
+tap_run out 0 python3 "$ROOT/lib/learn.py" --run r-firma
+tap_run sigs 0 python3 "$TMP/sigs.py" "$AG/lessons"
+[[ "$sigs" == *"verify_fail::red.sh falla::demo-a"* && "$sigs" == *"verify_fail::red.sh falla::demo-b"* ]]
+tap_check $? "la misma firma en dos proyectos deja dos lecciones" "archivos: $sigs"
+[[ "$sigs" == *"-demo-b.md verify_fail::red.sh falla::demo-b"* ]]
+tap_check $? "la segunda lección con la misma firma lleva su proyecto en el nombre" "archivos: $sigs"
+
 tap_done

@@ -68,6 +68,29 @@ def slug(s):
     return re.sub(r"[\s_]+", "-", s).strip("-")[:60] or "leccion"
 
 
+def lesson_name(typ, sig, proj):
+    """Un nombre de lección libre: que no sea de otro archivo del vault, ni de otra propuesta de esta corrida,
+    que ya se escribió (ws#84). Lo decide el disco: en macOS no distingue mayúsculas ni la forma Unicode.
+    Una lección trabada se nombra por su proyecto (su firma es siempre «¿trabado?»); las demás, por su firma,
+    y si ese nombre ya está tomado, con el proyecto al final y después un número."""
+    label = LABELS.get(typ, typ)
+    base = slug(f"{label} {proj}") if typ == "stale_grave" else slug(f"{label} {sig}")
+
+    def libre(n):
+        return not os.path.exists(os.path.join(AG, "lessons", f"{n}.md"))
+
+    def con(raiz, sufijo):   # el sufijo entra entero aunque la raíz se recorte a los 60 caracteres de slug
+        return f"{raiz[:max(1, 59 - len(sufijo))].rstrip('-')}-{sufijo}"
+
+    name = base
+    if not libre(name) and typ != "stale_grave":
+        name = con(base, slug(proj))
+    raiz, i = name, 2
+    while not libre(name):
+        name, i = con(raiz, str(i)), i + 1
+    return name
+
+
 def role_for(session_id, cache={}):
     if session_id not in cache:
         try:
@@ -292,7 +315,7 @@ def write_patterns_and_lessons(evs, run=None):
             continue
         if typ == "review_finding" and not suggested_rule(typ, sig):   # "otro hallazgo": sin una regla que proponer
             continue
-        name = slug(f"{LABELS.get(typ, typ)} {sig}")
+        name = lesson_name(typ, sig, proj)
         run_line = f"run: {run}\n" if run else ""
         path = os.path.join(AG, "lessons", f"{name}.md")
         ejemplos = "\n".join(f"- {e['day']} · {e['project']} · {short_model(e['model'])}: {e['detail'][:200]}"
