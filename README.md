@@ -6,7 +6,7 @@ Los agentes corren en tmux o Herdr; `bk ls`, la tira y `bk monitor` muestran su 
 ```
 bk                 (workspace)      bk s             (sesiones)
 bk plan "<idea>"   bk run <issue>   bk review <pr>   bk fix <pr> "…"   bk orchestrate
-bk ls              bk go <ventana>  bk stop <ventana>  bk clean [--yes]
+bk ls              bk go <ventana>  bk stop <ventana>  bk clean [--yes]  bk sueltos
 bk peek [ventana]  bk say <ventana> "…"   bk watch [ventana|--all]
 bk monitor         bk checkpoints   bk tasks         bk done <resultado>   bk approve <tarea>
 bk account         bk account use <cuenta> [--relaunch]   bk run … --account <cuenta>
@@ -385,6 +385,28 @@ copia que sigue igual a esa. Si lo retocaste queda como está y avisa; para volv
 Su vista previa (`herdr/layouts/bk-lavanda.svg`, la que el layout nombra en `preview`) se copia al lado si falta o
 si difiere de la del repo, también cuando el layout está retocado.
 El layout `bk` de la primera versión ya no se instala; si te quedó `layouts/bk.json`, podés borrarlo.
+
+## Descartables de los agentes (`bk sueltos`)
+Lo que un agente crea para tirar (carpetas de `mktemp`, borradores de un test) cae en un solo lugar y `bk` avisa de lo que
+quedó fuera de lugar. Solo avisa: no hay hook que bloquee escrituras, y nada se borra ni se mueve solo.
+- **La carpeta**: `~/.cache/bk/tmp/` (`BK_TMP_ROOT` la cambia). Cada agente que lanza `bk` (`bk run`, `review`, `fix`,
+  `orch`, `plan`) arranca con `TMPDIR=~/.cache/bk/tmp/<ventana>-<azar>/`, una subcarpeta propia de su sesión (modo 700),
+  así que `mktemp -d "${TMPDIR:-/tmp}/x-XXXXXX"` crea ahí y no en `/tmp`. Los chats (`bk chat`) y el lanzamiento supervisado
+  (`bk supervisor`) todavía no la usan.
+- **Largo de ruta**: un socket de Unix no pasa de 104 bytes de ruta en macOS. Si la subcarpeta no deja 30 bytes para el
+  nombre del socket, `bk` no cambia `TMPDIR`, lo dice y el agente sigue con el del sistema.
+- **El lock del layout** (`bk _layout`) vive en `~/.cache/bk/locks/` y no en `TMPDIR`: con un `TMPDIR` por agente, dos
+  agentes ya no compartirían el lock.
+- **`bk sueltos [--dias N] [--codex]`** lista, del proyecto donde corrés: lo que hay en `<repo>-wt/` y no es un worktree
+  registrado (ni una carpeta que solo lleva worktrees, como `feat/`); los worktrees de revisión
+  (`<repo>-revision-<pr>-<sufijo>`) que quedaron al lado del repo; los registros de worktree cuya carpeta ya no existe
+  (`git worktree prune` los quita); y las sesiones de `~/.cache/bk/tmp/` con su antigüedad, marcando como `(vieja)` la
+  que lleva más de 7 días sin cambios (`--dias N`). `--codex` suma lo que dejó Codex en `~/Documents/Codex/`
+  (`BK_CODEX_DIR`): lo escribe Codex, no `bk`, por eso es opcional. Sale en 0 aunque haya sueltos.
+- **El tamaño** es el aparente (`du`): los `node_modules` de pnpm son clones que comparten bloques, así que al borrar se
+  libera menos de lo que suma, y el aviso lo dice.
+- **Lo que no hace**: no mueve los worktrees (siguen en `<repo>-wt/`, de donde sale el nombre del proyecto), no borra
+  y no reemplaza al barrido de ramas (`lib/branches.py sweep`), que sigue encargándose de los worktrees terminados.
 
 ## main protegido (`bk land`)
 Varias sesiones trabajan a la vez sobre este repo. Nadie edita el checkout de `main` ni commitea en `main`: cada sesión

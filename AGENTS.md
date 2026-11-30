@@ -15,7 +15,7 @@ Contexto rápido para agentes y devs que tocan este repo. Es la fuente de las re
 - Herdr: mods en JavaScript (`herdr/mods/*`), teclas (`herdr/keys.json`), layout `bk-lavanda` y temas (`herdr/layouts`, `herdr/themes`); los instala `lib/herdr_install.py` en `~/.config/herdr-app`.
 - Backend de terminal: tmux (`dotfiles/tmux.conf`) o Herdr (`herdr-app` y `hc`).
 - Hooks: `hooks/agent_state.sh` y `lib/context_hook.py` (Claude Code), `githooks/reference-transaction` (git: protege `main`).
-- Sin base de datos: el estado vive en archivos (`~/.cache/bk/`, `~/.cache/sketchybar/agents/`, `~/.local/state/bk/`, `~/.config/bk/`).
+- Sin base de datos: el estado vive en archivos (`~/.cache/bk/` —`tmp/` es el `TMPDIR` de cada agente—, `~/.cache/sketchybar/agents/`, `~/.local/state/bk/`, `~/.config/bk/`).
 - Tests: bash con salida TAP en `tests/test_*.sh` (con un Herdr falso, `tests/herdr_fake.py`; algunos usan `node`). `lib/checks.sh` corre todo.
 
 ## Comandos
