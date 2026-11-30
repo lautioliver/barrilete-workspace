@@ -1,8 +1,8 @@
 # Perfiles de Codex de bk
 
 Un perfil por tipo de rol, para gastar menos tokens. `bk codex install` los copia a `$CODEX_HOME` (`~/.codex`) y
-`bk` los usa al lanzar un agente con provider `codex` (`codex --no-daemon --add-dir <resúmenes> -p <perfil> -m <modelo>`): el modelo sigue saliendo
-del perfil de bk o de `roles.yml`; el perfil de Codex pone el resto. A mano: `codex --no-daemon -p bk-liviano` (sin `--no-daemon`, Codex corre el hook de bk en su daemon y alt+h no encuentra la sesión, #85; con `--add-dir ~/.local/state/bk/handoffs`, guarda el resumen de alt+h sin pedir permiso, #90).
+`bk` los usa al lanzar un agente con provider `codex` (`codex --no-daemon -p <perfil> -m <modelo>`): el modelo sigue saliendo
+del perfil de bk o de `roles.yml`; el perfil de Codex pone el resto. A mano: `codex --no-daemon --add-dir ~/.local/state/bk/handoffs -p bk-liviano` (sin `--no-daemon`, Codex corre el hook de bk en su daemon y alt+h no encuentra la sesión, #85; sin `--add-dir`, frena a pedir permiso para guardar el resumen de alt+h, #90).
 `bk codex install` además registra el hook de handoff (`hooks/codex_handoff.py`) en el `hooks.json` de ese `CODEX_HOME`,
 agregando los eventos que faltan y conservando lo que ya estaba; con `bk codex install` en dry-run solo lo anuncia.
 
