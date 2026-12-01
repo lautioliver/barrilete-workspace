@@ -112,6 +112,7 @@ open(base + "/sess-t/subagents/agent-x.jsonl", "w").write(
     row("t4", "claude-haiku-5-5", iso(0, 15), u(4, 80, 500, 0, 1000), extra={"isSidechain": True, "agentId": "x"}) + "\n")
 PY
 export ROOT
+sz=""; before=""   # los llena tap_run
 scen() { export HOME="$TMP/$1/home" XDG_STATE_HOME="$TMP/$1/state"; mkdir -p "$HOME" "$XDG_STATE_HOME"; }
 ingest() { tap_run out 0 python3 "$STORE" ingest; }
 # una fila de un transcript: aline <id> <output> [<ts>]; con "SECRETO-…" en el texto, que no puede llegar al store
@@ -148,7 +149,8 @@ tap_run out 0 python3 "$TMP/q.py" snap
 snap2="$out"
 ingest
 tap_run out 0 python3 "$TMP/q.py" snap
-[ "$out" = "$snap2" ] && [ "$out" != nodb ]; tap_check $? "ingestar dos veces da los mismos eventos"
+r=0; [ "$out" = "$snap2" ] || r=1; [ "$out" != nodb ] || r=1
+tap_check "$r" "ingestar dos veces da los mismos eventos"
 tap_run out 0 python3 "$TMP/q.py" src sess-0001.jsonl
 tap_run sz 0 python3 "$TMP/q.py" fsize "$HOME/.claude/projects/-home-demo-proj/sess-0001.jsonl"
 check_eq "$out" "$sz $sz 0" "fuente: offset y tamaño del archivo, sin errores"
