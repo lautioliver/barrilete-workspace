@@ -525,8 +525,7 @@ veces. `bk --dry-run routing dispatch|outcome` solo valida; `bk --dry-run routin
 barandas, verificaciones fallidas, contratos de subagentes (patrones automáticos) y tus correcciones, rechazos
 e interrupciones (para leer en el resumen del día). Un patrón repetido ≥3 veces en 14 días propone una lección (salvo el ruido que se cuenta más abajo),
 una por tipo, firma y proyecto, cada una en su archivo (`agents/lessons/<nombre>.md`): el nombre sale del tipo y la
-firma (el de una trabada, del proyecto: `trabado-<proyecto>`; sin proyecto, `sin-proyecto`), y si ya está tomado
-lleva el proyecto al final y después un número; no pasa de 60 caracteres y nunca pisa otra lección (tests:
+firma, y si ya está tomado lleva el proyecto al final (sin proyecto, `sin-proyecto`) y después un número; no pasa de 60 caracteres y nunca pisa otra lección (tests:
 `tests/test_learn_names.sh`). Las que marcás `accepted` con su regla pasan a `agents/INDEX.md`, que Claude Code importa desde `~/.claude/CLAUDE.md`.
 `bk lessons` es la bandeja de revisión humana, por corrida: sin argumentos lista las que esperan (también salen en
 `bk checkpoints` y en *Te esperan* de `bk monitor`), `show <nombre>` la lee, `accept <nombre> [--rule "…"]` la acepta
@@ -544,7 +543,7 @@ comprobación bajo su lock, así que dos monitores abiertos no duplican, y solo 
 propuestas nuevas salen en *Te esperan*; para mirarlas con una recomendación cada una, pedile a un chat que revise
 `bk lessons`: aceptar o retirar sigue siendo tuyo, en una terminal aparte. No va con `--run` (la diaria es por fecha;
 la corrida del orquestador, por id). `learn` no propone como lección lo que ya cubre otra cosa (`NO_PROPONER` en
-`lib/learn.py`: baranda, hook, verificación fallida y loop); sigue contándose en `agents/patterns.md`. Tests:
+`lib/learn.py`: baranda, hook, verificación fallida, loop y «¿trabado?», ws#98); sigue contándose en `agents/patterns.md`. Tests:
 `tests/test_learn_daily.sh`.
 Además, cada desvío de una sesión de un proyecto con el kit, y cada hallazgo de las reviews de los repos de
 `~/.config/bk/retros.json`, va al store de ese proyecto como evento v1 (ADR-007 del kit, `lib/learn_store.py`). Lo
