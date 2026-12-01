@@ -1963,7 +1963,7 @@ cmd_fix() {
     esac
   done
   [[ "$n" =~ ^[0-9]+$ ]] && [ -n "$msg" ] || die "bk fix <pr> \"instrucción\""
-  local root branch wt issue win
+  local root branch wt issue win existed=1 lr held
   root=$(project_root)
   task_guard "$root" "pr$n-implementer"; task_guard "$root" "pr$n-implementer-light"
   branch=$(cd "$root" && gh pr view "$n" --json headRefName,state -q 'select(.state=="OPEN") | .headRefName') \
@@ -1972,13 +1972,30 @@ cmd_fix() {
   # El worktree que ya tiene esa rama; si no hay, uno nuevo al lado de los de prepare.sh
   wt=$(git -C "$root" worktree list --porcelain | awk -v b="refs/heads/$branch" '/^worktree /{w=$2} $0=="branch "b{print w}')
   if [ -z "$wt" ]; then
+    existed=0
     wt="$(dirname "$root")/$(basename "$root")-wt/pr$n"
     [ "$DRY" -eq 1 ] || { git -C "$root" fetch -q origin "$branch" && git -C "$root" worktree add -q "$wt" "$branch"; } \
       || die "no pude crear el worktree de $branch"
   fi
+  # Un worktree que ya existía puede tener otro agente vivo adentro (#1): no se lanza un segundo encima.
+  if [ "$existed" -eq 1 ]; then
+    lr="$root"; [ -x "$lr/scripts/agents/worktree-lock.sh" ] || lr="$wt"
+    held=$(lock_status "$lr" "$wt") \
+      || die "el worktree $wt tiene un dueño vivo ($held). Esperá a que termine, o que esa sesión lo suelte (bk done, o cerrarla): un candado cuyo dueño murió no estorba."
+  fi
   issue=$(sed -nE 's#^claude/([0-9]+)-.*#\1#p' <<<"$branch")
   win="f$n"
   launch "$win" "$wt" "$role" "#${issue:-$n}" "Retomás el PR #$n (rama $branch, ya hecha por otro implementer). Seguí el flujo de /implement-issue ${issue:-} para correcciones de un PR existente (TDD, red.sh, verify, cuerpo del PR) y no abras otro PR. Tarea: $msg" "pr$n-$role" "$orch"
+}
+
+# lock_status <repo> <worktree>: mira el candado del worktree sin tocarlo (worktree-lock.sh status del kit).
+# Libre, vencido o un kit sin candado: nada que hacer (0). Si es de un agente vivo ("held: …") o el script falla:
+# imprime lo que dijo y sale con 1.
+lock_status() {
+  local sh="$1/scripts/agents/worktree-lock.sh" out
+  [ -x "$sh" ] || return 0
+  out=$("$sh" status "$2" 2>&1) || { printf '%s' "$out"; return 1; }
+  case "$out" in held:*) printf '%s' "$out"; return 1 ;; esac
 }
 
 # lock_release <repo> <worktree> <nombre>: suelta el candado del worktree (agent-lock, scripts/agents/worktree-lock.sh
