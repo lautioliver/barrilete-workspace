@@ -1,7 +1,7 @@
 # barrilete-workspace
 
 Workspace personal de agentes sobre [Barrilete Kit](https://github.com/lautioliver/barrilete-kit), manejado desde la terminal.
-Los agentes corren en tmux o Herdr; `bk ls`, la tira y `bk monitor` muestran su estado (rol, modelo, issue) y `bk checkpoints`, lo que te espera. Cursor Agent abierto en una terminal de Herdr, incluso desde un chat existente de Cursor, se adopta como ventana de agente.
+Los agentes corren en tmux o Herdr; `bk ls`, la tira y `bk monitor` muestran su estado (rol, modelo, issue) y `bk checkpoints`, lo que te espera. Cursor Agent abierto en una terminal de Herdr, incluso desde un chat existente, se adopta y aparece en AGENTES aunque no publique estado OSC.
 
 ```
 bk                 (workspace)      bk s             (sesiones)

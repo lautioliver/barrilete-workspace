@@ -603,9 +603,33 @@ export default class Agents extends View {
     if (props()?.epicPick) return this.epicPick(t);
     const collapsed = narrow();
     const sort = sortOf();
-    let list = withBackground(agents(), this.background);
-    this.listed = new Map(list.map((a) => [a.address, a.status]));
     const native = terminals();
+    const reported = agents();
+    const reportedAddresses = new Set(reported.map((a) => a.address));
+    const paneByTerminal = new Map(panes().filter((p) => p.terminal).map((p) => [p.terminal, p]));
+    const spaceById = new Map(spaces().map((s) => [s.id, s]));
+    // Cursor no publica el OSC de estado que Herdr necesita para agents(). Las terminales adoptadas sí tienen
+    // bk.kind=agent; dibujarlas desde terminals() evita que queden ocultas solo por no informar ese estado.
+    const cursorAgents = native.filter((x) => x.state === "live" && x.labels?.["bk.kind"] === "agent"
+      && x.labels?.["bk.role"] === "cursor" && !reportedAddresses.has(x.address)).map((x) => {
+      const spaceId = x.labels?.["herdr.space"] ?? "";
+      const tabId = x.labels?.["herdr.tab"] ?? "";
+      const space = spaceById.get(spaceId);
+      const tabIndex = space?.tabs?.findIndex((tab) => tab.id === tabId) ?? -1;
+      const tab = tabIndex >= 0 ? space.tabs[tabIndex] : null;
+      const pane = paneByTerminal.get(x.address);
+      const report = typeof x.report === "string" ? x.report : x.report?.status ?? x.report?.state;
+      return {
+        address: x.address, pane: pane?.pane ?? "", space: spaceId, space_name: space?.name ?? x.space_name ?? "",
+        tab: tabId, tab_index: Math.max(0, tabIndex), tab_name: tab?.name ?? x.tab_name ?? "",
+        status: report ?? x.status ?? "idle", app: "cursor-agent",
+        program: x.program ?? { key: "cursor-agent", name: "Cursor Agent", icon: null, tint: false },
+        title: x.title ?? "Cursor Agent", pane_name: x.name ?? null, seq: x.seq ?? 0,
+        pinned: Boolean(x.pinned), focused: Boolean(pane?.focused),
+      };
+    });
+    let list = withBackground([...reported, ...cursorAgents], this.background);
+    this.listed = new Map(list.map((a) => [a.address, a.status]));
     const numbers = ids(native);
     const internal = Object.entries(this.claudeSubs).flatMap(([parent, children]) =>
       children.map((child) => ({
@@ -697,7 +721,7 @@ export default class Agents extends View {
         // El riel: el chip con su número y, en la esquina, la marca si no está quieto.
         return h_flex().id(`ag-${a.address}`).relative().h(30).flex_none().justify_center().items_center().cursor_pointer()
           .tooltip(titleOf(a))
-          .on_click(() => run("pane.focus", { pane: a.pane }))
+          .on_click(() => a.pane ? run("pane.focus", { pane: a.pane }) : run("pane.focus", { terminal: a.address }))
           .child(div().p(3).rounded(8).when(a.focused, (el) => el.bg(t.selected)).child(keycap(t, n, { on: a.focused })))
           .when(a.status !== "idle", (el) => el.child(div().absolute().top(0).right(15).rounded_full().bg(t.chrome).child(mark(t, a.status, 12))));
       }
@@ -731,7 +755,7 @@ export default class Agents extends View {
           else if (this.hovered === a.address) this.hovered = null;
           cx.notify();
         })
-        .on_click(() => run("pane.focus", { pane: a.pane }))
+        .on_click(() => a.pane ? run("pane.focus", { pane: a.pane }) : run("pane.focus", { terminal: a.address }))
         // Doble clic: renombrar, igual que «Renombrar» del clic derecho (el nombre a mano manda sobre el automático)
         .on_mouse_down("left", (e) => { if (e.click_count === 2 && a.tab) run("tab.rename", { id: a.tab }); })
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); menu("pane", { pane: a.pane, terminal: a.address }); })
