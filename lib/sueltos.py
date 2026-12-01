@@ -126,6 +126,8 @@ class GitHub:
         """True si la rama tiene un PR abierto, False si no, None si no se pudo leer."""
         if not branch:
             return False
+        if not self.repo():   # gh caído o sin repo: no se espera el timeout de cada rama
+            return None
         if branch not in self._prs:
             r = self._gh(["pr", "list", "--head", branch, "--state", "all", "--json", "state"])
             try:
@@ -158,7 +160,7 @@ def classify(gh, name, path):
             if pr:
                 return "ok", ""   # cerró al abrir el PR: el worktree sirve para lo que pida la revisión
             return "suelto", f"el issue #{n} cerró; cleanup.sh --delete lo limpia"
-        base = f"#{n} no es un issue de GitHub"
+        base = f"#{n} no es un {'PR' if rv else 'issue'} de GitHub"
     pr = gh.open_pr(git(["branch", "--show-current"], path).strip())
     if pr is None:
         return "suelto", f"{base}; no pude leer los PR de su rama: cleanup.sh no lo borra hasta poder leerlos"
