@@ -64,6 +64,16 @@ if sys.argv[1] == "base":
     session("s-none", "/w/free4", D + "09:30:00.000Z", [D + "09:30:01.000Z"])
 if sys.argv[1] == "more":   # una tarea nueva cubre lo que antes no tenía evidencia
     task("103-implementer", "/w/free4", D + "09:00:00.000Z", D + "10:00:00.000Z", ref="#103", pr=203)
+if sys.argv[1] == "extra":   # revisión de código: carpeta dentro del repo y primer mensaje de metadatos
+    task("301-implementer", "/w/wt/301", D + "09:00:00.000Z", D + "12:00:00.000Z", ref="#301", pr=401)
+    t = json.load(open(os.path.join(tasks, "proj", "301-implementer", "task.json"))); t["repo"] = "/w/r"
+    json.dump(t, open(os.path.join(tasks, "proj", "301-implementer", "task.json"), "w"))
+    session("s-sub301", "/w/r/lib", D + "10:00:00.000Z", [D + "10:00:01.000Z"], branch="claude/301-x")
+    base = os.path.join(home, ".claude", "projects", "-w-meta"); os.makedirs(base, exist_ok=True)
+    meta = user("s-meta", D + "08:00:00.000Z", "/w/meta", "<local-command-caveat>[omitido]</local-command-caveat>", "main")
+    meta = json.dumps(dict(json.loads(meta), isMeta=True))
+    cmd = user("s-meta", D + "08:00:01.000Z", "/w/meta", "<command-name>/review-pr</command-name> <command-args>42</command-args>", "main")
+    open(os.path.join(base, "s-meta.jsonl"), "w").write("\n".join([meta, cmd, row("s-meta", "s-meta-m0", D + "08:00:02.000Z", "/w/meta", "main")]) + "\n")
 if sys.argv[1] == "rm":
     os.remove(os.path.join(home, ".claude", "projects", "-w-wt-101", "s-task.jsonl"))
 PY
@@ -152,5 +162,13 @@ tap_run out 0 python3 "$TMP/mk.py" rm
 tap_run out 0 python3 "$STORE" attribute
 tap_run out 0 python3 "$TMP/q.py" cur s-task
 check_eq "$out" "inferred|task-window|101-implementer|implementer|101|201" "sin su transcript (borrado a los 30 días) el vínculo se conserva"
+
+tap_run out 0 python3 "$TMP/mk.py" extra
+tap_run out 0 python3 "$STORE" ingest
+tap_run out 0 python3 "$STORE" attribute
+tap_run out 0 python3 "$TMP/q.py" cur s-sub301
+check_eq "$out" "inferred|branch|301-implementer|implementer|301|401" "una sesión en una carpeta dentro del repo de la tarea se ata a su tarea por la rama"
+tap_run out 0 python3 "$TMP/q.py" cur s-meta
+check_eq "$out" "inferred|command|null|review|null|42" "un primer mensaje de metadatos no tapa el /review-pr que sigue"
 
 tap_done
