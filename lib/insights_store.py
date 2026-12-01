@@ -192,7 +192,7 @@ def ingest_file(conn, path):
         off, errors = 0, 0
     if row and size == off:
         return 0
-    events, pos, partial = [], off, []   # pos: dónde empieza la línea que se está armando (partial)
+    events, total, pos, partial = [], 0, off, []   # pos: dónde empieza la línea que se está armando (partial)
     remaining = size - off
 
     def take(raw, at):
@@ -228,15 +228,20 @@ def ingest_file(conn, path):
                 partial = []
             if rest:
                 partial.append(rest)
+            if events:   # a la base cada bloque (en la misma transacción abierta): la memoria no crece con los eventos
+                upsert(conn, events)
+                total += len(events)
+                events = []
     end = pos - off   # solo hasta la última línea completa: la siguiente puede estar a medio escribir
     with conn:
         upsert(conn, events)
+        total += len(events)
         conn.execute(
             "INSERT INTO ingestion_sources (path, offset, size, errors, updated_at) VALUES (?, ?, ?, ?, ?) "
             "ON CONFLICT(path) DO UPDATE SET offset = excluded.offset, size = excluded.size, "
             "errors = excluded.errors, updated_at = excluded.updated_at",
             (path, off + end, size, errors, _now()))
-    return len(events)
+    return total
 
 
 def ingest_claude(conn, projects=None):
@@ -246,6 +251,7 @@ def ingest_claude(conn, projects=None):
         try:
             n = ingest_file(conn, path)
         except OSError:
+            conn.rollback()   # lo que se alcanzó a guardar de este archivo no se confirma sin su offset
             unreadable += 1
             continue
         files += 1 if n else 0

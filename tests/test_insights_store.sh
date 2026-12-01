@@ -306,7 +306,7 @@ size = os.path.getsize(p)
 c = S.connect()
 n = S.ingest_file(c, p)
 off = c.execute("select offset from ingestion_sources").fetchone()[0]
-print("n=%d unbounded=%d bounded=%d off_ok=%d" % (n, st["unbounded"], int(0 < st["max"] <= 1 << 20), int(off == size - len('{"type":"assistant","message":{"id":"msg_half"'))))
+print("n=%d unbounded=%d bounded=%d off_ok=%d" % (n, st["unbounded"], int(0 < st["max"] <= 256 * 1024), int(off == size - len('{"type":"assistant","message":{"id":"msg_half"'))))
 PY
 scen s6
 tap_run out 0 python3 "$TMP/blk.py"
