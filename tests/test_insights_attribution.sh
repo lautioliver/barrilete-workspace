@@ -12,6 +12,7 @@ tap_at_exit cleanup
 check_eq() { local r=0; [ "$1" = "$2" ] || r=1; tap_check "$r" "$3" "got '$1', want '$2'"; }   # el id es el tercero, literal
 
 unset TMUX TMUX_PANE BK_ACCOUNT BK_BACKEND BK_TASK_DIR
+out=""   # lo llena tap_run
 export PYTHONPYCACHEPREFIX="$TMP/pycache" ROOT
 export HOME="$TMP/home" XDG_STATE_HOME="$TMP/state" BK_TASKS_DIR="$TMP/tasks"
 mkdir -p "$HOME" "$XDG_STATE_HOME" "$BK_TASKS_DIR"
