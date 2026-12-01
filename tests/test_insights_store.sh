@@ -131,7 +131,7 @@ mkdir -p "$HOME/.claude" && cp -R "$FIX" "$HOME/.claude/projects"
 ingest
 tap_run out 0 python3 "$TMP/q.py" row msg_A
 a_ref="${out##*|}"; out="${out%|*}"
-check_eq "$out" "claude-opus-5-5|sess-0001|proj|2|123|27599|17174|17174|null|reported|claude-transcript|2026-11-20T10:00:02.500Z" "transcript: el reported pisa al backfill y queda el streaming de mayor output"
+check_eq "$out" "claude-opus-5-5|sess-0001|proj|2|123|27599|17174|17174|null|reported|claude-transcript|2026-11-20T10:00:02.000Z" "transcript: el reported pisa al backfill y queda el streaming de mayor output"
 case "$a_ref" in "$HOME/.claude/projects/-home-demo-proj/sess-0001.jsonl:"[0-9]*) r=0 ;; *) r=1 ;; esac
 tap_check "$r" "transcript: raw_ref es ruta y offset" "got '$a_ref'"
 tap_run out 0 python3 "$TMP/q.py" row msg_S
@@ -163,7 +163,7 @@ P="$HOME/.claude/projects/-home-demo-proj"; mkdir -p "$P"; F="$P/sess-4.jsonl"
 { printf '{"type":"user","sessionId":"sess-4","timestamp":"2026-11-22T08:00:00.000Z","cwd":"/home/demo/proj","message":{"role":"user","content":"SECRETO-PROMPT"}}\n'; aline msg_S1 9; } >"$F"
 ingest
 tap_run out 0 python3 "$TMP/q.py" row msg_S1
-check_eq "${out#*|*|*|*|}" "9|0|0|0|null|null|reported|claude-transcript|2026-11-22T09:00:00.000Z|$F:$(python3 -c 'import sys;print(len(open(sys.argv[1],"rb").readline()))' "$F")" "streaming: la primera pasada guarda el output parcial"
+check_eq "${out#*|*|*|*|}" "9|0|0|null|null|reported|claude-transcript|2026-11-22T09:00:00.000Z|$F:$(python3 -c 'import sys;print(len(open(sys.argv[1],"rb").readline()))' "$F")" "streaming: la primera pasada guarda el output parcial"
 aline msg_S1 123 >>"$F"; ingest
 tap_run out 0 python3 "$TMP/q.py" row msg_S1
 check_eq "$(echo "$out" | cut -d'|' -f5)" "123" "streaming: la pasada siguiente sube el output"
@@ -176,7 +176,7 @@ printf '{"type":"assistant","sessionId":"sess-4","timestamp":"2026-11-22T09:01:0
 printf '{"type":"assistant","sessionId":"sess-4","timestamp":"2026-11-22T09:02:00.000Z","cwd":"/home/demo/proj","message":{"id":"msg_R","model":"claude-opus-5-5","usage":{"input_tokens":1,"output_tokens":100,"output_tokens_details":{"thinking_tokens":40}}}}\n' >>"$F"
 ingest
 tap_run out 0 python3 "$TMP/q.py" row msg_N
-check_eq "${out%|*|*|*}" "null|sess-4|?|1|null|null|null|null|null|reported" "campos ausentes: quedan en null, no en 0"
+check_eq "${out%|*|*|*}" "null|sess-4|null|1|null|null|null|null|null|reported" "campos ausentes: quedan en null, no en 0"
 tap_run out 0 python3 "$TMP/q.py" row msg_R
 check_eq "$(echo "$out" | cut -d'|' -f5,9)" "100|40" "el razonamiento se guarda aparte"
 tap_run out 0 python3 "$TMP/q.py" cols

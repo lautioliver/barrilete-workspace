@@ -577,6 +577,26 @@ en la sección del tema. Sin tema, el chat propone uno y te lo confirma. Le escr
 menú abierto en el chat no escribe nada (el Enter elegiría la opción marcada). Reemplaza a la bitácora de agentes
 generada (`lib/bitacora.py` y el `scripts/agents/bitacora.py` del kit, que #343 sacó). Tests: `tests/test_bitacora.sh`.
 
+## Consumo de Claude Code (`bk insights ingest`)
+`bk insights ingest` guarda el consumo de tokens en un store SQLite propio, `${XDG_STATE_HOME:-~/.local/state}/bk/insights/usage.db`
+(base 0600, carpeta 0700, `lib/insights_store.py`): Claude Code borra sus transcripts a los 30 días y lo que no entra acá se
+pierde. Es el contrato de [`ADR-004`](docs/decisions/ADR-004-insights-consumo-de-tokens.md): un evento por `message.id`
+(`usage_events`) y, por archivo leído, su ruta, offset, tamaño y líneas rotas (`ingestion_sources`), con `schema_version`
+y migraciones hacia adelante. **Solo metadatos**: contadores, ids, modelo, proyecto y tiempos; ninguna columna guarda el
+contenido de un mensaje. Un campo que el transcript no trae queda en `null`, nunca en 0.
+
+- Lee `~/.claude/projects/**/*.jsonl`, subagentes incluidos (cuentan en la sesión que los lanzó), de forma incremental por
+  offset. Deduplica por `message.id` en todos los archivos a la vez (una sesión retomada copia el historial) y, si un
+  mismo mensaje aparece varias veces (streaming), queda el de mayor `output_tokens`. Un archivo que se acorta se relee desde
+  cero sin duplicar; una línea sin su salto final (a medio escribir) se lee cuando se completa. `<synthetic>` se descarta.
+- Importa la caché de `bk stats` (`~/.cache/barrilete/stats.json`, los últimos 60 días) como `quality: backfill`: sin sesión
+  ni razonamiento. Es el mismo `message.id` que el del transcript, así que donde el transcript existe gana el `reported`.
+- Es a pedido, idempotente (ingestar dos veces da los mismos totales; los de hoy coinciden con `bk tokens`) y toma un lock
+  (`usage.lock`): si ya hay otra ingesta, avisa y sale con 0. Nunca corre en un hook. `--json` imprime el resumen.
+
+Tests: `tests/test_insights_store.sh`. Falta (otros issues de la épica #103): la atribución, `bk insights` con reportes,
+Codex, y que `bk tokens` y `bk stats` lean el store.
+
 ## Dotfiles
 - `dotfiles/tmux.conf` → `~/.config/tmux/tmux.conf`
 - `dotfiles/ghostty/bk-day`: tema violeta pastel (modo day). `bk theme` apunta la línea `theme` de la config de Ghostty
