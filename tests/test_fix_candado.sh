@@ -88,10 +88,22 @@ fix
 [ "$(lanzo)" = 1 ]
 tap_check $? "bk fix lanza si el dueño del candado murió (stale)" "$out"
 
+# El kit solo tiene el script en el worktree (no en la raíz del proyecto): bk lo busca ahí.
+export LOCK_SAYS="held: otro (pid 1, since x)"
 mv "$REPO/scripts/agents/worktree-lock.sh" "$TMP/lock.sh"
+fix
+[ "$(lanzo)" = 0 ]
+tap_check $? "bk fix busca el candado en el worktree si la raíz no tiene el script" "$out"
+grep -qx "lock status $WT" "$LOG"
+tap_check $? "bk fix usa el worktree-lock.sh del worktree si la raíz no lo tiene" "$(cat "$LOG")"
+
+# Sin el script en ninguno de los dos: no hay candado que mirar. Con LOCK_SAYS en held, usar un script que no
+# existe (o uno que quedó atrás) frenaría el lanzamiento: el caso falla si bk lo busca de más.
+mv "$WT/scripts/agents/worktree-lock.sh" "$TMP/lock-wt.sh"
 fix
 [ "$(lanzo)" = 1 ]
 tap_check $? "bk fix en un kit sin worktree-lock.sh lanza igual" "$out"
+mv "$TMP/lock-wt.sh" "$WT/scripts/agents/worktree-lock.sh"
 mv "$TMP/lock.sh" "$REPO/scripts/agents/worktree-lock.sh"
 
 # bk run ya queda cubierto por prepare.sh --worktree: toma el candado y, si es de otro agente vivo, se niega.
@@ -110,5 +122,9 @@ tap_run out 0 sh "$HERE/fixtures/run_rc.sh" "$ROOT/bin/bk" run 7 --role implemen
 tap_check $? "bk run no lanza si prepare.sh se niega por el candado de otro" "$out"
 grep -q "held: otro" <<<"$out"
 tap_check $? "bk run dice quién tiene el candado" "$out"
+grep -q "prepare.sh rechazó" <<<"$out"
+tap_check $? "bk run se niega por el rechazo de prepare.sh y no por otra cosa" "$out"
+grep -qx "prepare 7 --worktree" "$LOG"
+tap_check $? "bk run le pide el worktree a prepare.sh" "$(cat "$LOG")"
 
 tap_done
