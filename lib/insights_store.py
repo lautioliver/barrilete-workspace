@@ -35,7 +35,7 @@ COLUMNS = ("event_id", "occurred_at", "source", "provider", "model", "harness", 
 # Migraciones hacia adelante: (versión, [sentencias]). Nunca se edita una ya publicada: se agrega la siguiente.
 MIGRATIONS = [
     (1, [
-        """CREATE TABLE usage_events (
+        """CREATE TABLE IF NOT EXISTS usage_events (
             event_id TEXT PRIMARY KEY,
             occurred_at TEXT,
             source TEXT NOT NULL,
@@ -53,9 +53,9 @@ MIGRATIONS = [
             quality TEXT NOT NULL CHECK (quality IN ('reported', 'derived', 'backfill')),
             raw_ref TEXT
         )""",
-        "CREATE INDEX usage_events_occurred_at ON usage_events (occurred_at)",
-        "CREATE INDEX usage_events_session ON usage_events (session_id)",
-        """CREATE TABLE ingestion_sources (
+        "CREATE INDEX IF NOT EXISTS usage_events_occurred_at ON usage_events (occurred_at)",
+        "CREATE INDEX IF NOT EXISTS usage_events_session ON usage_events (session_id)",
+        """CREATE TABLE IF NOT EXISTS ingestion_sources (
             path TEXT PRIMARY KEY,
             offset INTEGER NOT NULL,
             size INTEGER NOT NULL,
@@ -108,10 +108,17 @@ def migrate(conn):
     for version, statements in MIGRATIONS:
         if version <= current:
             continue
-        with conn:   # una migración entra entera o no entra
+        # El módulo sqlite3 no abre transacción antes de un CREATE: BEGIN a mano para que la migración entre entera o no
+        # entre; con IF NOT EXISTS, una pasada que quedó a medias se termina sola.
+        conn.execute("BEGIN")
+        try:
             for sql in statements:
                 conn.execute(sql)
             conn.execute("INSERT INTO schema_version (version, applied_at) VALUES (?, ?)", (version, _now()))
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
     conn.commit()
 
 
@@ -271,7 +278,7 @@ def day_totals(conn, day=None):
         "COALESCE(SUM(cache_read_tokens), 0) FROM usage_events WHERE occurred_at >= ? AND occurred_at < ?",
         (lo, hi)).fetchone()
     return {"messages": n, "tokens": i + o + cw,
-            "breakdown": {"in": i, "out": o, "cw5": cw - cw1h, "cw1h": cw1h, "cr": cr}}
+            "breakdown": {"in": i, "out": o, "cw5": max(cw - cw1h, 0), "cw1h": cw1h, "cr": cr}}
 
 
 USAGE = """uso: bk insights ingest [--json]
@@ -287,9 +294,13 @@ def cmd_ingest(argv):
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
-        print("otra ingesta en curso: no hago nada (volvé a correrlo cuando termine)")
+        if as_json:
+            print(json.dumps({"skipped": "otra ingesta en curso"}))
+        else:
+            print("otra ingesta en curso: no hago nada (volvé a correrlo cuando termine)")
         os.close(fd)
         return 0
+    conn = None
     try:
         conn = connect()
         before = conn.execute("SELECT COUNT(*) FROM usage_events").fetchone()[0]
@@ -298,11 +309,12 @@ def cmd_ingest(argv):
         total = conn.execute("SELECT COUNT(*) FROM usage_events").fetchone()[0]
         res["new_events"], res["total_events"] = total - before, total
         res["errors"] = conn.execute("SELECT COALESCE(SUM(errors), 0) FROM ingestion_sources").fetchone()[0]
-        conn.close()
-    except (sqlite3.Error, RuntimeError, OSError) as ex:
+    except Exception as ex:   # best-effort: un mensaje, no un traceback
         print(f"bk insights ingest: {ex}", file=sys.stderr)
         return 1
     finally:
+        if conn:
+            conn.close()
         os.close(fd)
     if as_json:
         print(json.dumps(res))

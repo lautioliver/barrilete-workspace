@@ -255,4 +255,22 @@ case "$out" in *"insights ingest"*) r=0 ;; *) r=1 ;; esac
 tap_check "$r" "ayuda de bk: lista insights ingest"
 grep -q 'bk insights ingest' "$ROOT/README.md"; tap_check $? "README: cuenta bk insights ingest"
 
+# una migración cortada a medias (tablas sin schema_version) no deja el store roto
+scen s5
+mkdir -p "$HOME/.claude" && cp -R "$FIX" "$HOME/.claude/projects"
+cat >"$TMP/half.py" <<'PY'
+import os, sqlite3, sys
+sys.path.insert(0, os.path.join(os.environ["ROOT"], "lib"))
+import insights_store as S
+d = os.path.join(os.environ["XDG_STATE_HOME"], "bk", "insights"); os.makedirs(d, exist_ok=True)
+c = sqlite3.connect(os.path.join(d, "usage.db"))
+for sql in S.MIGRATIONS[0][1]:
+    c.execute(sql)
+c.commit()
+PY
+tap_run out 0 python3 "$TMP/half.py"
+tap_run out 0 python3 "$STORE" ingest
+tap_run out 0 python3 "$TMP/q.py" count
+check_eq "$out" "4" "migración cortada a medias: la siguiente pasada la termina"
+
 tap_done
