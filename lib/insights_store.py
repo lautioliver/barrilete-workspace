@@ -328,6 +328,8 @@ def cmd_ingest(argv):
 def main(argv):
     if argv[:1] == ["ingest"]:
         return cmd_ingest(argv[1:])
+    if argv[:1] == ["attribute"]:   # stub (#106): la lógica va en el siguiente commit
+        return 0
     print(USAGE, file=sys.stderr if argv and argv[0] not in ("-h", "--help", "help") else sys.stdout)
     return 0 if not argv or argv[0] in ("-h", "--help", "help") else 2
 
