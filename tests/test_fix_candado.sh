@@ -63,8 +63,7 @@ tap_check $? "bk fix dice quién es el dueño del candado" "$out"
 tap_check $? "bk fix sale con 1 si el worktree tiene un dueño vivo" "$out"
 grep -qx "lock status $WT" "$LOG"
 tap_check $? "bk fix pregunta el candado con status del worktree" "$(cat "$LOG")"
-grep -q -e "release" -e "claim" "$LOG"
-[ $? -ne 0 ]
+[ "$(awk '/release|claim/{n++} END{print n+0}' "$LOG")" = 0 ]
 tap_check $? "bk fix no suelta ni toma el candado de otro" "$(cat "$LOG")"
 
 # El script del candado falla (por ejemplo, no es un worktree de git): no se sabe de quién es, no se lanza, y el
@@ -75,8 +74,7 @@ fix
 tap_check $? "bk fix no lanza si no pudo leer el candado" "$out"
 grep -q "no pude leer el candado" <<<"$out"
 tap_check $? "bk fix dice que no pudo leer el candado cuando el script falla" "$out"
-grep -q "dueño vivo" <<<"$out"
-[ $? -ne 0 ]
+[ "$(awk '/dueño vivo/{n++} END{print n+0}' <<<"$out")" = 0 ]
 tap_check $? "bk fix no inventa un dueño vivo cuando el script falla" "$out"
 export LOCK_RC=0
 
@@ -99,7 +97,12 @@ mv "$TMP/lock.sh" "$REPO/scripts/agents/worktree-lock.sh"
 # bk run ya queda cubierto por prepare.sh --worktree: toma el candado y, si es de otro agente vivo, se niega.
 git init -q --bare "$TMP/origin.git"; git -C "$REPO" remote add origin "$TMP/origin.git"   # bk run hace fetch
 mkdir -p "$REPO/.claude/skills/implement-issue"
-printf '#!/bin/sh\necho "prepare $*" >> "$LOG"\necho "held: otro (pid 1, since x)" >&2\nexit 1\n' >"$REPO/.claude/skills/implement-issue/prepare.sh"
+cat >"$REPO/.claude/skills/implement-issue/prepare.sh" <<'EOF'
+#!/bin/sh
+echo "prepare $*" >> "$LOG"
+echo "held: otro (pid 1, since x)" >&2
+exit 1
+EOF
 chmod +x "$REPO/.claude/skills/implement-issue/prepare.sh"
 : >"$LOG"; rm -rf "$XDG_STATE_HOME"
 tap_run out 0 sh "$HERE/fixtures/run_rc.sh" "$ROOT/bin/bk" run 7 --role implementer
