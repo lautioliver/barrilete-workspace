@@ -1980,8 +1980,10 @@ cmd_fix() {
   # Un worktree que ya existía puede tener otro agente vivo adentro (#1): no se lanza un segundo encima.
   if [ "$existed" -eq 1 ]; then
     lr="$root"; [ -x "$lr/scripts/agents/worktree-lock.sh" ] || lr="$wt"
-    held=$(lock_status "$lr" "$wt") \
-      || die "el worktree $wt tiene un dueño vivo ($held). Esperá a que termine, o que esa sesión lo suelte (bk done, o cerrarla): un candado cuyo dueño murió no estorba."
+    held=$(lock_status "$lr" "$wt") || case "$held" in
+      held:*) die "el worktree $wt tiene un dueño vivo ($held). Esperá a que termine, o que esa sesión lo suelte (bk done, o cerrarla): un candado cuyo dueño murió no estorba." ;;
+      *) die "no pude leer el candado de $wt: ${held:-sin salida}" ;;
+    esac
   fi
   issue=$(sed -nE 's#^claude/([0-9]+)-.*#\1#p' <<<"$branch")
   win="f$n"
