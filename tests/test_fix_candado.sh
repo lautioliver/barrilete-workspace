@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2319,SC2164  # "<condición>; tap_check $?" es el patrón de los tests (tap.sh); si cd falla, la trampa ERR de tap.sh corta la corrida
+# bk fix mira el candado del worktree antes de lanzar (#1): si lo tiene un agente vivo, se niega y dice quién es.
+# Antes reusaba el worktree de la rama del PR sin mirar: lanzaba un segundo implementer sobre el de otro agente.
+# Acá bk ve un worktree-lock.sh, un gh y un tmux falsos (primeros en el PATH): no abre nada en tu tmux ni llama a
+# GitHub. HOME y el estado de bk viven en una carpeta temporal.
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
+# shellcheck disable=SC1091  # tap.sh se carga en tiempo de ejecución
+. "$ROOT/scripts/agents/tap.sh"
+tap_begin "tests/test_fix_candado.sh"
+TMP=$(mktemp -d); TMP=$(cd "$TMP" && pwd -P)
+# shellcheck disable=SC2016  # se expande al salir, no ahora
+tap_at_exit 'rm -rf "$TMP"'
+unset TMUX TMUX_PANE HC_TERMINAL_ID BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_ACCOUNT_CODEX BK_PROJECT BK_WS_NAME BK_SESSION \
+      BK_TASK_DIR WORKTREE_LOCK_AGENT WORKTREE_LOCK_PID GIT_DIR GIT_WORK_TREE
+export HOME="$TMP/home" XDG_STATE_HOME="$TMP/state" XDG_CACHE_HOME="$TMP/cache" XDG_CONFIG_HOME="$TMP/config" \
+       BK_BACKEND=tmux BK_FORCE=1 BK_BOT=0 PYTHONPYCACHEPREFIX="$TMP/pycache" LOG="$TMP/log" BK_TMP_ROOT="$TMP/t"
+mkdir -p "$HOME" "$TMP/fake"
+out=""                                  # lo asigna tap_run
+
+# tmux falso: anota la llamada, no hay sesiones y lo que crea es el pane %1 (no abre nada). gh falso: el PR 7 está
+# abierto en la rama del worktree.
+cat >"$TMP/fake/tmux" <<'EOF'
+#!/bin/sh
+echo "tmux $1" >> "$LOG"
+case "$1" in
+  has-session) exit 1 ;;
+  new-session|new-window|split-window) echo %1 ;;
+esac
+exit 0
+EOF
+printf '#!/bin/sh\necho claude/7-algo\n' >"$TMP/fake/gh"
+chmod +x "$TMP/fake/tmux" "$TMP/fake/gh"
+export PATH="$TMP/fake:$PATH"
+
+# Un proyecto Barrilete mínimo con el worktree de la rama del PR y un worktree-lock.sh del kit falso, que anota lo
+# que le piden y responde lo que diga LOCK_SAYS.
+REPO="$TMP/proj"; WT="$TMP/proj-wt/7"
+git init -q -b main "$REPO"
+mkdir -p "$REPO/scripts/agents"; : >"$REPO/scripts/agents/guardrails.py"
+cat >"$REPO/scripts/agents/worktree-lock.sh" <<'EOF'
+#!/bin/sh
+echo "lock $*" >> "$LOG"
+echo "$LOCK_SAYS"
+EOF
+chmod +x "$REPO/scripts/agents/worktree-lock.sh"
+git -C "$REPO" add -A; git -C "$REPO" -c user.email=t@t -c user.name=t commit -q -m init
+git -C "$REPO" worktree add -q -b claude/7-algo "$WT"
+cd "$REPO"
+
+fix() { : >"$LOG"; rm -rf "$XDG_STATE_HOME"; tap_run out 0 sh "$HERE/fixtures/run_rc.sh" "$ROOT/bin/bk" fix 7 "corregí lo que pidió la revisión"; }
+lanzo() { awk '/^tmux new-session/{n++} END{print n+0}' "$LOG"; }
+
+export LOCK_SAYS="held: otro (pid 1, since x)"
+fix
+[ "$(lanzo)" = 0 ]
+tap_check $? "bk fix no lanza si el worktree tiene un dueño vivo" "$out"
+grep -q "held: otro" <<<"$out"
+tap_check $? "bk fix dice quién es el dueño del candado" "$out"
+[ "$(tail -n 1 <<<"$out")" = "rc=1" ]
+tap_check $? "bk fix sale con 1 si el worktree tiene un dueño vivo" "$out"
+grep -qx "lock status $WT" "$LOG"
+tap_check $? "bk fix pregunta el candado con status del worktree" "$(cat "$LOG")"
+grep -q "release" "$LOG"
+[ $? -ne 0 ]
+tap_check $? "bk fix no suelta ni toma el candado de otro" "$(cat "$LOG")"
+
+export LOCK_SAYS=free
+fix
+[ "$(lanzo)" = 1 ]
+tap_check $? "bk fix lanza si el candado está libre" "$out"
+
+export LOCK_SAYS=stale
+fix
+[ "$(lanzo)" = 1 ]
+tap_check $? "bk fix lanza si el dueño del candado murió (stale)" "$out"
+
+mv "$REPO/scripts/agents/worktree-lock.sh" "$TMP/lock.sh"
+fix
+[ "$(lanzo)" = 1 ]
+tap_check $? "bk fix en un kit sin worktree-lock.sh lanza igual" "$out"
+mv "$TMP/lock.sh" "$REPO/scripts/agents/worktree-lock.sh"
+
+tap_done
