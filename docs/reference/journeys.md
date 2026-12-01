@@ -6,7 +6,7 @@
 
 1. `bin/bk` busca la raíz del proyecto (tiene que tener `scripts/agents/guardrails.py`).
 2. `.claude/skills/orchestrate/routing.py` del proyecto elige el rol (`implementer` o `implementer-light`); `roles.yml`, el perfil (`lib/profiles.py`) y `.barrilete/roles.yml` dicen el provider y el modelo.
-3. `.claude/skills/implement-issue/prepare.sh --worktree` asigna el issue y crea el worktree.
+3. `.claude/skills/implement-issue/prepare.sh --worktree` asigna el issue y devuelve su worktree (`<repo>-wt/develop` o el de su épica, `<repo>-wt/<N>`; el ADR del kit sobre worktrees, barrilete-kit#375). Si lo tiene otro agente vivo, sale con 75 y `bk run` no lanza.
 4. `lib/tasks.py create` crea la tarea `<n>-<rol>`; si ya hay una activa, no se lanza otro agente.
 5. bk suelta el candado del worktree, abre la ventana `i<n>` (tmux) o la pestaña (Herdr, `lib/herdr.sh`) y corre el agente con `BK_TASK_DIR`.
 6. `hooks/agent_state.sh` anota su estado; los hooks del kit, los eventos de la tarea.
