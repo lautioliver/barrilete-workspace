@@ -4,7 +4,7 @@
 
 Propuesto
 
-Origen: [#104](https://github.com/lautioliver/barrilete-workspace/issues/104), primer issue de la épica [#103](https://github.com/lautioliver/barrilete-workspace/issues/103) (medir el consumo de tokens por trabajo aceptado). Las decisiones 1–6 las tomó @lautioliver en el chat el 2026-11-30; la matriz por proveedor sale de muestras reales de esta instalación, relevadas el 2026-12-01 (Claude Code 2.1.333, Codex 0.172.0 y rollouts de 0.169.0).
+Origen: [#104](https://github.com/lautioliver/barrilete-workspace/issues/104), primer issue de la épica [#103](https://github.com/lautioliver/barrilete-workspace/issues/103) (medir el consumo de tokens por trabajo aceptado). Las decisiones 1–6 las tomó `@lautioliver` en el chat el 2026-11-30; la matriz por proveedor sale de muestras reales de esta instalación, relevadas el 2026-12-01 (Claude Code 2.1.333, Codex 0.172.0 y rollouts de 0.169.0).
 
 ## Contexto
 
@@ -20,14 +20,14 @@ Este ADR fija las reglas de lectura, el contrato del evento y la atribución, pa
 Las decisiones 1–6 son las de la épica. De la 7 en adelante son las que hacen falta para que esas seis se puedan implementar, y están marcadas como **propuestas** para que la persona las acepte o las cambie en el PR.
 
 1. **`bk insights` es la evolución de `bk metrics`** (que queda como alias); `bk tokens` y `bk stats` leen el mismo store. Una sola fuente de tokens y costo; las cachés propias de los tres lectores se borran cuando pasen a leer el store.
-2. **La atribución es solo inferida en el MVP**, con tres niveles visibles: `direct`, `inferred`, `unattributed` (ver *Atribución*). Anotar el `session_id` en `task_events.py` (ruta sensible, enmienda de ADR-005) queda para otro issue, con aprobación aparte.
+2. **La atribución es solo inferida en el MVP**, con tres niveles visibles: `direct`, `inferred`, `unattributed` (ver *Atribución*). Anotar el `session_id` en `task_events.py` (ruta sensible, enmienda de kit/ADR-005) queda para otro issue, con aprobación aparte.
 3. **El store es `${XDG_STATE_HOME:-~/.local/state}/bk/insights/usage.db`**: SQLite de la biblioteca estándar, permisos 0600, sin retención (solo metadatos), con `schema_version` y migraciones hacia adelante. El backup es `bk insights export`.
 4. **Se importan los 60 días de la caché de `bk stats` como `quality: backfill`**, sin sesión ni atribución.
 5. **La unidad «aceptado» es el PR mergeado.** Un issue con varios PRs suma todos; los PRs cerrados sin merge cuentan como retrabajo.
 6. **La UI es una pestaña Insights en el hub de alt+u**, alimentada por `bk _hub`, sin pantalla nueva.
 7. **(Propuesta) Una columna significa lo mismo para todos los proveedores:** `input_tokens` es la entrada **sin** cachear, `cache_read_tokens` lo leído de la caché, `cache_write_tokens` lo escrito en la caché, `output_tokens` lo que el proveedor reporta como salida **incluyendo** el razonamiento, y `reasoning_tokens` es la parte de `output_tokens` que fue razonamiento (informativa, no se suma de nuevo). Cada adapter traduce a eso (ver la matriz). Total de un evento = `input + cache_read + cache_write + output`, con los desconocidos fuera de la suma.
 8. **(Propuesta) La identidad del evento es la del proveedor, no la del archivo.** `event_id` = `claude:<message.id>` o `codex:<response_id>`. Reingestar escribe con `INSERT … ON CONFLICT` sobre `event_id`: no duplica, y si el evento ya existe se queda con el de mayor `output_tokens` (el streaming de Claude va creciendo) y con la `quality` más fuerte (`reported` > `derived` > `backfill`).
-9. **(Propuesta) Un adapter no mezcla dos fuentes del mismo archivo.** Si un rollout de Codex trae `token_usage_record`, se usan solo esos; los `token_count` se usan (y dan `derived`) únicamente en un rollout sin ningún `token_usage_record`.
+9. **(Propuesta) Un adapter no mezcla dos fuentes para la misma llamada.** Cuando hay `token_usage_record`, se usan esos y los `token_count` se ignoran; los `token_count` dan eventos `derived` solo en los tramos anteriores al primer record (o en un rollout sin ninguno), sin sumar nunca los dos. El `event_id` de un `derived` es `codex:<session_id>:<ordinal del token_count en el archivo>`; en un fork (`forked_from_id`) el primer delta se descarta porque trae el acumulado del padre, y el hueco se informa en `doctor`.
 
 ## Matriz por proveedor
 
@@ -96,26 +96,28 @@ Una fila por evento de proveedor. Desconocido es `null`, nunca 0.
 
 Qué es `null` por proveedor:
 
-- `backfill` (caché de `bk stats`, que guarda `[día, modelo, proyecto, in, out, cw5, cw1h, cr]`): `session_id` y `raw_ref` son `null`, `reasoning_tokens` es `null` (la caché no lo separa) y `occurred_at` es la medianoche local del día.
+- `backfill` (caché de `bk stats`, que guarda `[día, modelo, proyecto, in, out, cw5, cw1h, cr]`): `session_id` y `raw_ref` son `null`, `reasoning_tokens` es `null` (la caché no lo separa) y `occurred_at` es el mediodía UTC del día que guarda la caché (que `bk stats` cortó en hora local): agrupada por día, puede correrse un día en el borde de la zona horaria.
 - Claude: `reasoning_tokens` es `null` si la fila no trae `output_tokens_details`.
 - Codex: `cache_write_tokens` vale lo reportado (0), no `null`, porque el campo viene siempre.
+
+**Backfill y transcripts no se duplican:** la caché de `bk stats` guarda una fila por `message.id` (`msgs[id]`), así que un evento `backfill` de Claude tiene `event_id` = `claude:<message.id>`, el mismo que el del transcript; en los 30 días en que coinciden gana el `reported` (decisión 8) y no hay doble conteo.
 
 **Pregunta abierta para la persona:** el precio de la caché de Claude distingue la escritura de 5 minutos de la de 1 hora, y el contrato pedido no tiene dónde guardarlo (`cache_write_tokens` es la suma). Para costear sin adivinar hace falta una columna más, `cache_write_1h_tokens` (parte de `cache_write_tokens`; `null` donde no se separa). Se propone agregarla; si no, el costo de la escritura de caché queda como una cota.
 
 ## Atribución
 
-Cada evento se atribuye a una tarea (ADR-005, `task.json`) y a un PR con un nivel, y el nivel se muestra siempre:
+Cada evento se atribuye a una tarea (kit/ADR-005, `task.json`) y a un PR con un nivel, y el nivel se muestra siempre:
 
 - **`direct`:** el evento lleva el `session_id` anotado por el hook de la tarea. **En el MVP no hay eventos `direct`**: `task.json` no guarda el `session_id` y anotarlo toca `task_events.py` (decisión 2).
-- **`inferred`:** el evento no se ata a la tarea por id sino por evidencia: la carpeta de la sesión es el worktree de la tarea **y** el instante cae entre `created` y `closed` de la tarea, **o** la sesión empieza con `/implement-issue N` o `/review-pr N`, **o** su rama coincide con la del issue. Es lo que hace hoy `lib/metrics.py`.
+- **`inferred`:** el evento no se ata a la tarea por id sino por evidencia: la carpeta de la sesión es el worktree de la tarea **y** el instante cae entre `created` y `closed` de la tarea, **o** la sesión empieza con `/implement-issue N` o `/review-pr N`, **o** su rama coincide con la del issue. En los tres casos el instante tiene que caer en esa ventana: lo posterior a `closed` queda `unattributed`, aunque la sesión siga abierta. Es lo que hace hoy `lib/metrics.py`.
 - **`unattributed`:** lo demás, y siempre el `backfill`.
 
 Nunca se reparte consumo entre tareas para completar el 100%: lo que no se puede atribuir se muestra como no atribuido.
 
 ### Relación con los stores vecinos
 
-- **Ruteo (ADR-002, `~/.local/state/bk/routing/`) y aprendizaje (ADR-007 del kit, `task_end`):** Insights los **lee** para cruzar tarea, rol y resultado, y no los copia ni los escribe. El store de Insights guarda consumo; el resultado de una tarea sigue viviendo donde nació.
-- **`task.json` y `events.jsonl` de ADR-005:** solo lectura. Este ADR no enmienda ADR-005.
+- **Ruteo (ADR-002, `~/.local/state/bk/routing/`) y aprendizaje (kit/ADR-007, `task_end`):** Insights los **lee** para cruzar tarea, rol y resultado, y no los copia ni los escribe. El store de Insights guarda consumo; el resultado de una tarea sigue viviendo donde nació.
+- **`task.json` y `events.jsonl` de kit/ADR-005:** solo lectura. Este ADR no enmienda kit/ADR-005.
 - **Contexto:** retroalimentación, como el ruteo. No agrega una dependencia entre contextos (`docs/reference/contexts.md` no declara contextos todavía).
 
 ## Privacidad
