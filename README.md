@@ -594,8 +594,27 @@ contenido de un mensaje. Un campo que el transcript no trae queda en `null`, nun
 - Es a pedido, idempotente (ingestar dos veces da los mismos totales; los de hoy coinciden con `bk tokens`) y toma un lock
   (`usage.lock`): si ya hay otra ingesta, avisa y sale con 0. Nunca corre en un hook. `--json` imprime el resumen.
 
-Tests: `tests/test_insights_store.sh`. Falta (otros issues de la épica #103): la atribución, `bk insights` con reportes,
-Codex, y que `bk tokens` y `bk stats` lean el store.
+### Atribución (`bk insights attribute`)
+`bk insights attribute` recalcula a qué tarea, rol, issue y PR pertenece cada sesión del store (`lib/insights_attribution.py`) y lo
+guarda en `attribution_links`: `session_id`, `project`, `task_id`, `role`, `issue`, `pr`, `level`, `method`, `evidence` y `ts`.
+`level` es `inferred` o `unattributed` (`direct` queda para cuando el hook anote el `session_id`, otro issue); `evidence` dice
+qué sostiene el vínculo. Fuentes, de más a menos fuerte (`method`):
+
+- `task-window`: la carpeta de la sesión es el worktree de una tarea (`task.json`, kit/ADR-005) y la sesión cae entre su
+  `created` y su `closed`.
+- `command`: el primer `/implement-issue N` (issue N) o `/review-pr N` (PR N) de la sesión.
+- `branch`: la rama `<algo>/N-…` (issue N).
+
+Si existe una tarea de ese número, la sesión tiene que caer en su ventana (`outside-window`: unattributed). Con dos o más
+tareas que cubren la sesión, como dos en el mismo worktree con horarios solapados, queda `unattributed` (`ambiguous`): no se
+elige una. Sin nada de eso, `none`. Nunca se reparte consumo. Los subagentes heredan: sus eventos llevan el `session_id` de la
+sesión madre y no tienen vínculo propio. Del prompt solo se guardan el número del comando y la rama.
+
+Recalcular no pierde historia: un vínculo que cambia marca el anterior con `superseded_at` y agrega el nuevo (una sola fila
+vigente por sesión), y una sesión cuyo transcript ya se borró conserva el suyo. Es a pedido, con el mismo lock que `ingest`.
+
+Tests: `tests/test_insights_store.sh`, `tests/test_insights_attribution.sh`. Falta (otros issues de la épica #103): `bk insights`
+con reportes, Codex, y que `bk tokens` y `bk stats` lean el store.
 
 ## Dotfiles
 - `dotfiles/tmux.conf` → `~/.config/tmux/tmux.conf`
