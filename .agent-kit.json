@@ -74,6 +74,7 @@
     "docs/decisions/kit/ADR-005-tasks-and-events-for-bk-agents.md": "a5130f12fddae81d6b2e6cb155ab9e1097f380d9",
     "docs/decisions/kit/ADR-006-rules-store-for-agents.md": "9c7f46c969e7bbd31db96e1a4b663787aa69e3d8",
     "docs/decisions/kit/ADR-007-per-project-learning.md": "2a69929aef8ee875dab14e4fa1e79e10debc105b",
+    "docs/decisions/kit/ADR-008-worktrees-per-epic-develop-and-test.md": "93d7536925336b9b29c4d064142bf384c8a7f4b2",
     "docs/development/architecture.md": "01c736c073a296d1835a0a1d96102168bd4994c0",
     "docs/development/deploy.md": "7953e1b4cb401662320f5d59885333bb757fedbf",
     "docs/development/horizon.md": "23fc99ee35b8acb11582e3c600182dd7d0969f9f",
