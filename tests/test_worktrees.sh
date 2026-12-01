@@ -68,7 +68,7 @@ runbk() { [ -n "${KEEP:-}" ] || fresh; rm -rf "$XDG_STATE_HOME" "$TMP/rc"; : >"$
 logs() { cat "$LOG"; }
 count() { awk -v p="$1" '$0 ~ p {n++} END{print n+0}' "$LOG"; }   # cuántas líneas del log encajan
 launched() { awk '$1=="tmux" && $2=="new-session" {for (i=1;i<NF;i++) if ($i=="-c") {print $(i+1); exit}}' "$LOG"; }   # el -c del agente
-sueltos() { ls "$TMP/proj-wt" | awk '$0!="develop" && $0!="50" && $0!="viejo"'; }   # lo que sobra en <repo>-wt
+sueltos() { local d; for d in "$TMP/proj-wt"/*; do [ -e "$d" ] || continue; case "${d##*/}" in develop|50|viejo) ;; *) echo "${d##*/}" ;; esac; done; }   # lo que sobra en <repo>-wt
 rcv() { cat "$TMP/rc"; }
 outf() { cat "$TMP/o"; }
 
