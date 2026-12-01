@@ -20,13 +20,13 @@ has() { local r=0; case "$1" in *"$2"*) ;; *) r=1 ;; esac; tap_check "$r" "$3" "
 learn() { python3 "$ROOT/lib/learn.py" "$@" 2>&1; }
 DAY=$(date +%Y-%m-%d); MONTH=${DAY%-*}
 SEED='{"offsets": {}, "model": {}, "tools": {}, "plan": {}}'   # sin estado, learn reconstruye y borra los eventos
-add_events() {  # tipo firma cantidad: n desvíos iguales hoy
-  python3 - "$AG/data/events-$MONTH.jsonl" "$1" "$2" "$3" "$DAY" <<'PY'
+add_events() {  # tipo firma cantidad [proyecto]: n desvíos iguales hoy (en «demo» si no se dice)
+  python3 - "$AG/data/events-$MONTH.jsonl" "$1" "$2" "$3" "$DAY" "${4:-demo}" <<'PY'
 import json, sys
-path, typ, sig, n, day = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5]
+path, typ, sig, n, day, proj = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5], sys.argv[6]
 with open(path, "a") as f:
     for i in range(n):
-        f.write(json.dumps({"type": typ, "sig": sig, "project": "demo", "day": day, "ts": f"{day}T10:0{i}:00Z",
+        f.write(json.dumps({"type": typ, "sig": sig, "project": proj, "day": day, "ts": f"{day}T10:0{i}:00Z",
                             "model": "claude-sonnet-5-5", "role": "implementer", "session": f"s{i}",
                             "detail": "x"}) + "\n")
 PY
@@ -44,9 +44,15 @@ check_eq "$(ls "$AG/lessons")" "escaló-se-propone.md" "la lección que queda es
 has "$(cat "$AG/patterns.md")" "firma-guardrail_block" "el ruido sigue contado en patterns.md"
 has "$(cat "$AG/patterns.md")" "firma-verify_fail" "una falla esperada sigue contada en patterns.md"
 
-# --- «trabado» (ws#98): no enseña nada; se cuenta en patterns.md pero no se propone. Un hallazgo de review sí
+# --- «trabado» y las barandas reales (ws#98): no enseñan nada; se cuentan en patterns.md pero no se proponen,
+# en ningún proyecto. Un hallazgo de review sí
 fresh
-add_events stale_grave "¿trabado?" 4
+for p in abra-12 abra-34 abra-37; do add_events stale_grave "¿trabado?" 4 "$p"; done
+for sig in "mergear un PR" "pushear a la rama troncal develop" "borrar la rama troncal develop" \
+           "human-only BK command (bk say); run it from a separate human terminal" \
+           "PreToolUse:Bash hook error: baranda tmux: mataría el server con todos los chats"; do
+  add_events guardrail_block "$sig" 4 abra
+done
 add_events review_finding "ci-claim" 3
 learn >/dev/null
 names="" pat=""   # los asigna tap_run (por nombre)
@@ -56,6 +62,8 @@ tap_check "$r" "trabado no se propone y un hallazgo de review sí" "lecciones: $
 tap_run pat 0 cat "$AG/patterns.md"
 r=0; case "$pat" in *"| trabado | ¿trabado? |"*) ;; *) r=1 ;; esac
 tap_check "$r" "trabado sigue contado en patterns.md" "$pat"
+r=0; case "$pat" in *"| baranda | mergear un PR | abra |"*) ;; *) r=1 ;; esac
+tap_check "$r" "una baranda real sigue contada en patterns.md" "$pat"
 
 # --- --daily: una vez por día, con su marca
 fresh; add_events contract_escalate "diaria" 3
