@@ -59,8 +59,10 @@ def load_tasks():
                 t = json.load(f)
         except (OSError, ValueError):
             continue
+        if not isinstance(t, dict):
+            continue
         start = _t(t.get("created"))
-        if not isinstance(t, dict) or not t.get("worktree") or not start:
+        if not t.get("worktree") or not start:
             continue
         ref = str(t.get("ref") or "")
         out.append({"id": os.path.basename(os.path.dirname(p)), "role": t.get("role"), "worktree": _norm(t["worktree"]),
@@ -78,11 +80,11 @@ def session_heads(projects=None):
     heads = {}
     for path in sorted(glob.glob(os.path.join(projects, "*", "*.jsonl"))):
         h = {"cwd": None, "branch": None, "command": None}
-        sid, seen_user = None, False
+        sid = None
         try:
             with open(path, errors="replace") as f:
                 for i, line in enumerate(f):
-                    if i >= HEAD_LINES or (seen_user and h["cwd"] and h["branch"]):
+                    if i >= HEAD_LINES or h["command"]:
                         break
                     try:
                         e = json.loads(line)
@@ -95,8 +97,7 @@ def session_heads(projects=None):
                     b = e.get("gitBranch")
                     if b and not h["branch"]:
                         h["branch"] = b
-                    if e.get("type") == "user" and not seen_user and not e.get("isSidechain"):
-                        seen_user = True
+                    if e.get("type") == "user" and not e.get("isMeta") and not e.get("isSidechain"):
                         c = (e.get("message") or {}).get("content")
                         if isinstance(c, list):
                             c = " ".join(x.get("text", "") for x in c if isinstance(x, dict))
@@ -116,6 +117,14 @@ def _within(task, lo, hi):   # la sesión [lo, hi] toca la ventana de la tarea
 
 def _window(task):
     return f"{task['created']}–{task['closed'] or 'abierta'}"
+
+
+def _same_repo(task, cwd):
+    """La sesión es de la carpeta del repo de la tarea (o de uno de sus worktrees); sin repo en la tarea no se filtra."""
+    if not task["repo"] or not cwd:
+        return True
+    return (cwd == task["repo"] or cwd.startswith(task["repo"] + os.sep)
+            or _norm(repo_of(cwd)) == task["repo"])
 
 
 def classify(head, lo, hi, tasks):
@@ -141,8 +150,7 @@ def classify(head, lo, hi, tasks):
         method, evidence, key = "branch", f"rama {head['branch']}", "issue"
     if not method:
         return unattributed("none", "sin tarea, comando ni rama que la sostengan")
-    repo = repo_of(cwd) if cwd else None
-    related = [t for t in tasks if t[key] == number and (not (repo and t["repo"]) or t["repo"] == _norm(repo))]
+    related = [t for t in tasks if t[key] == number and _same_repo(t, cwd)]
     if related:   # hay una tarea de ese número: la sesión tiene que caer en su ventana
         inside = [t for t in related if _within(t, lo, hi)]
         if not inside:
