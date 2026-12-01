@@ -588,7 +588,9 @@ contenido de un mensaje. Un campo que el transcript no trae queda en `null`, nun
 - Lee `~/.claude/projects/**/*.jsonl`, subagentes incluidos (cuentan en la sesión que los lanzó), de forma incremental por
   offset. Deduplica por `message.id` en todos los archivos a la vez (una sesión retomada copia el historial) y, si un
   mismo mensaje aparece varias veces (streaming), queda el de mayor `output_tokens`. Un archivo que se acorta se relee desde
-  cero sin duplicar; una línea sin su salto final (a medio escribir) se lee cuando se completa. `<synthetic>` se descarta.
+  cero sin duplicar; una línea sin su salto final (a medio escribir) se lee cuando se completa. Lee por bloques de 256 KiB (no
+  carga el transcript entero) y `occurred_at` es siempre `AAAA-MM-DDThh:mm:ss.mmmZ` (UTC), también en el backfill.
+  `<synthetic>` se descarta.
 - Importa la caché de `bk stats` (`~/.cache/barrilete/stats.json`, los últimos 60 días) como `quality: backfill`: sin sesión
   ni razonamiento. Es el mismo `message.id` que el del transcript, así que donde el transcript existe gana el `reported`.
 - Es a pedido, idempotente (ingestar dos veces da los mismos totales; los de hoy coinciden con `bk tokens`) y toma un lock

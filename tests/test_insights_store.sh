@@ -123,11 +123,11 @@ scen s1
 tap_run out 0 python3 "$TMP/mkstats.py"
 tap_run out 0 python3 "$STORE" ingest
 tap_run out 0 python3 "$TMP/q.py" row msg_X
-check_eq "$out" "claude-sonnet-5-5|null|demo-proj|10|20|50|70|40|null|backfill|stats-cache|$(python3 -c 'from datetime import date,timedelta;print((date.today()-timedelta(days=5)).isoformat())')T12:00:00Z|null" "backfill: fila sin sesión, razonamiento ni raw_ref, con la escritura de 1h"
+check_eq "$out" "claude-sonnet-5-5|null|demo-proj|10|20|50|70|40|null|backfill|stats-cache|$(python3 -c 'from datetime import date,timedelta;print((date.today()-timedelta(days=5)).isoformat())')T12:00:00.000Z|null" "backfill: fila sin sesión, razonamiento ni raw_ref, con la escritura de 1h"
 tap_run out 0 python3 "$TMP/q.py" row msg_old
 check_eq "$out" "none" "backfill: lo de más de 60 días no entra"
 tap_run out 0 python3 "$TMP/q.py" row msg_A
-check_eq "${out#*|}" "null|proj|2|123|27599|17174|17174|null|backfill|stats-cache|$(python3 -c 'from datetime import date,timedelta;print((date.today()-timedelta(days=5)).isoformat())')T12:00:00Z|null" "backfill: sin transcript, msg_A queda como backfill"
+check_eq "${out#*|}" "null|proj|2|123|27599|17174|17174|null|backfill|stats-cache|$(python3 -c 'from datetime import date,timedelta;print((date.today()-timedelta(days=5)).isoformat())')T12:00:00.000Z|null" "backfill: sin transcript, msg_A queda como backfill"
 mkdir -p "$HOME/.claude" && cp -R "$FIX" "$HOME/.claude/projects"
 ingest
 tap_run out 0 python3 "$TMP/q.py" row msg_A
@@ -155,7 +155,7 @@ tap_run out 0 python3 "$TMP/q.py" src sess-0001.jsonl
 tap_run sz 0 python3 "$TMP/q.py" fsize "$HOME/.claude/projects/-home-demo-proj/sess-0001.jsonl"
 check_eq "$out" "$sz $sz 0" "fuente: offset y tamaño del archivo, sin errores"
 tap_run out 0 python3 "$TMP/q.py" version
-check_eq "$out" "1" "schema_version en 1"
+check_eq "$out" "2" "schema_version en 2"
 tap_run out 0 python3 "$TMP/q.py" perm
 check_eq "$out" "700 600" "carpeta 0700 y base 0600"
 
