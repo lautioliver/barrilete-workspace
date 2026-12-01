@@ -48,11 +48,10 @@ has "$(cat "$AG/patterns.md")" "firma-verify_fail" "una falla esperada sigue con
 # en ningún proyecto. Un hallazgo de review sí
 fresh
 for p in abra-12 abra-34 abra-37; do add_events stale_grave "¿trabado?" 4 "$p"; done
-for sig in "mergear un PR" "pushear a la rama troncal develop" "borrar la rama troncal develop" \
-           "human-only BK command (bk say); run it from a separate human terminal" \
-           "PreToolUse:Bash hook error: baranda tmux: mataría el server con todos los chats"; do
-  add_events guardrail_block "$sig" 4 abra
-done
+# Las firmas de baranda de la bandeja del 2026-11-30, tal cual. Van en un archivo porque la de tmux, escrita en un
+# comando, la frena la baranda de tmux (lib/tmux_guard.py) cuando un agente corre o edita el test
+BARANDAS="$HERE/fixtures/learn_barandas.txt"
+while IFS= read -r sig; do add_events guardrail_block "$sig" 4 abra; done <"$BARANDAS"
 add_events review_finding "ci-claim" 3
 learn >/dev/null
 names="" pat=""   # los asigna tap_run (por nombre)
@@ -62,8 +61,9 @@ tap_check "$r" "trabado no se propone y un hallazgo de review sí" "lecciones: $
 tap_run pat 0 cat "$AG/patterns.md"
 r=0; case "$pat" in *"| trabado | ¿trabado? |"*) ;; *) r=1 ;; esac
 tap_check "$r" "trabado sigue contado en patterns.md" "$pat"
-r=0; case "$pat" in *"| baranda | mergear un PR | abra |"*) ;; *) r=1 ;; esac
-tap_check "$r" "una baranda real sigue contada en patterns.md" "$pat"
+n=0; while IFS= read -r sig; do case "$pat" in *"| baranda | $sig | abra |"*) n=$((n+1)) ;; esac; done <"$BARANDAS"
+r=0; [ "$n" = 5 ] || r=1
+tap_check "$r" "las cinco barandas de la bandeja siguen contadas en patterns.md" "contadas: $n de 5"
 
 # --- --daily: una vez por día, con su marca
 fresh; add_events contract_escalate "diaria" 3

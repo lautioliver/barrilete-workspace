@@ -1,0 +1,5 @@
+mergear un PR
+pushear a la rama troncal develop
+borrar la rama troncal develop
+human-only BK command (bk say); run it from a separate human terminal
+PreToolUse:Bash hook error: baranda tmux: pkill<ruta> sobre tmux: mataría el server con to
