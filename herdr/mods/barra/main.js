@@ -111,15 +111,16 @@ export default class Barra extends View {
     if (this.adopting) return;
     const all = terminals();
     const candidates = new Set(agents().map((a) => a.address));
+    const cursorAgent = (t) => t.agent === "cursor-agent" || t.status?.app === "cursor-agent" || /^Cursor Agent\b/.test(t.title ?? "");
     for (const t of all) {
-      if (t.state === "live" && (t.agent === "cursor-agent" || t.status?.app === "cursor-agent" || /^Cursor Agent\b/.test(t.title ?? ""))) {
-        candidates.add(t.address);
-      }
+      if (t.state === "live" && cursorAgent(t)) candidates.add(t.address);
     }
     const need = [...candidates].filter((addr) => {
       if ((this.adoptAttempts.get(addr) ?? 0) >= 40) return false; // deja tiempo a que Herdr detecte el proceso
       const t = all.find((x) => x.address === addr);
-      return t && t.state === "live" && !t.labels?.["bk.id"];
+      // Un chat de Cursor ya tiene bk.id, pero tiene que pasar a bk.kind=agent para entrar en AGENTES.
+      const cursorChat = t?.labels?.["bk.kind"] === "chat" && cursorAgent(t);
+      return t && t.state === "live" && (!t.labels?.["bk.id"] || cursorChat);
     });
     if (!need.length) return;
     this.adopting = true;
