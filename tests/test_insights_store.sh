@@ -275,4 +275,94 @@ tap_run out 0 python3 "$STORE" ingest
 tap_run out 0 python3 "$TMP/q.py" count
 check_eq "$out" "4" "migración cortada a medias: la siguiente pasada la termina"
 
+# ---- 5. #117: lectura por bloques, permisos preexistentes y un solo formato de occurred_at ----
+# blk.py: ingesta un transcript de ~3 MB con open() espiado y cuenta cuánto se pidió leer de una vez.
+cat >"$TMP/blk.py" <<'PY'
+import os, sys
+sys.path.insert(0, os.path.join(os.environ["ROOT"], "lib"))
+import insights_store as S
+class Spy:
+    def __init__(self, f, st): self.f, self.st = f, st
+    def read(self, n=-1):
+        if n is None or n < 0: self.st["unbounded"] += 1
+        else: self.st["max"] = max(self.st["max"], n)
+        return self.f.read(n)
+    def readline(self, *a): self.st["unbounded"] += 1; return self.f.readline(*a)
+    def readlines(self, *a): self.st["unbounded"] += 1; return self.f.readlines(*a)
+    def __iter__(self): self.st["unbounded"] += 1; return iter(self.f)
+    def __enter__(self): return self
+    def __exit__(self, *a): return self.f.__exit__(*a)
+    def __getattr__(self, k): return getattr(self.f, k)
+st = {"max": 0, "unbounded": 0}
+S.open = lambda p, m="r", *a, **k: Spy(open(p, m, *a, **k), st) if "b" in m else open(p, m, *a, **k)
+p = os.path.join(os.environ["HOME"], "big.jsonl")
+line = ('{"type":"assistant","sessionId":"s","timestamp":"2026-11-22T09:00:00.000Z","cwd":"/home/demo/proj",'
+        '"message":{"id":"%s","model":"m","usage":{"input_tokens":1,"output_tokens":2}},"pad":"' + "x" * 900 + '"}\n')
+with open(p, "w") as f:
+    for i in range(3000):
+        f.write(line % ("msg_b%d" % i))
+    f.write('{"type":"assistant","message":{"id":"msg_half"')   # la última, sin salto final
+size = os.path.getsize(p)
+c = S.connect()
+n = S.ingest_file(c, p)
+off = c.execute("select offset from ingestion_sources").fetchone()[0]
+print("n=%d unbounded=%d bounded=%d off_ok=%d" % (n, st["unbounded"], int(0 < st["max"] <= 1 << 20), int(off == size - len('{"type":"assistant","message":{"id":"msg_half"'))))
+PY
+scen s6
+tap_run out 0 python3 "$TMP/blk.py"
+r=0; [ "$out" = "n=3000 unbounded=0 bounded=1 off_ok=1" ] || r=1; tap_check "$r" "ingest: lee por bloques acotados y confirma el offset hasta la última línea completa" "got '$out'"
+
+scen s7
+mkdir -p "$XDG_STATE_HOME/bk/insights"
+chmod 755 "$XDG_STATE_HOME/bk/insights"; : >"$XDG_STATE_HOME/bk/insights/usage.db"; chmod 644 "$XDG_STATE_HOME/bk/insights/usage.db"
+mkdir -p "$HOME/.claude" && cp -R "$FIX" "$HOME/.claude/projects"
+ingest
+tap_run out 0 python3 "$TMP/q.py" perm
+r=0; [ "$out" = "700 600" ] || r=1; tap_check "$r" "permisos: carpeta y base preexistentes en 0755/0644 quedan en 0700/0600" "got '$out'"
+
+# occurred_at: un solo formato (milisegundos y Z), también al ordenar y en las filas ya guardadas
+cat >"$TMP/fmt.py" <<'PY'
+import os, re, sqlite3, sys
+sys.path.insert(0, os.path.join(os.environ["ROOT"], "lib"))
+import insights_store as S
+d = os.path.join(os.environ["XDG_STATE_HOME"], "bk", "insights"); os.makedirs(d, exist_ok=True)
+db = os.path.join(d, "usage.db")
+if sys.argv[1] == "legacy":   # un store de la versión 1 con una fila del backfill en el formato viejo
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)")
+    for sql in S.MIGRATIONS[0][1]:
+        c.execute(sql)
+    c.execute("INSERT INTO schema_version VALUES (1, 'x')")
+    c.execute("INSERT INTO usage_events (event_id, occurred_at, source, provider, harness, quality) "
+              "VALUES ('claude:old', '2026-11-22T12:00:00Z', 'stats-cache', 'anthropic', 'claude-code', 'backfill')")
+    c.commit()
+else:
+    c = sqlite3.connect(db)
+    rows = [r[0] for r in c.execute("select occurred_at from usage_events order by occurred_at")]
+    ok = all(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", r) for r in rows)
+    print("%d %s" % (int(ok and len(rows) > 0), c.execute("select event_id from usage_events order by occurred_at").fetchall()))
+PY
+cat >"$TMP/edge.py" <<'PY'
+import json, os, sys
+sys.path.insert(0, os.path.join(os.environ["ROOT"], "lib"))
+import insights_store as S
+c = S.connect()
+json.dump({"msgs": {"bf": ["2026-11-22", "m", "p", 1, 1, 0, 0, 0]}}, open(os.path.join(os.environ["HOME"], "stats.json"), "w"))
+S.backfill(c, stats=os.path.join(os.environ["HOME"], "stats.json"), today=__import__("datetime").date(2026, 11, 23))
+ev = S.claude_event({"type": "assistant", "timestamp": "2026-11-22T12:00:00.500Z", "message": {"id": "tr", "model": "m", "usage": {"input_tokens": 1}}}, "r")
+S.upsert(c, [ev])
+c.commit()
+PY
+scen s8
+tap_run out 0 python3 "$TMP/edge.py"
+tap_run out 0 python3 "$TMP/fmt.py" check
+r=0; [ "$out" = "1 [('claude:bf',), ('claude:tr',)]" ] || r=1; tap_check "$r" "occurred_at: backfill y transcript en el mismo formato y ordenados en el borde del mediodía" "got '$out'"
+scen s9
+tap_run out 0 python3 "$TMP/fmt.py" legacy
+ingest
+tap_run out 0 python3 "$TMP/fmt.py" check
+r=0; [ "$out" = "1 [('claude:old',)]" ] || r=1; tap_check "$r" "occurred_at: la migración normaliza las filas ya guardadas" "got '$out'"
+tap_run out 0 python3 "$TMP/q.py" version
+r=0; [ "$out" = "2" ] || r=1; tap_check "$r" "schema_version en 2 tras la migración de occurred_at" "got '$out'"
+
 tap_done
