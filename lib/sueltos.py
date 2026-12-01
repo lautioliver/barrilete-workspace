@@ -8,17 +8,24 @@ ahí y no en /tmp. Los worktrees se quedan en <repo>-wt (el nombre del proyecto 
   sueltos.py session <ventana>          crea la subcarpeta de una sesión y imprime su ruta (la usa bk al lanzar)
   sueltos.py [--dias N] [--codex]       el aviso: lista y no toca nada
 
-El aviso lista, del proyecto donde corrés (el repo y su <repo>-wt):
-  - lo que hay en <repo>-wt y no es un worktree registrado (ni una carpeta que solo contiene worktrees, como feat/),
-  - los worktrees de revisión que quedaron al lado del repo (<repo>-revision-<pr>-<sufijo>),
+El aviso lista, del proyecto donde corrés (el repo y su <repo>-wt), según el modelo de worktrees por épica
+(ADR-008 del kit; lo mismo que mira cleanup.sh del kit). En <repo>-wt solo valen:
+  develop/, <N>/ y <N>-test/ (también <n>-<desc>/) de un issue abierto, y review-<pr>-<sufijo>/ de un PR abierto.
+Un worktree de un issue ya cerrado sigue valiendo si su rama tiene un PR abierto. Es suelto, y el aviso lo lista:
+  - en <repo>-wt, lo que no es un worktree registrado (copias, borradores) y los worktrees registrados con otro nombre,
+    con un número que GitHub no conoce, anidados (feat/…) o de un issue o PR que ya cerró: cleanup.sh --delete limpia estos
+    últimos (salvo con cambios sin commitear, commits sin subir, un agente vivo o un PR abierto),
+  - los worktrees de revisión que quedaron al lado del repo (<repo>-revision-<pr>-<sufijo>, <repo>-review-<pr>-<sufijo>),
   - los registros de worktree cuya carpeta ya no existe,
   - las sesiones de la carpeta de descartables, con las de más de N días (7) marcadas como viejas,
   - con --codex, lo que dejó Codex en ~/Documents/Codex (BK_CODEX_DIR). Lo escribe Codex y no bk: por eso es opcional.
+Si no puede leer GitHub (gh caído o sin sesión), no inventa nada: lo que depende de GitHub se lista aparte, sin leer.
 Nunca borra ni mueve nada: borrar es decisión de la persona.
 
 El tamaño es el aparente (du): los clones de node_modules (pnpm) comparten bloques y cuentan de más. Con los
 worktrees de un proyecto, du sumó 27 GB y al borrarlos se liberó cerca de 1 GB.
 """
+import json
 import os
 import re
 import subprocess
@@ -66,6 +73,100 @@ def worktrees(cwd):
             p = ln[len("worktree "):]
             rows.append((os.path.realpath(p), os.path.exists(p)))
     return rows
+
+
+ISSUE_NAME = re.compile(r"([0-9]+)(-[a-z0-9-]+)?")   # <n>, <N>-test, <n>-<desc>, como cleanup.sh del kit
+REVIEW_NAME = re.compile(r"review-([0-9]+)-.+")
+GH_TIMEOUT = 20
+
+
+class GitHub:
+    """Lo que hace falta saber de GitHub, solo lectura y una vez por issue. Todo error es "error": nunca se adivina."""
+
+    def __init__(self, cwd):
+        self.cwd, self._repo, self._states, self._prs = cwd, None, {}, {}
+
+    def _gh(self, args):
+        try:
+            r = subprocess.run(["gh", *args], cwd=self.cwd, capture_output=True, text=True, timeout=GH_TIMEOUT)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return r
+
+    def repo(self):
+        if self._repo is None:
+            r = self._gh(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"])
+            name = r.stdout.strip() if r is not None and r.returncode == 0 else ""
+            self._repo = name if re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", name) else ""
+        return self._repo
+
+    def state(self, n):
+        """open, closed, missing (GitHub dice 404) o error."""
+        if n not in self._states:
+            self._states[n] = self._read_state(n)
+        return self._states[n]
+
+    def _read_state(self, n):
+        if not self.repo():
+            return "error"
+        r = self._gh(["api", f"repos/{self.repo()}/issues/{n}"])
+        if r is None:
+            return "error"
+        try:
+            data = json.loads(r.stdout)
+        except ValueError:
+            return "error"
+        if not isinstance(data, dict):
+            return "error"
+        if r.returncode != 0:
+            return "missing" if str(data.get("status")) == "404" else "error"
+        return data.get("state") if data.get("state") in ("open", "closed") else "error"
+
+    def open_pr(self, branch):
+        """True si la rama tiene un PR abierto, False si no, None si no se pudo leer."""
+        if not branch:
+            return False
+        if not self.repo():   # gh caído o sin repo: no se espera el timeout de cada rama
+            return None
+        if branch not in self._prs:
+            r = self._gh(["pr", "list", "--head", branch, "--state", "all", "--json", "state"])
+            try:
+                rows = json.loads(r.stdout) if r is not None and r.returncode == 0 else None
+                self._prs[branch] = any(x.get("state") == "OPEN" for x in rows) if isinstance(rows, list) else None
+            except (ValueError, AttributeError):
+                self._prs[branch] = None
+        return self._prs[branch]
+
+
+def classify(gh, name, path):
+    """Un worktree registrado, hijo directo de <repo>-wt: (veredicto, motivo). Veredicto: ok, suelto o sinleer."""
+    if name == "develop":
+        return "ok", ""
+    m, rv = ISSUE_NAME.fullmatch(name), REVIEW_NAME.fullmatch(name)
+    base = "nombre fuera del modelo"
+    if m or rv:
+        n = (m or rv).group(1)
+        st = gh.state(n)
+        if st == "error":
+            return "sinleer", f"sin leer: no pude leer #{n} en GitHub"
+        if st == "open":
+            return "ok", ""
+        if st == "closed":
+            if rv:
+                return "suelto", f"el PR #{n} cerró; cleanup.sh --delete lo limpia"
+            pr = gh.open_pr(git(["branch", "--show-current"], path).strip())
+            if pr is None:
+                return "sinleer", f"sin leer: no pude leer los PR de la rama del issue #{n}"
+            if pr:
+                return "ok", ""   # cerró al abrir el PR: el worktree sirve para lo que pida la revisión
+            return "suelto", f"el issue #{n} cerró; cleanup.sh --delete lo limpia"
+        base = f"#{n} no es un {'PR' if rv else 'issue'} de GitHub"
+    pr = gh.open_pr(git(["branch", "--show-current"], path).strip())
+    if pr is None:
+        return "suelto", f"{base}; no pude leer los PR de su rama: cleanup.sh no lo borra hasta poder leerlos"
+    if pr:
+        return "suelto", f"{base}; su rama tiene un PR abierto: cleanup.sh no lo borra"
+    return "suelto", f"{base}; cleanup.sh --delete lo limpia"
 
 
 def newest(path):
@@ -127,27 +228,44 @@ def row(path, now, shown=None, label=None):
 def report(days, codex):
     now = time.time()
     wts = worktrees(os.getcwd())
-    found = 0
+    found = unreadable = 0
     print("Sueltos de bk")
     if wts:
         main = wts[0][0]
         registered = {p for p, _ in wts}
         wt_dir = main + "-wt"
-        loose = []
+        gh = GitHub(main)
+        loose, unknown = [], []   # (ruta, nombre a mostrar, motivo)
         for name in entries(wt_dir):
             full = os.path.join(wt_dir, name)
             p = full if os.path.islink(full) else os.path.realpath(full)
-            # un worktree registrado, o una carpeta que solo lleva worktrees adentro (feat/, fix/)
-            if p in registered or any(r.startswith(p + os.sep) for r in registered):
+            if p in registered:
+                verdict, why = classify(gh, name, p)
+                if verdict == "suelto":
+                    loose.append((full, None, why))
+                elif verdict == "sinleer":
+                    unknown.append((full, None, why))
                 continue
-            loose.append(full)
+            inside = sorted(r for r in registered if r.startswith(p + os.sep))
+            if inside:   # una carpeta con worktrees adentro (feat/…): el modelo no la prevé, pero se avisa de cada uno
+                for r in inside:
+                    loose.append((r, os.path.relpath(r, wt_dir), "worktree anidado, fuera del modelo; "
+                                  "cleanup.sh solo lo lista, no lo borra"))
+            else:
+                loose.append((full, None, "no es un worktree registrado: cleanup.sh lo lista, no lo borra"))
         if loose:
             found += len(loose)
-            print(f"\nDentro de {safe(wt_dir)}, y no son worktrees registrados:")
-            for p in loose:
-                print(row(p, now))
+            print(f"\nDentro de {safe(wt_dir)}, fuera del modelo de worktrees por épica (ADR-008 del kit):")
+            for p, shown, why in loose:
+                print(row(p, now, shown) + f"   → {why}")
+            print("  cleanup.sh --delete no borra lo que tenga cambios sin commitear, commits sin subir o un agente vivo.")
+        if unknown:
+            unreadable += len(unknown)
+            print("\nNo pude leer GitHub para decidir (no los marco sueltos; gh caído o sin sesión):")
+            for p, shown, why in unknown:
+                print(row(p, now, shown) + f"   → {why}")
         parent = os.path.dirname(main)
-        revisions = [e for e in entries(parent) if e.startswith(os.path.basename(main) + "-revision-")]
+        revisions = [e for e in entries(parent) if e.startswith((os.path.basename(main) + "-revision-", os.path.basename(main) + "-review-"))]
         if revisions:
             found += len(revisions)
             print("\nWorktrees de revisión al lado del repo (borrarlos es decisión tuya):")
@@ -185,7 +303,7 @@ def report(days, codex):
         if not items:
             print("  nada")
 
-    if not found:
+    if not found and not unreadable:
         print("\nNada fuera de lugar.")
     print("\nEl tamaño es el aparente: los clones de node_modules (pnpm) comparten bloques, así que al borrar se "
           "libera menos de lo que suma.")

@@ -139,8 +139,10 @@ uso: bk [comando] [--dry-run]
                     la ventana 7 (el del issue 7 es bk stop i7)
   clean [--yes]     limpiar restos: claude, codex o scripts de bk sin padre (PPID 1) y estado de agentes de
                     panes cerrados. No toca nada vivo ni tmux; sin --yes solo muestra
-  sueltos [--dias N] [--codex]  avisar de lo que quedó fuera de lugar: entradas de <repo>-wt que no son worktrees,
-                    worktrees de revisión al lado del repo, registros sin carpeta y sesiones viejas de
+  sueltos [--dias N] [--codex]  avisar de lo que quedó fuera de lugar: en <repo>-wt, lo que no es develop/ ni
+                    <N>/ y <N>-test/ de un issue abierto ni review-<pr>-<sufijo>/ de un PR abierto (modelo de
+                    worktrees por épica; lo limpia cleanup.sh --delete del kit), worktrees de revisión al lado
+                    del repo, registros sin carpeta y sesiones viejas de
                     ~/.cache/bk/tmp (BK_TMP_ROOT lo cambia). No borra ni mueve nada; --codex suma ~/Documents/Codex
                     Cada agente que lanza bk arranca con TMPDIR en ~/.cache/bk/tmp/<ventana>-<azar>/
   done <resultado>  (lo corre el agente) cerrar su tarea: pr <n> | blockers | dropped "…" | escalate "…"
