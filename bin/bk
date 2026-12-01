@@ -2236,6 +2236,7 @@ case "${1:-}" in
   _style)      tmux_only _style "los temas de Herdr"; WS_SESSION="${2:?}"; ws_style ;;
   stats)       exec python3 "$WS/lib/stats.py" ;;
   metrics)     shift; exec python3 "$WS/lib/metrics.py" "$@" ;;
+  insights)    shift; exec python3 "$WS/lib/insights_store.py" "$@" ;;
   bot)         exec python3 "$WS/lib/ghapp.py" check ;;
   customize)   exec python3 "$WS/lib/customize.py" ;;
   s|sessions)  exec python3 "$WS/lib/sessions.py" ;;
