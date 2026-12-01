@@ -43,6 +43,7 @@ cat >"$REPO/scripts/agents/worktree-lock.sh" <<'EOF'
 #!/bin/sh
 echo "lock $*" >> "$LOG"
 echo "$LOCK_SAYS"
+exit "${LOCK_RC:-0}"
 EOF
 chmod +x "$REPO/scripts/agents/worktree-lock.sh"
 git -C "$REPO" add -A; git -C "$REPO" -c user.email=t@t -c user.name=t commit -q -m init
@@ -62,9 +63,22 @@ tap_check $? "bk fix dice quién es el dueño del candado" "$out"
 tap_check $? "bk fix sale con 1 si el worktree tiene un dueño vivo" "$out"
 grep -qx "lock status $WT" "$LOG"
 tap_check $? "bk fix pregunta el candado con status del worktree" "$(cat "$LOG")"
-grep -q "release" "$LOG"
+grep -q -e "release" -e "claim" "$LOG"
 [ $? -ne 0 ]
 tap_check $? "bk fix no suelta ni toma el candado de otro" "$(cat "$LOG")"
+
+# El script del candado falla (por ejemplo, no es un worktree de git): no se sabe de quién es, no se lanza, y el
+# mensaje dice que no pudo leerlo en vez de inventar un dueño.
+export LOCK_SAYS="worktree-lock.sh: no es un worktree de git" LOCK_RC=64
+fix
+[ "$(lanzo)" = 0 ]
+tap_check $? "bk fix no lanza si no pudo leer el candado" "$out"
+grep -q "no pude leer el candado" <<<"$out"
+tap_check $? "bk fix dice que no pudo leer el candado cuando el script falla" "$out"
+grep -q "dueño vivo" <<<"$out"
+[ $? -ne 0 ]
+tap_check $? "bk fix no inventa un dueño vivo cuando el script falla" "$out"
+export LOCK_RC=0
 
 export LOCK_SAYS=free
 fix
@@ -81,5 +95,17 @@ fix
 [ "$(lanzo)" = 1 ]
 tap_check $? "bk fix en un kit sin worktree-lock.sh lanza igual" "$out"
 mv "$TMP/lock.sh" "$REPO/scripts/agents/worktree-lock.sh"
+
+# bk run ya queda cubierto por prepare.sh --worktree: toma el candado y, si es de otro agente vivo, se niega.
+git init -q --bare "$TMP/origin.git"; git -C "$REPO" remote add origin "$TMP/origin.git"   # bk run hace fetch
+mkdir -p "$REPO/.claude/skills/implement-issue"
+printf '#!/bin/sh\necho "prepare $*" >> "$LOG"\necho "held: otro (pid 1, since x)" >&2\nexit 1\n' >"$REPO/.claude/skills/implement-issue/prepare.sh"
+chmod +x "$REPO/.claude/skills/implement-issue/prepare.sh"
+: >"$LOG"; rm -rf "$XDG_STATE_HOME"
+tap_run out 0 sh "$HERE/fixtures/run_rc.sh" "$ROOT/bin/bk" run 7 --role implementer
+[ "$(lanzo)" = 0 ]
+tap_check $? "bk run no lanza si prepare.sh se niega por el candado de otro" "$out"
+grep -q "held: otro" <<<"$out"
+tap_check $? "bk run dice quién tiene el candado" "$out"
 
 tap_done
