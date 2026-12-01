@@ -18,16 +18,16 @@ unset TMUX BK_TASK_DIR BK_RUN_ID BK_LEASE_ID BK_HUMAN
 
 DAY=$(date +%Y-%m-%d); MONTH=${DAY%-*}
 EVENTS="$AG/data/events-$MONTH.jsonl"
-# Tres «¿trabado?» en cada uno de tres proyectos: tres grupos, tres lecciones
+# Tres «escaló» en cada uno de tres proyectos: tres grupos, tres lecciones
 cat >"$TMP/seed.py" <<'PY'
 import json, sys
 path, day = sys.argv[1], sys.argv[2]
 with open(path, "a") as f:
     for proj in sys.argv[3:]:
         for i in range(3):
-            f.write(json.dumps({"type": "stale_grave", "sig": "¿trabado?", "project": proj, "day": day,
+            f.write(json.dumps({"type": "contract_escalate", "sig": "escaló", "project": proj, "day": day,
                                 "ts": f"{day}T10:0{i}:00Z", "model": "-", "role": "-", "session": f"{proj}-{i}",
-                                "detail": "59 min trabajando sin eventos (herramienta: Bash)"}) + "\n")
+                                "detail": "red.sh terminó con error"}) + "\n")
 PY
 python3 "$TMP/seed.py" "$EVENTS" "$DAY" abra-12 abra-34 abra-37
 printf '%s' '{"offsets": {}, "model": {}, "tools": {}, "plan": {}}' >"$BK_LEARN_STATE"
@@ -51,7 +51,7 @@ tap_run out 0 python3 "$ROOT/lib/learn.py" --run r-nombres
 run_out=$out
 tap_run sigs 0 python3 "$TMP/sigs.py" "$AG/lessons"
 
-n=0; for p in abra-12 abra-34 abra-37; do case "$sigs" in *"stale_grave::¿trabado?::$p"*) n=$((n+1)) ;; esac; done
+n=0; for p in abra-12 abra-34 abra-37; do case "$sigs" in *"contract_escalate::escaló::$p"*) n=$((n+1)) ;; esac; done
 r=0; [ "$n" = 3 ] || r=1; tap_check "$r" "cada proyecto con la misma firma tiene su propia lección" "firmas: $sigs"
 
 files=$(printf '%s\n' "$sigs" | grep -c .)
@@ -65,21 +65,21 @@ names=${line#*(}; names=${names%%)*}
 rep=$(printf '%s\n' "${names//, /$'\n'}" | sort | uniq -d)
 r=0; [[ "$line" == *"3 propuestas nuevas"* && -z "$rep" ]] || r=1; tap_check "$r" "resultado nombra cada propuesta una sola vez" "$line"
 
-named=0; while read -r f sg; do case "$f $sg" in *"${sg##*::}"*".md $sg") named=$((named+1)) ;; esac; done <<<"$sigs"
-r=0; [ "$named" = 3 ] || r=1; tap_check "$r" "el nombre de una lección trabada dice su proyecto" "archivos: $sigs"
+r=0; [[ "$sigs" == *"escaló-escaló.md contract_escalate::escaló::abra-12"* ]] || r=1
+tap_check "$r" "el nombre de una lección sale de su firma" "archivos: $sigs"
 
 # Una lección que ya estaba, con el nombre que daría la firma pero de otro grupo, no se pisa
 rm -rf "$AG/lessons" "$BK_LEARN_DIR"; mkdir -p "$AG/lessons"
 : >"$EVENTS"; python3 "$TMP/seed.py" "$EVENTS" "$DAY" abra-34
 printf '%s' '{"offsets": {}, "model": {}, "tools": {}, "plan": {}}' >"$BK_LEARN_STATE"
-OLD="$AG/lessons/trabado-abra-34.md"
+OLD="$AG/lessons/escaló-escaló.md"
 printf -- '---\nstatus: accepted\ntype: verify_fail\nsignature: "verify_fail::otra::abra-34"\n---\n# a mano\n' >"$OLD"
 tap_run out 0 python3 "$ROOT/lib/learn.py" --run r-viejo
 old=$(<"$OLD")
 [[ "$old" == *"status: accepted"* && "$old" == *"verify_fail::otra::abra-34"* ]]
 tap_check $? "learn no pisa una lección que ya estaba con ese nombre" "$old"
 tap_run sigs 0 python3 "$TMP/sigs.py" "$AG/lessons"
-[[ "$sigs" == *"stale_grave::¿trabado?::abra-34"* ]]
+[[ "$sigs" == *"escaló-escaló-abra-34.md contract_escalate::escaló::abra-34"* ]]
 tap_check $? "la lección nueva va a otro archivo si el nombre está tomado" "archivos: $sigs"
 
 # La misma firma de otro tipo en dos proyectos: la segunda lleva su proyecto en el nombre
