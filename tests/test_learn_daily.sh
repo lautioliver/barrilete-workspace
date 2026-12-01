@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # La revisión diaria de lecciones (ws#94): `bk learn --daily` corre una vez por día, `bk monitor` la lanza al abrirse
-# y el detector no propone lo que ya cubre un guardrail o una falla esperada.
+# y el detector no propone lo que ya cubre un guardrail, una falla esperada ni un «¿trabado?» (ws#98).
 # Todo en un HOME y un vault de prueba: no toca tu vault, tu caché ni tu estado.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
@@ -43,6 +43,19 @@ check_eq "$(lecciones)" "1" "solo se propone el tipo que no es ruido (guardrail,
 check_eq "$(ls "$AG/lessons")" "escaló-se-propone.md" "la lección que queda es la del control"
 has "$(cat "$AG/patterns.md")" "firma-guardrail_block" "el ruido sigue contado en patterns.md"
 has "$(cat "$AG/patterns.md")" "firma-verify_fail" "una falla esperada sigue contada en patterns.md"
+
+# --- «trabado» (ws#98): no enseña nada; se cuenta en patterns.md pero no se propone. Un hallazgo de review sí
+fresh
+add_events stale_grave "¿trabado?" 4
+add_events review_finding "ci-claim" 3
+learn >/dev/null
+names="" pat=""   # los asigna tap_run (por nombre)
+tap_run names 0 ls "$AG/lessons"
+r=0; [ "$names" = "hallazgo-de-review-ci-claim.md" ] || r=1
+tap_check "$r" "trabado no se propone y un hallazgo de review sí" "lecciones: $names"
+tap_run pat 0 cat "$AG/patterns.md"
+r=0; case "$pat" in *"| trabado | ¿trabado? |"*) ;; *) r=1 ;; esac
+tap_check "$r" "trabado sigue contado en patterns.md" "$pat"
 
 # --- --daily: una vez por día, con su marca
 fresh; add_events contract_escalate "diaria" 3
