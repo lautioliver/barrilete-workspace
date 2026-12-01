@@ -282,7 +282,9 @@ caída, así que la lista puede traer chats que cerraste a propósito: para eso 
   no está disponible o hay error, la operación se deniega. No hay alternativa por terminal. El diálogo muestra solo la
   operación y el destino (la ventana, la tarea o el run), nunca el texto del mensaje.
 - `bk watch [ventana]`: espejo en vivo de un agente; sin ventana toma el próximo libre.
-- `bk fix <pr> "instrucción"`: implementer sobre la rama de un PR abierto, reusando su worktree.
+- `bk fix <pr> "instrucción"`: implementer sobre la rama de un PR abierto, reusando su worktree. Si ese worktree tiene
+  el candado de un agente vivo, no lanza (dice quién es el dueño); un candado libre o vencido, o un kit sin
+  `worktree-lock.sh`, no lo frena.
 
 - `bk run` reusa el kit: `routing.py` elige el rol y `prepare.sh --worktree` asigna el issue y crea el worktree.
 - `roles.yml` dice qué provider/modelo corre cada rol; un proyecto lo pisa con `.barrilete/roles.yml`.
