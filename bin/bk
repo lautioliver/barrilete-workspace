@@ -82,7 +82,7 @@ uso: bk [comando] [--dry-run]
                     (--role implementer|implementer-light para forzarlo; --orchestrated si lo lanza
                     /orchestrate: el orquestador lanza al reviewer y bk no lo propone)
   review <pr>       reviewer: /review-pr en la raíz del proyecto
-  fix <pr> "…"      implementer sobre la rama de un PR abierto (su worktree), con la instrucción dada
+  fix <pr> "…"      implementer sobre la rama de un PR abierto (su worktree; no lanza si lo tiene un agente vivo), con la instrucción dada
                     (--role implementer-light para usar el liviano)
   orchestrate       orchestrator: /orchestrate (reparte hasta 3 issues como subagentes)
   ls [--all]        agentes de todas las máquinas (con columna de máquina), los que te esperan primero (--all: todas las sesiones)
