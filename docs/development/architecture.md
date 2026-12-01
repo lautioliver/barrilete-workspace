@@ -22,7 +22,7 @@
 
 ## Cómo se lanza un agente (`bk run <issue>`)
 
-`routing.py` del kit (`.claude/skills/orchestrate/`) elige el rol, `prepare.sh --worktree` asigna el issue y crea el worktree, `lib/tasks.py` crea la tarea (`~/.local/state/bk/tasks/<proyecto>/<id>/`) y bk abre la ventana (tmux) o la pestaña (Herdr) con `claude`, el rol y `BK_TASK_DIR` en el entorno. El agente cierra con `bk done`. Detalle en [recorridos](../reference/journeys.md).
+`routing.py` del kit (`.claude/skills/orchestrate/`) elige el rol, `prepare.sh --worktree` asigna el issue y devuelve su worktree (develop/ o el de la épica; bk no calcula la ruta; `bk fix` también lo pide ahí), `lib/tasks.py` crea la tarea (`~/.local/state/bk/tasks/<proyecto>/<id>/`) y bk abre la ventana (tmux) o la pestaña (Herdr) con `claude`, el rol y `BK_TASK_DIR` en el entorno. El agente cierra con `bk done`. Detalle en [recorridos](../reference/journeys.md).
 
 ## Estado en disco
 

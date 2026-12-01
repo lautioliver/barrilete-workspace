@@ -282,9 +282,9 @@ caída, así que la lista puede traer chats que cerraste a propósito: para eso 
   no está disponible o hay error, la operación se deniega. No hay alternativa por terminal. El diálogo muestra solo la
   operación y el destino (la ventana, la tarea o el run), nunca el texto del mensaje.
 - `bk watch [ventana]`: espejo en vivo de un agente; sin ventana toma el próximo libre.
-- `bk fix <pr> "instrucción"`: implementer sobre la rama de un PR abierto, reusando su worktree.
+- `bk fix <pr> "instrucción"`: implementer sobre la rama de un PR abierto. Lo lanza en el worktree que devuelve `prepare.sh --worktree` para el issue de la rama (`claude/<n>-…`): el de la épica `<repo>-wt/<N>` o `<repo>-wt/develop`, el mismo modelo que `bk run` (el ADR del kit sobre worktrees, barrilete-kit#375); ya no crea `<repo>-wt/pr<n>`. Si ese worktree lo tiene otro agente vivo, no lanza y dice quién. Si `prepare.sh` no acepta el issue (cerrado, bloqueado, de otra persona) o la rama no es de un issue (`claude/<n>-…`, `claude/hotfix/<n>-…`), solo se retoma si la rama ya tiene un worktree. Si `prepare.sh` deja el worktree en otra rama que la del PR (el issue tiene un segundo PR), no lanza. Necesita el kit con el modelo de worktrees (barrilete-kit#376): con un `prepare.sh` anterior, `bk` sigue usando la ruta que éste informa.
 
-- `bk run` reusa el kit: `routing.py` elige el rol y `prepare.sh --worktree` asigna el issue y crea el worktree.
+- `bk run` reusa el kit: `routing.py` elige el rol y `prepare.sh --worktree` asigna el issue y devuelve el worktree (el ADR del kit sobre worktrees, barrilete-kit#375: `<repo>-wt/develop` para un issue suelto o un hotfix, `<repo>-wt/<N>` para un sub-issue de la épica #N). bk lanza al agente ahí y no calcula la ruta. Con `develop/` o `<N>/` en manos de otro agente vivo (o con cambios sin commitear), `prepare.sh` sale con 75 y `bk run` no lanza: dice quién lo tiene. Lo propio de una sesión en este repo no cambia: worktree propio y `bk land --wait`.
 - `roles.yml` dice qué provider/modelo corre cada rol; un proyecto lo pisa con `.barrilete/roles.yml`.
   El modo (`bk` o `sub`) también sale de ahí, pero `/orchestrate` lanza como agente `bk` solo al `implementer`:
   `reviewer` e `implementer-light` corren siempre como `sub` (kit/ADR-004).
@@ -330,7 +330,7 @@ eventos, en `~/.local/state/bk/tasks/<proyecto>/<id>/` (`task.json` y `events.js
 `BK_TASK_DIR` y los hooks del kit anotan inicio, espera, commits y PRs.
 - Un segundo `bk run` sobre el mismo issue no lanza otro agente (con cualquiera de los dos implementers).
 - `bk run` suelta el candado del worktree (`agent-lock` del kit) que tomó `prepare.sh` antes de lanzar al agente: el
-  agente lo toma como su primer paso y `bk done` lo suelta. Si el candado es de otro agente vivo, `bk run` no lanza.
+  agente lo toma como su primer paso y `bk done` lo suelta. Si el candado es de otro agente vivo, `bk run` y `bk fix` no lanzan.
 - El agente cierra con `bk done pr <n>` (o `blockers`, `dropped "…"`, `escalate "…"`); si termina sin cerrarla queda
   `incomplete`, y `bk stop` la deja `cancelled`.
 - Su PR propone `pr<n>-reviewer`, que arranca con `bk approve` desde una terminal humana separada. Con `--orchestrated` (lo usa `/orchestrate`) no hay

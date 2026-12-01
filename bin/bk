@@ -82,7 +82,8 @@ uso: bk [comando] [--dry-run]
                     (--role implementer|implementer-light para forzarlo; --orchestrated si lo lanza
                     /orchestrate: el orquestador lanza al reviewer y bk no lo propone)
   review <pr>       reviewer: /review-pr en la raíz del proyecto
-  fix <pr> "…"      implementer sobre la rama de un PR abierto (su worktree), con la instrucción dada
+  fix <pr> "…"      implementer sobre la rama de un PR abierto, con la instrucción dada; en el worktree que devuelve
+                    prepare.sh para su issue (el de la épica o develop/), sin crear <repo>-wt/pr<n>
                     (--role implementer-light para usar el liviano)
   orchestrate       orchestrator: /orchestrate (reparte hasta 3 issues como subagentes)
   ls [--all]        agentes de todas las máquinas (con columna de máquina), los que te esperan primero (--all: todas las sesiones)
@@ -1954,7 +1955,7 @@ cmd_orchestrate() {
   launch orch "$root" orchestrator "" "/orchestrate"
 }
 
-# Retomar un PR abierto: mismo worktree/rama del implementer original (o uno nuevo si no existe).
+# Retomar un PR abierto en el worktree que devuelve prepare.sh para su issue (el de la épica o develop/, ADR del kit sobre worktrees).
 cmd_fix() {
   local n="" role="implementer" msg="" orch=0
   while [ $# -gt 0 ]; do
@@ -1971,14 +1972,24 @@ cmd_fix() {
   branch=$(cd "$root" && gh pr view "$n" --json headRefName,state -q 'select(.state=="OPEN") | .headRefName') \
     || die "no pude leer el PR #$n"
   [ -n "$branch" ] || die "el PR #$n no está abierto"
-  # El worktree que ya tiene esa rama; si no hay, uno nuevo al lado de los de prepare.sh
-  wt=$(git -C "$root" worktree list --porcelain | awk -v b="refs/heads/$branch" '/^worktree /{w=$2} $0=="branch "b{print w}')
-  if [ -z "$wt" ]; then
-    wt="$(dirname "$root")/$(basename "$root")-wt/pr$n"
-    [ "$DRY" -eq 1 ] || { git -C "$root" fetch -q origin "$branch" && git -C "$root" worktree add -q "$wt" "$branch"; } \
-      || die "no pude crear el worktree de $branch"
+  issue=$(sed -nE 's#^claude/([a-z]+/)?([0-9]+)-.*#\2#p' <<<"$branch")
+  # La rama ya puesta en un worktree (el de prepare.sh, o uno viejo): a donde se vuelve si prepare.sh no la acepta
+  have=$(git -C "$root" worktree list --porcelain | awk -v b="refs/heads/$branch" '/^worktree /{w=$2} $0=="branch "b{print w}')
+  [ -n "$issue" ] || [ -n "$have" ] || die "la rama $branch no es de un issue (claude/<n>-…) ni tiene worktree: no sé dónde retomarla"
+  if [ "$DRY" -eq 1 ]; then
+    wt="${have:-<worktree de prepare.sh>}"
+  elif [ -n "$issue" ] && prepare_wt "$root" "$issue" "pr$n-$role"; then
+    # El worktree que devuelve prepare.sh (el ADR del kit sobre worktrees): el de la épica o develop/. Tiene que quedar en la rama del PR: si el
+    # issue tiene otra rama (un segundo PR con --name), prepare.sh pudo haber retomado esa.
+    wt="$PREP_WT"
+    [ "$(git -C "$wt" branch --show-current)" = "$branch" ] \
+      || die "prepare.sh dejó $wt en otra rama que la del PR #$n ($branch): corregilo a mano en ese worktree"
+  else
+    # prepare.sh no aceptó el issue (cerrado, bloqueado, de otra persona): el PR sigue abierto, se retoma donde ya esté la rama
+    [ -n "$have" ] || die "no hay dónde retomar $branch (prepare.sh rechazó #$issue, ver arriba)"
+    info "prepare.sh no aceptó #$issue: retomo $branch en $have, sin candado"
+    wt="$have"
   fi
-  issue=$(sed -nE 's#^claude/([0-9]+)-.*#\1#p' <<<"$branch")
   win="f$n"
   launch "$win" "$wt" "$role" "#${issue:-$n}" "Retomás el PR #$n (rama $branch, ya hecha por otro implementer). Seguí el flujo de /implement-issue ${issue:-} para correcciones de un PR existente (TDD, red.sh, verify, cuerpo del PR) y no abras otro PR. Tarea: $msg" "pr$n-$role" "$orch"
 }
@@ -2004,6 +2015,23 @@ done_release() {
   [ -x "$repo/scripts/agents/worktree-lock.sh" ] || repo=$wt
   out=$(lock_release "$repo" "$wt" "$(basename "$d")") || printf 'bk: no solté el candado de %s: %s\n' "$wt" "$out" >&2
   return 0
+}
+
+# prepare_wt <repo> <issue> <nombre del candado>: pide el worktree a prepare.sh del kit (ADR del kit sobre worktrees: develop/ para un issue
+# suelto, <N>/ para el sub-issue de la épica #N; bk no calcula la ruta), y suelta el candado que tomó para que el agente lo
+# tome como su primer paso. Deja la ruta en PREP_WT. Si el worktree lo tiene otro agente vivo (o tiene cambios sin commitear)
+# prepare.sh sale con 75 y bk no lanza nada: dice quién lo tiene. Cualquier otro rechazo (el issue está bloqueado, de otra
+# persona…): imprime lo que dijo prepare.sh y devuelve 1, para que quien llama decida.
+prepare_wt() {
+  local root="$1" n="$2" lock="$3" prep rc=0 held
+  prep=$(cd "$root" && WORKTREE_LOCK_AGENT="$lock" .claude/skills/implement-issue/prepare.sh "$n" --worktree 2>&1) || rc=$?
+  if [ "$rc" -eq 75 ]; then
+    die "el worktree de #$n está ocupado, no lancé nada: $(grep . <<<"$prep" | tail -1)"
+  fi
+  [ "$rc" -eq 0 ] || { printf '%s\n' "$prep" >&2; return 1; }
+  PREP_WT=$(sed -nE 's/^Worktree: (.+)$/\1/p' <<<"$prep" | tail -1)
+  [ -d "$PREP_WT" ] || { printf '%s\n' "$prep" >&2; die "prepare.sh no informó el worktree"; }
+  held=$(lock_release "$root" "$PREP_WT" "$lock") || die "no pude soltar el candado de $PREP_WT: $held"
 }
 
 cmd_run() {
@@ -2053,13 +2081,8 @@ cmd_run() {
   # prepare.sh toma el candado del worktree a nombre de la tarea y bk lo suelta antes de lanzar: el agente lo
   # toma como su primer paso (implement-issue) y bk done lo suelta. Sin esto el candado quedaba a nombre del
   # proceso que llamó a bk (un chat que sigue vivo) y el agente veía su propio worktree como ajeno (#5).
-  local prep wt held
-  prep=$(cd "$root" && WORKTREE_LOCK_AGENT="$n-$role" .claude/skills/implement-issue/prepare.sh "$n" --worktree 2>&1) \
-    || { printf '%s\n' "$prep" >&2; die "prepare.sh rechazó #$n (ver arriba)"; }
-  wt=$(sed -nE 's/^Worktree: (.+)$/\1/p' <<<"$prep" | tail -1)
-  [ -d "$wt" ] || { printf '%s\n' "$prep" >&2; die "prepare.sh no informó el worktree"; }
-  held=$(lock_release "$root" "$wt" "$n-$role") || die "no pude soltar el candado de $wt: $held"
-  launch "i$n" "$wt" "$role" "#$n" "/implement-issue $n" "$n-$role" "$orch"
+  prepare_wt "$root" "$n" "$n-$role" || die "prepare.sh rechazó #$n (ver arriba)"
+  launch "i$n" "$PREP_WT" "$role" "#$n" "/implement-issue $n" "$n-$role" "$orch"
 }
 
 # bk _do_run <log> <título> -- <args de bk…>: lo deja corriendo bk _do (lib/herdr_hub.py), suelto de quien lo pidió
