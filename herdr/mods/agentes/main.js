@@ -819,7 +819,7 @@ export default class Agents extends View {
       return v_flex().size_full().min_h(0).bg(t.chrome).pt(4)
         .child(v_flex().flex_none().max_h(200).overflow_hidden().children(this.lista.railSection(t, cx)))
         .child(div().flex_none().mx(22).my(6).h(1).bg(t.border))
-        .child(v_flex().id("ag-list").flex_1().min_h(0).overflow_y_scrollbar().children(rows))
+        .child(v_flex().id("ag-list").flex_1().min_h(0).overflow_y_scrollbar().mode("always").children(rows))
         .child(h_flex().h(30).flex_none().items_center().justify_center()
           .child(iconButton(t, "collapse", "sidebar", toggleSidebar, { tip: "Abrir la barra", size: 15 })));
     }
@@ -843,6 +843,6 @@ export default class Agents extends View {
       ]))
       .when(list.length === 0, (el) => el.child(div().px(8).pt(2).text_size(11.5).text_color(t.dim).child("Todavía no hay agentes. Aparecen acá cuando avisan su estado.")))
       .when(Boolean(this.subError), (el) => el.child(div().px(8).pb(4).text_size(11).text_color(t.blocked).tooltip(this.subError || "").child("No pude leer los sub-agentes de Claude")))
-      .child(v_flex().id("ag-list").flex_1().min_h(0).pr(4).pb(8).gap(1).overflow_y_scrollbar().children(rows));
+      .child(v_flex().id("ag-list").flex_1().min_h(0).pr(4).pb(8).gap(1).overflow_y_scrollbar().mode("always").children(rows));
   }
 }
