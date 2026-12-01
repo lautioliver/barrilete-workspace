@@ -406,16 +406,23 @@ quedó fuera de lugar. Solo avisa: no hay hook que bloquee escrituras, y nada se
   nombre del socket, `bk` no cambia `TMPDIR`, lo dice y el agente sigue con el del sistema.
 - **El lock del layout** (`bk _layout`) vive en `~/.cache/bk/locks/` y no en `TMPDIR`: con un `TMPDIR` por agente, dos
   agentes ya no compartirían el lock.
-- **`bk sueltos [--dias N] [--codex]`** lista, del proyecto donde corrés: lo que hay en `<repo>-wt/` y no es un worktree
-  registrado (ni una carpeta que solo lleva worktrees, como `feat/`); los worktrees de revisión
-  (`<repo>-revision-<pr>-<sufijo>`) que quedaron al lado del repo; los registros de worktree cuya carpeta ya no existe
+- **`bk sueltos [--dias N] [--codex]`** lista, del proyecto donde corrés, según el modelo de worktrees por épica
+  (ADR-008 del kit): en `<repo>-wt/` solo valen `develop/`, `<N>/` y `<N>-test/` (también `<n>-<desc>/`) de un issue
+  abierto, y `review-<pr>-<sufijo>/` de un PR abierto. Un worktree de un issue ya cerrado sigue valiendo si su rama tiene
+  un PR abierto. Todo lo demás es suelto: lo que no es un worktree registrado, un registrado con otro nombre, con un
+  número que GitHub no conoce (`2024-notas/`) o anidado (`feat/…`), y el `<N>/`, `<N>-test/` o `review-…/` de un
+  issue o PR que cerró, que se marca con "`cleanup.sh --delete` lo limpia" (el `cleanup.sh` del kit no borra lo que tenga
+  cambios sin commitear, commits sin subir o un agente vivo). Lee GitHub con `gh` (solo lectura, un pedido por issue);
+  si no puede (sin red o sin sesión), no adivina: lista aparte lo que depende de GitHub como "sin leer" y no dice que
+  no hay nada fuera de lugar. Lista también los worktrees de revisión
+  (`<repo>-revision-<pr>-<sufijo>` o `<repo>-review-<pr>-<sufijo>`) que quedaron al lado del repo; los registros de worktree cuya carpeta ya no existe
   (`git worktree prune` los quita); y las sesiones de `~/.cache/bk/tmp/` con su antigüedad, marcando como `(vieja)` la
   que lleva más de 7 días sin cambios (`--dias N`). `--codex` suma lo que dejó Codex en `~/Documents/Codex/`
   (`BK_CODEX_DIR`): lo escribe Codex, no `bk`, por eso es opcional. Sale en 0 aunque haya sueltos.
 - **El tamaño** es el aparente (`du`): los `node_modules` de pnpm son clones que comparten bloques, así que al borrar se
   libera menos de lo que suma, y el aviso lo dice.
 - **Lo que no hace**: no mueve los worktrees (siguen en `<repo>-wt/`, de donde sale el nombre del proyecto), no borra
-  y no reemplaza al barrido de ramas (`lib/branches.py sweep`), que sigue encargándose de los worktrees terminados.
+  (limpiar es `cleanup.sh --delete` del kit, o `lib/branches.py sweep` para los worktrees terminados).
 
 ## main protegido (`bk land`)
 Varias sesiones trabajan a la vez sobre este repo. Nadie edita el checkout de `main` ni commitea en `main`: cada sesión

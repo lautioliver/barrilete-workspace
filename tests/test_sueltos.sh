@@ -26,6 +26,8 @@ esac
 exit 0
 SH
 chmod +x "$TMP/fake/tmux"
+# gh falso que siempre falla: bk sueltos mira GitHub para los worktrees (#80) y la prueba nunca sale a la red
+printf '#!/bin/sh\nexit 4\n' >"$TMP/fake/gh"; chmod +x "$TMP/fake/gh"
 bk() { PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" "$@"; }
 strip() { sed 's/\x1b\[[0-9;]*m//g'; }
 # las líneas de <texto> que tienen <palabra>, y cuántas marcan (vieja)
@@ -144,12 +146,12 @@ c=0; [ "$(grep -c 'notas-sueltas.md' <<<"$out")" = 1 ] || c=1
 tap_check "$c" "bk sueltos: lista un archivo suelto dentro de <repo>-wt"
 c=0; [ "$(grep -c 'copia-parcial' <<<"$out")" = 1 ] || c=1
 tap_check "$c" "bk sueltos: lista una carpeta suelta dentro de <repo>-wt"
-c=0; [ "$(grep -c 'registrado-ok' <<<"$out")" = 0 ] || c=1
-tap_check "$c" "bk sueltos: no lista un worktree registrado"
-c=0; [ "$(grep -c 'anidado' <<<"$out")" = 0 ] || c=1
-tap_check "$c" "bk sueltos: no lista un worktree registrado dentro de una carpeta (feat/…)"
-c=0; [ "$(grep -c -E '(^|[^a-z])feat([^a-z]|$)' <<<"$out")" = 0 ] || c=1
-tap_check "$c" "bk sueltos: no lista la carpeta feat/ que solo contiene worktrees"
+c=0; [ "$(grep -c 'registrado-ok' <<<"$out")" = 1 ] || c=1
+tap_check "$c" "bk sueltos: lista un worktree registrado con un nombre fuera del modelo (#80)"
+c=0; [ "$(grep -c 'feat/anidado' <<<"$out")" = 1 ] || c=1
+tap_check "$c" "bk sueltos: lista un worktree registrado dentro de una carpeta (feat/anidado), fuera del modelo (#80)"
+c=0; [ "$(grep -c -E '^  [a-z]+ +feat +hace' <<<"$out")" = 0 ] || c=1
+tap_check "$c" "bk sueltos: no lista la carpeta feat/ aparte de sus worktrees"
 c=0; [ "$(grep -c 'DS_Store' <<<"$out")" = 0 ] || c=1
 tap_check "$c" "bk sueltos: ignora .DS_Store"
 c=0; [ "$(grep -c 'desaparecido' <<<"$out")" = 1 ] || c=1

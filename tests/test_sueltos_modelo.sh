@@ -85,22 +85,22 @@ suelto 2024-notas "bk sueltos: un nombre con dígitos que no es un issue (404) e
 suelto 99999999999 "bk sueltos: un número enorme que GitHub no conoce es suelto"
 suelto otro-nombre "bk sueltos: un worktree registrado con otro nombre es suelto"
 suelto nombre-con-pr "bk sueltos: un worktree con otro nombre y un PR abierto también es suelto"
-suelto anidado "bk sueltos: un worktree registrado dentro de una carpeta (feat/anidado) es suelto"
+suelto feat/anidado "bk sueltos: un worktree registrado dentro de una carpeta (feat/anidado) es suelto"
 suelto 77 "bk sueltos: una carpeta con nombre de issue que no es un worktree registrado es suelto"
 suelto 10-copia "bk sueltos: una copia de un worktree válido (10-copia, sin registrar) es suelto"
 suelto develop-copia "bk sueltos: una copia de develop sin registrar es suelta"
 c=0; [ "$(grep -c -E '^  [a-z]+ +10\\x0a' <<<"$out")" = 1 ] || c=1
-tap_check "$c" "bk sueltos: un worktree llamado como un issue pero con un salto de línea es suelto, saneado"
+tap_check "$c" "bk sueltos: una carpeta llamada como un issue pero con un salto de línea es suelta, saneada"
 
-c=0; [ "$(cuenta 11 \'cleanup.sh --delete\')" = 1 ] || c=1
+c=0; [ "$(cuenta 11 'cleanup.sh --delete')" = 1 ] || c=1
 tap_check "$c" "bk sueltos: la épica cerrada dice que cleanup.sh --delete lo limpia"
-c=0; [ "$(cuenta 11 \'#11\')" = 1 ] || c=1
+c=0; [ "$(cuenta 11 '#11')" = 1 ] || c=1
 tap_check "$c" "bk sueltos: la épica cerrada nombra el issue que cerró"
-c=0; [ "$(cuenta review-51-abc \'cleanup.sh --delete\')" = 1 ] || c=1
+c=0; [ "$(cuenta review-51-abc 'cleanup.sh --delete')" = 1 ] || c=1
 tap_check "$c" "bk sueltos: la revisión de un PR cerrado dice que cleanup.sh --delete lo limpia"
-c=0; [ "$(cuenta nombre-con-pr \'PR abierto\')" = 1 ] || c=1
+c=0; [ "$(cuenta nombre-con-pr 'PR abierto')" = 1 ] || c=1
 tap_check "$c" "bk sueltos: un suelto con su rama en un PR abierto dice que cleanup.sh no lo borra"
-c=0; [ "$(cuenta 77 \'cleanup.sh --delete\')" = 0 ] || c=1
+c=0; [ "$(cuenta 77 'cleanup.sh --delete')" = 0 ] || c=1
 tap_check "$c" "bk sueltos: una carpeta que no es worktree no promete que cleanup.sh la borre"
 c=0; [ "$(grep -c -i 'cambios sin commitear' <<<"$out")" -ge 1 ] || c=1
 tap_check "$c" "bk sueltos: avisa que cleanup.sh no borra lo que tiene cambios o commits sin subir"
@@ -108,7 +108,7 @@ c=0; [ "$(grep -c -i 'no se borró ni movió nada' <<<"$out")" = 1 ] || c=1
 tap_check "$c" "bk sueltos: sigue diciendo que no tocó nada"
 c=0; [ "$(snap)" = "$ANTES" ] || c=1
 tap_check "$c" "bk sueltos: no borra ni mueve nada"
-c=0; [ "$(grep -c -E '^(repo view|api repos/o/r/issues/[0-9]+|pr list --head [^ ]+ --state all --json state)$' "$GH_DB/llamadas")" = "$(grep -c . "$GH_DB/llamadas")" ] || c=1
+c=0; [ "$(grep -c -E '^(repo view [^ ]+ nameWithOwner -q [^ ]+|api repos/o/r/issues/[0-9]+|pr list --head [^ ]+ --state all --json state)$' "$GH_DB/llamadas")" = "$(grep -c . "$GH_DB/llamadas")" ] || c=1
 tap_check "$c" "bk sueltos: gh solo se lee (repo view, issues, pr list)"
 c=0; [ "$(grep -c '^api repos/o/r/issues/10$' "$GH_DB/llamadas")" = 1 ] || c=1
 tap_check "$c" "bk sueltos: pide una sola vez el estado de cada issue"
