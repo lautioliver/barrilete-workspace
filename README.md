@@ -635,7 +635,7 @@ sesión madre y no tienen vínculo propio. Del prompt solo se guardan el número
 Recalcular no pierde historia: un vínculo que cambia marca el anterior con `superseded_at` y agrega el nuevo (una sola fila
 vigente por sesión), y una sesión cuyo transcript ya se borró conserva el suyo. Es a pedido, con el mismo lock que `ingest`.
 
-Migraciones del store, en orden: 1 (eventos y fuentes), 2 (un solo formato de `occurred_at`), 3 (`attribution_links`) y 4
+Migraciones del store, en orden: 1 (eventos y fuentes), 2 (un solo formato de `occurred_at`), 3 (`attribution_links`), 4
 (`model_prices`) y 5 (`codex_reconciliation`).
 
 Tests: `tests/test_insights_store.sh`, `tests/test_insights_attribution.sh`, `tests/test_model_prices.sh`, `tests/test_insights_codex.sh`. Falta (otros issues
