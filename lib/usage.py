@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tokens del día de Claude Code y su costo equivalente en API.
+"""Tokens del día de Claude Code y su costo ≈ API (equivalente por API).
 
 Con suscripción no se paga por token: el costo es una referencia de "cuánto saldría por API".
 Lee los transcripts (~/.claude/projects/**/*.jsonl) de forma incremental: guarda el offset de cada

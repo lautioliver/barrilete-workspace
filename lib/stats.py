@@ -95,15 +95,20 @@ def scan(st, progress=None):
     return st
 
 
+def money(x):
+    """USD con centavos; None (nada con tarifa) es N/D, nunca $0.00."""
+    return "N/D" if x is None else f"${x:,.2f}"
+
+
 def summary(st, project=None):
     keys = ("in", "out", "cw5", "cw1h", "cr")
-    per_day = defaultdict(lambda: {"tokens": 0, "cost": 0.0})
+    per_day = defaultdict(lambda: {"tokens": 0, "cost": None})   # cost None = N/D: nada con tarifa
     models = defaultdict(lambda: {"tokens": 0, "cost": None, "msgs": 0})   # cost None = N/D
     tot = dict.fromkeys(keys, 0)
-    total_cost = 0.0
+    total_cost = None
     today = date.today().isoformat()
-    today_t = {"tokens": 0, "cost": 0.0}
-    proj_t = {"tokens": 0, "cost": 0.0}
+    today_t = {"tokens": 0, "cost": None}
+    proj_t = {"tokens": 0, "cost": None}
     for day, model, proj, *vals in st["msgs"].values():
         u = dict(zip(keys, vals))
         c = cost(model, u, day)   # el precio vigente ese día; None (N/D) sin tarifa
@@ -112,7 +117,7 @@ def summary(st, project=None):
         models[model]["tokens"] += tk
         models[model]["msgs"] += 1
         if c is not None:
-            per_day[day]["cost"] += c
+            per_day[day]["cost"] = (per_day[day]["cost"] or 0.0) + c
             models[model]["cost"] = (models[model]["cost"] or 0.0) + c
         for k in keys:
             tot[k] += u[k]
@@ -121,11 +126,11 @@ def summary(st, project=None):
         if project and (proj == project or proj.startswith(project + "#")):
             proj_t["tokens"] += tk
         if c is not None:
-            total_cost += c
+            total_cost = (total_cost or 0.0) + c
             if day == today:
-                today_t["cost"] += c
+                today_t["cost"] = (today_t["cost"] or 0.0) + c
             if project and (proj == project or proj.startswith(project + "#")):
-                proj_t["cost"] += c
+                proj_t["cost"] = (proj_t["cost"] or 0.0) + c
     days = sorted(per_day)
     active = set(days)
     # Rachas de días seguidos con actividad
@@ -225,7 +230,7 @@ def ui(scr, st, project):
                     ("Días activos", f"{s['active_days']}/{s['span_days']}"), ("Día más activo", s["busiest"]),
                     ("Tokens", f"in {human(t['in'])} · out {human(t['out'])} · cache read {human(t['cr'])}"
                                f" · cache write {human(t['cw5'] + t['cw1h'])}"),
-                    ("Costo (≈ API)", f"${s['cost']:,.2f}")]
+                    ("Costo (≈ API)", money(s['cost']))]
             ls = s["longest_session"]
             right = [("Tokens totales", human(s["total_tokens"])), ("Sesión más larga", f"{int(ls // 3600)}h{int(ls % 3600 // 60):02d}m"),
                      ("Racha más larga", f"{s['longest_streak']} días"), ("Racha actual", f"{s['current_streak']} días")]
@@ -250,14 +255,14 @@ def ui(scr, st, project):
                 if y + i >= H - 2:
                     break
                 bar = "█" * max(1, int(20 * v["tokens"] / total))
-                scr.addnstr(y + i, 2, f"{model_name(m):<16}{human(v['tokens']):>10}{'N/D' if v['cost'] is None else '$' + format(v['cost'], ',.2f'):>12}"
+                scr.addnstr(y + i, 2, f"{model_name(m):<16}{human(v['tokens']):>10}{money(v['cost']):>12}"
                                       f"{v['msgs']:>8}   ", W - 3, TEXT)
                 scr.addnstr(y + i, 50, bar, max(0, W - 51), PETAL)
         else:
             rows = [("Hoy", s["today"]), (f"Proyecto {project}" if project else "Proyecto", s["project"])]
             for i, (k, v) in enumerate(rows):
                 scr.addnstr(y + i * 2, 2, f"{k:<28}", 28, MUTED)
-                scr.addnstr(y + i * 2, 30, f"{human(v['tokens'])} tokens · ${v['cost']:,.2f}", W - 31, TEXT)
+                scr.addnstr(y + i * 2, 30, f"{human(v['tokens'])} tokens · {money(v['cost'])}", W - 31, TEXT)
             scr.addnstr(y + 5, 2, "Precios: tabla model_prices del store, con el precio de cada día (≈ API; con suscripción no se cobra así; N/D = sin tarifa).",
                         W - 3, MUTED)
         scr.addnstr(H - 1, 1, "tab/←→ pestañas · r recargar · esc cerrar", W - 2, MUTED)

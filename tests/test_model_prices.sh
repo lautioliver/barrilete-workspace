@@ -121,7 +121,7 @@ PY
 # ---- 1. la tabla en el store ----
 tap_run out 0 python3 "$STORE" ingest
 tap_run out 0 python3 "$TMP/p.py" version
-check_eq "$out" "2" "store: la migración 2 sube schema_version"
+check_eq "$out" "$(python3 -c 'import sys;sys.path.insert(0,sys.argv[1]);import insights_store as S;print(len(S.MIGRATIONS))' "$ROOT/lib")" "store: la migración 2 sube schema_version"
 tap_run out 0 python3 "$TMP/p.py" cols
 check_eq "$out" "category,model,provider,source,usd_per_million,valid_from" "model_prices: proveedor, modelo, categoría, USD por millón, valid_from y fuente"
 tap_run out 0 python3 "$TMP/p.py" tarifas

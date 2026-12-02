@@ -600,7 +600,7 @@ categoría de token —`input`, `output`, `cache_read`, `cache_write_5m`, `cache
 fuente; la migración 2 la crea con los precios que tenía `usage.PRICES`, vigentes desde el principio). `cost()` toma la tarifa
 vigente el día del evento: cambiar un precio es **agregar una fila** con su `valid_from`, y los tokens históricos no se
 mueven; solo cambia el costo desde esa fecha. Un modelo sin tarifa completa (por ejemplo, Codex) no cuesta 0: el costo es
-N/D (`None`) y no suma. `bk tokens`, `bk stats` y `bk metrics` usan esta misma función; sin store usan la semilla.
+N/D (`None`) y no suma; un día, un proyecto o un total solo con modelos sin tarifa también es N/D (`bk stats`, el hub y el panel de Herdr lo muestran como «N/D», nunca `$0.00`; en el JSON de `bk _hub stats` y `bk _side` viaja como `null`). `bk tokens`, `bk stats` y `bk metrics` usan esta misma función; sin store usan la semilla.
 
 Tests: `tests/test_insights_store.sh`, `tests/test_model_prices.sh`. Falta (otros issues de la épica #103): la atribución,
 `bk insights` con reportes, Codex, y que `bk tokens` y `bk stats` lean los eventos del store.
