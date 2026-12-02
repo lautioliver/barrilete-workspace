@@ -25,6 +25,7 @@ from datetime import date, datetime, timedelta, timezone
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from usage import project_name  # noqa: E402  (el mismo nombre de proyecto que bk stats)
+import prices  # noqa: E402  (la semilla de model_prices)
 
 BACKFILL_DAYS = 60
 
@@ -62,6 +63,21 @@ MIGRATIONS = [
             errors INTEGER NOT NULL DEFAULT 0,
             updated_at TEXT NOT NULL
         )""",
+    ]),
+    # #108: precios fechados del costo «≈ API». Una fila por (modelo, categoría, valid_from): cambiar una tarifa es agregar
+    # una fila con su valid_from, nunca editar la anterior. La semilla son los precios que tenía usage.PRICES.
+    (2, [
+        """CREATE TABLE IF NOT EXISTS model_prices (
+            provider TEXT NOT NULL,
+            model TEXT NOT NULL,
+            category TEXT NOT NULL CHECK (category IN ('input', 'output', 'cache_read', 'cache_write_5m', 'cache_write_1h')),
+            usd_per_million REAL NOT NULL,
+            valid_from TEXT NOT NULL,
+            source TEXT NOT NULL,
+            PRIMARY KEY (provider, model, category, valid_from)
+        )""",
+        *[("INSERT OR IGNORE INTO model_prices (provider, model, category, usd_per_million, valid_from, source) "
+           "VALUES (?, ?, ?, ?, ?, ?)", row) for row in prices.seed_rows()],
     ]),
 ]
 
@@ -112,8 +128,8 @@ def migrate(conn):
         # entre; con IF NOT EXISTS, una pasada que quedó a medias se termina sola.
         conn.execute("BEGIN")
         try:
-            for sql in statements:
-                conn.execute(sql)
+            for stmt in statements:
+                conn.execute(*((stmt,) if isinstance(stmt, str) else stmt))
             conn.execute("INSERT INTO schema_version (version, applied_at) VALUES (?, ?)", (version, _now()))
             conn.execute("COMMIT")
         except BaseException:

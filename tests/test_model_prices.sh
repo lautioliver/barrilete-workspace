@@ -151,6 +151,24 @@ cost_json=$(printf '%s' "$out" | python3 -c 'import json,sys;print("%.2f" % json
 tap_run want 0 python3 "$TMP/legacy.py"
 check_eq "$cost_json" "$want" "hoy: cost_usd de bk tokens igual que con el viejo PRICES"
 
+# ---- 5b. un proyecto sin tarifa no rompe a quienes suman el costo por proyecto ----
+cat >"$TMP/side.py" <<'PY'
+import json, os, sys
+sys.path.insert(0, os.path.join(os.environ["ROOT"], "lib"))
+base = os.path.expanduser("~/.claude/projects/-home-demo-nd")
+os.makedirs(base, exist_ok=True)
+from datetime import datetime, timezone
+open(base + "/s.jsonl", "w").write(json.dumps({"type": "assistant", "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z"), "cwd": "/home/demo/nd", "message": {"id": "n1", "model": "gpt-sin-tarifa", "usage": {"input_tokens": 5, "output_tokens": 5}}}) + "\n")
+try:
+    import herdr_side
+    r = herdr_side.usage("nd")
+    print(r["here_tokens"], r["here_cost"])
+except Exception as e:
+    print("err:", type(e).__name__)
+PY
+tap_run out 0 python3 "$TMP/side.py"
+check_eq "$out" "10 0.0" "sin tarifa: herdr_side.usage suma el proyecto sin romper"
+
 # ---- 6. la etiqueta es siempre «≈ API» ----
 tap_run out 0 python3 "$ROOT/lib/usage.py"
 case "$out" in *"≈ API"*) r=0 ;; *) r=1 ;; esac

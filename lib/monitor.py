@@ -393,6 +393,8 @@ def week_average():
 
 # ---------- dibujo ----------
 def money(x):
+    if x is None:
+        return "N/D"   # sin tarifa (#108): no es 0
     return f"${x:,.2f}" if x >= 0.005 else "-"
 
 
@@ -616,8 +618,8 @@ def event_rows(mon, W, n, sel=None):
 def today_rows(mon, W):
     t = mon.today or {}
     rows = [G.lr(f"{TEXT}costo de hoy{RST}", f"{PETAL}{BOLD}{money(t.get('cost_usd', 0))}{RST}", W)]
-    for m, v in sorted((t.get("by_model") or {}).items(), key=lambda kv: -kv[1].get("cost", 0)):
-        rows.append(G.lr(f"  {MUTED}{m.replace('claude-', '')}{RST}", f"{money(v.get('cost', 0))}", W))
+    for m, v in sorted((t.get("by_model") or {}).items(), key=lambda kv: -(kv[1].get("cost") or 0)):
+        rows.append(G.lr(f"  {MUTED}{m.replace('claude-', '')}{RST}", f"{money(v.get('cost'))}", W))
     day = time.strftime("%Y-%m-%d")
     n_today = sum(1 for e in mon.events if time.strftime("%Y-%m-%d", time.localtime(e["ts"])) == day)
     graves = sum(1 for e in mon.events if e["type"] in GRAVE_TYPES and time.strftime("%Y-%m-%d", time.localtime(e["ts"])) == day)

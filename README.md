@@ -594,8 +594,16 @@ contenido de un mensaje. Un campo que el transcript no trae queda en `null`, nun
 - Es a pedido, idempotente (ingestar dos veces da los mismos totales; los de hoy coinciden con `bk tokens`) y toma un lock
   (`usage.lock`): si ya hay otra ingesta, avisa y sale con 0. Nunca corre en un hook. `--json` imprime el resumen.
 
-Tests: `tests/test_insights_store.sh`. Falta (otros issues de la épica #103): la atribución, `bk insights` con reportes,
-Codex, y que `bk tokens` y `bk stats` lean el store.
+**Precios del costo «≈ API» (`model_prices`, `lib/prices.py`).** El costo es una referencia de cuánto saldría por API, nunca
+lo que se paga, y la etiqueta es siempre «≈ API». Los precios viven en la tabla `model_prices` del store (proveedor, modelo,
+categoría de token —`input`, `output`, `cache_read`, `cache_write_5m`, `cache_write_1h`—, USD por millón, `valid_from` y
+fuente; la migración 2 la crea con los precios que tenía `usage.PRICES`, vigentes desde el principio). `cost()` toma la tarifa
+vigente el día del evento: cambiar un precio es **agregar una fila** con su `valid_from`, y los tokens históricos no se
+mueven; solo cambia el costo desde esa fecha. Un modelo sin tarifa completa (por ejemplo, Codex) no cuesta 0: el costo es
+N/D (`None`) y no suma. `bk tokens`, `bk stats` y `bk metrics` usan esta misma función; sin store usan la semilla.
+
+Tests: `tests/test_insights_store.sh`, `tests/test_model_prices.sh`. Falta (otros issues de la épica #103): la atribución,
+`bk insights` con reportes, Codex, y que `bk tokens` y `bk stats` lean los eventos del store.
 
 ## Dotfiles
 - `dotfiles/tmux.conf` → `~/.config/tmux/tmux.conf`

@@ -108,9 +108,9 @@ def parse_file(path):
                    "cw5": max(cw - cw1h, 0), "cw1h": cw1h, "cr": u.get("cache_read_input_tokens", 0) or 0}
             prev = msgs.get(mid)
             if prev is None or row["out"] >= prev[1]["out"]:
-                msgs[mid] = (m.get("model") or "?", row)
-    for model, u in msgs.values():
-        s["cost"] += cost(model, u) or 0.0
+                msgs[mid] = (m.get("model") or "?", row, e.get("timestamp"))
+    for model, u, ts in msgs.values():
+        s["cost"] += cost(model, u, ts) or 0.0   # el precio del día del mensaje; sin tarifa (N/D) no suma
         s["tokens"] += u["in"] + u["out"] + u["cw5"] + u["cw1h"]
     return s
 

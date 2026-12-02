@@ -222,7 +222,7 @@ def usage(name):
         return None
     mine = [v for k, v in u.get("by_project", {}).items() if name and (k == name or k.startswith(name + "#"))]
     return {"tokens": u.get("tokens", 0), "cost": u.get("cost_usd", 0),
-            "here_tokens": sum(v["tokens"] for v in mine), "here_cost": sum(v["cost"] for v in mine)}
+            "here_tokens": sum(v["tokens"] for v in mine), "here_cost": sum((v["cost"] or 0.0) for v in mine)}
 
 
 def context(cwd, provider="", account="", terminal=""):

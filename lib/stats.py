@@ -2,7 +2,7 @@
 """bk stats (alt+u): estadísticas de uso de Claude Code, a lo Gentle Shell 4.
 
 Overview: mapa de actividad del último año, modelo favorito, sesiones, días activos, tokens,
-costo (equivalente en API), rachas. Models: tokens y costo por modelo. Session: hoy y este proyecto.
+costo (≈ API, equivalente por API), rachas. Models: tokens y costo por modelo. Session: hoy y este proyecto.
 
 Escanea ~/.claude/projects/**/*.jsonl de forma incremental (offset por archivo) y guarda un
 mensaje por message.id en ~/.cache/barrilete/stats.json. La primera vez tarda (todo el historial).
@@ -98,7 +98,7 @@ def scan(st, progress=None):
 def summary(st, project=None):
     keys = ("in", "out", "cw5", "cw1h", "cr")
     per_day = defaultdict(lambda: {"tokens": 0, "cost": 0.0})
-    models = defaultdict(lambda: {"tokens": 0, "cost": 0.0, "msgs": 0})
+    models = defaultdict(lambda: {"tokens": 0, "cost": None, "msgs": 0})   # cost None = N/D
     tot = dict.fromkeys(keys, 0)
     total_cost = 0.0
     today = date.today().isoformat()
@@ -106,20 +106,26 @@ def summary(st, project=None):
     proj_t = {"tokens": 0, "cost": 0.0}
     for day, model, proj, *vals in st["msgs"].values():
         u = dict(zip(keys, vals))
-        c = cost(model, u) or 0.0
+        c = cost(model, u, day)   # el precio vigente ese día; None (N/D) sin tarifa
         tk = u["in"] + u["out"] + u["cw5"] + u["cw1h"] + u["cr"]
         per_day[day]["tokens"] += tk
-        per_day[day]["cost"] += c
         models[model]["tokens"] += tk
-        models[model]["cost"] += c
         models[model]["msgs"] += 1
+        if c is not None:
+            per_day[day]["cost"] += c
+            models[model]["cost"] = (models[model]["cost"] or 0.0) + c
         for k in keys:
             tot[k] += u[k]
-        total_cost += c
         if day == today:
-            today_t["tokens"] += tk; today_t["cost"] += c
+            today_t["tokens"] += tk
         if project and (proj == project or proj.startswith(project + "#")):
-            proj_t["tokens"] += tk; proj_t["cost"] += c
+            proj_t["tokens"] += tk
+        if c is not None:
+            total_cost += c
+            if day == today:
+                today_t["cost"] += c
+            if project and (proj == project or proj.startswith(project + "#")):
+                proj_t["cost"] += c
     days = sorted(per_day)
     active = set(days)
     # Rachas de días seguidos con actividad
@@ -219,7 +225,7 @@ def ui(scr, st, project):
                     ("Días activos", f"{s['active_days']}/{s['span_days']}"), ("Día más activo", s["busiest"]),
                     ("Tokens", f"in {human(t['in'])} · out {human(t['out'])} · cache read {human(t['cr'])}"
                                f" · cache write {human(t['cw5'] + t['cw1h'])}"),
-                    ("Costo (≈API)", f"${s['cost']:,.2f}")]
+                    ("Costo (≈ API)", f"${s['cost']:,.2f}")]
             ls = s["longest_session"]
             right = [("Tokens totales", human(s["total_tokens"])), ("Sesión más larga", f"{int(ls // 3600)}h{int(ls % 3600 // 60):02d}m"),
                      ("Racha más larga", f"{s['longest_streak']} días"), ("Racha actual", f"{s['current_streak']} días")]
@@ -237,14 +243,14 @@ def ui(scr, st, project):
                 x_ = s["total_tokens"] / QUIJOTE
                 scr.addnstr(y, 2, f"✿ Son ~{x_:,.0f} veces los tokens del Quijote.", W - 3, ROSE)
         elif tab == 1:
-            rows = sorted(s["models"].items(), key=lambda kv: -kv[1]["cost"])
+            rows = sorted(s["models"].items(), key=lambda kv: -(kv[1]["cost"] or 0.0))
             total = sum(v["tokens"] for _, v in rows) or 1
             scr.addnstr(y, 2, f"{'modelo':<16}{'tokens':>10}{'costo':>12}{'resp':>8}   uso", W - 3, MUTED)
             for i, (m, v) in enumerate(rows, 1):
                 if y + i >= H - 2:
                     break
                 bar = "█" * max(1, int(20 * v["tokens"] / total))
-                scr.addnstr(y + i, 2, f"{model_name(m):<16}{human(v['tokens']):>10}{'$' + format(v['cost'], ',.2f'):>12}"
+                scr.addnstr(y + i, 2, f"{model_name(m):<16}{human(v['tokens']):>10}{'N/D' if v['cost'] is None else '$' + format(v['cost'], ',.2f'):>12}"
                                       f"{v['msgs']:>8}   ", W - 3, TEXT)
                 scr.addnstr(y + i, 50, bar, max(0, W - 51), PETAL)
         else:
@@ -252,7 +258,7 @@ def ui(scr, st, project):
             for i, (k, v) in enumerate(rows):
                 scr.addnstr(y + i * 2, 2, f"{k:<28}", 28, MUTED)
                 scr.addnstr(y + i * 2, 30, f"{human(v['tokens'])} tokens · ${v['cost']:,.2f}", W - 31, TEXT)
-            scr.addnstr(y + 5, 2, "Precios: tabla de usage.py (equivalente en API; con suscripción no se cobra así).",
+            scr.addnstr(y + 5, 2, "Precios: tabla model_prices del store, con el precio de cada día (≈ API; con suscripción no se cobra así; N/D = sin tarifa).",
                         W - 3, MUTED)
         scr.addnstr(H - 1, 1, "tab/←→ pestañas · r recargar · esc cerrar", W - 2, MUTED)
         scr.refresh()

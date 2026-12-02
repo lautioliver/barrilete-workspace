@@ -612,7 +612,7 @@ def stats(args):
 
         def rows(bucket, field, extra=lambda k: {}):
             return [{field: k, **extra(k), "tokens": v.get("tokens", 0), "cost": money(v.get("cost"))}
-                    for k, v in sorted(bucket.items(), key=lambda kv: -kv[1].get("cost", 0))]
+                    for k, v in sorted(bucket.items(), key=lambda kv: -(kv[1].get("cost") or 0))]
 
         end = date.today()
         days = [(end - timedelta(days=n)).isoformat() for n in range(29, -1, -1)]
