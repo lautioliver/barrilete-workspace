@@ -156,7 +156,8 @@ def classify(head, lo, hi, tasks):
         if len(related) > 1:
             return unattributed("ambiguous", f"{evidence}, y hay varias tareas de ese número: " + ", ".join(t["id"] for t in related))
         t = related[0]
-        return (t["id"], t["role"], t["issue"] if t["issue"] is not None else (number if key == "issue" else None),
+        # por comando el rol sale del comando; por rama, de la tarea
+        return (t["id"], role if method == "command" else t["role"], t["issue"] if t["issue"] is not None else (number if key == "issue" else None),
                 t["pr"] if t["pr"] is not None else (number if key == "pr" else None),
                 "inferred", method, f"{evidence}; tarea {t['id']} ({_window(t)})")
     return (None, role, number if key == "issue" else None, number if key == "pr" else None, "inferred", method, evidence)

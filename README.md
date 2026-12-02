@@ -605,9 +605,10 @@ qué sostiene el vínculo. Fuentes, de más a menos fuerte (`method`):
 - `command`: el primer `/implement-issue N` (issue N) o `/review-pr N` (PR N) de la sesión.
 - `branch`: la rama `<algo>/N-…` (issue N).
 
-Si existe una tarea de ese número, la sesión tiene que caer en su ventana (`outside-window`: unattributed). Con dos o más
-tareas que cubren la sesión, como dos en el mismo worktree con horarios solapados, queda `unattributed` (`ambiguous`): no se
-elige una. Sin nada de eso, `none`. Nunca se reparte consumo. Los subagentes heredan: sus eventos llevan el `session_id` de la
+La ventana solo se exige en `task-window`; comando y rama atribuyen sin mirar el horario (enmienda 2026-12-02 de ADR-004).
+Con varias tareas del mismo número: `ambiguous`. Con dos o más tareas que cubren la sesión, como dos en el mismo worktree
+con horarios solapados, también queda `unattributed` (`ambiguous`): no se elige una. El rol por comando sale del comando
+(`/review-pr` → `review`, `/implement-issue` → `implement`); por rama, de la tarea. Sin nada de eso, `none`. Nunca se reparte consumo. Los subagentes heredan: sus eventos llevan el `session_id` de la
 sesión madre y no tienen vínculo propio. Del prompt solo se guardan el número del comando y la rama.
 
 Recalcular no pierde historia: un vínculo que cambia marca el anterior con `superseded_at` y agrega el nuevo (una sola fila
