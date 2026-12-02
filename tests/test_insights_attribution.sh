@@ -141,7 +141,7 @@ check_eq "$out" "inferred|command|101-implementer|implementer|101|201" "un /impl
 tap_run out 0 python3 "$TMP/q.py" cur s-late-br
 check_eq "$out" "inferred|branch|101-implementer|implementer|101|201" "una rama del issue posterior a closed se ata a la tarea sin mirar el horario"
 tap_run out 0 python3 "$TMP/q.py" cur s-late-wt
-check_eq "$out" "unattributed|outside-window|null|null|null|null" "por la carpeta del worktree, lo posterior a closed sigue unattributed"
+check_eq "$out" "unattributed|none|null|null|null|null" "por la carpeta del worktree, lo posterior a closed sigue unattributed"
 tap_run out 0 python3 "$TMP/q.py" cur s-cmd
 check_eq "$out" "inferred|command|null|implement|77|null" "sin tarea: el primer /implement-issue N da issue N y rol implement"
 tap_run out 0 python3 "$TMP/q.py" evidence s-cmd
