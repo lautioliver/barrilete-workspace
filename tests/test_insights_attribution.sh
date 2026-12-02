@@ -71,6 +71,7 @@ if sys.argv[1] == "extra":   # revisión de código: carpeta dentro del repo y p
     task("301-implementer", "/w/wt/301", D + "09:00:00.000Z", D + "12:00:00.000Z", ref="#301", pr=401)
     t = json.load(open(os.path.join(tasks, "proj", "301-implementer", "task.json"))); t["repo"] = "/w/r"
     json.dump(t, open(os.path.join(tasks, "proj", "301-implementer", "task.json"), "w"))
+    session("s-rev201", "/w/free5", D + "13:00:00.000Z", [D + "13:00:01.000Z"], prompt="/review-pr 201")
     session("s-sub301", "/w/r/lib", D + "10:00:00.000Z", [D + "10:00:01.000Z"], branch="claude/301-x")
     base = os.path.join(home, ".claude", "projects", "-w-meta"); os.makedirs(base, exist_ok=True)
     meta = user("s-meta", D + "08:00:00.000Z", "/w/meta", "<local-command-caveat>[omitido]</local-command-caveat>", "main")
@@ -137,7 +138,8 @@ tap_run out 0 python3 "$TMP/q.py" evidence s-overlap
 case "$out" in *102-implementer*102-implementer~2*) r=0 ;; *) r=1 ;; esac
 tap_check "$r" "el empate nombra las dos tareas" "got '$out'"
 tap_run out 0 python3 "$TMP/q.py" cur s-late
-check_eq "$out" "inferred|command|101-implementer|implementer|101|201" "un /implement-issue N posterior a closed se ata a la tarea sin mirar el horario (decisión 2026-12-02)"
+r=0; [ "$out" = "inferred|command|101-implementer|implement|101|201" ] || r=1
+tap_check "$r" "un /implement-issue N posterior a closed se ata a la tarea sin mirar el horario (decisión 2026-12-02)" "got '$out', want 'inferred|command|101-implementer|implement|101|201'"
 tap_run out 0 python3 "$TMP/q.py" cur s-late-br
 check_eq "$out" "inferred|branch|101-implementer|implementer|101|201" "una rama del issue posterior a closed se ata a la tarea sin mirar el horario"
 tap_run out 0 python3 "$TMP/q.py" cur s-late-wt
@@ -182,6 +184,9 @@ tap_run out 0 python3 "$STORE" ingest
 tap_run out 0 python3 "$STORE" attribute
 tap_run out 0 python3 "$TMP/q.py" cur s-sub301
 check_eq "$out" "inferred|branch|301-implementer|implementer|301|401" "una sesión en una carpeta dentro del repo de la tarea se ata a su tarea por la rama"
+tap_run out 0 python3 "$TMP/q.py" cur s-rev201
+r=0; [ "$out" = "inferred|command|101-implementer|review|101|201" ] || r=1
+tap_check "$r" "un /review-pr N con la tarea implementer de ese PR: el rol sale del comando (review), no de la tarea" "got '$out', want 'inferred|command|101-implementer|review|101|201'"
 tap_run out 0 python3 "$TMP/q.py" cur s-meta
 check_eq "$out" "inferred|command|null|review|null|42" "un primer mensaje de metadatos no tapa el /review-pr que sigue"
 tap_run out 0 python3 "$TMP/q.py" badlevel
