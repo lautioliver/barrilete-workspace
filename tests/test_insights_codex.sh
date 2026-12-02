@@ -44,6 +44,8 @@ def run(a):
     if a[0] == "recon":
         r = c.execute("select status, events_tokens, reported_tokens, compaction_tokens from codex_reconciliation where session_id = ?", (a[1],)).fetchone()
         return "none" if r is None else "|".join(v(x) for x in r)
+    if a[0] == "nrecon":
+        return str(c.execute("select count(*) from codex_reconciliation").fetchone()[0])
     if a[0] == "leak":
         return str(open(db, "rb").read().count(a[1].encode()))
     if a[0] == "refs":
