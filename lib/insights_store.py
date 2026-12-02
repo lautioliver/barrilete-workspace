@@ -104,6 +104,19 @@ MIGRATIONS = [
         *[("INSERT OR IGNORE INTO model_prices (provider, model, category, usd_per_million, valid_from, source) "
            "VALUES (?, ?, ?, ?, ?, ?)", row) for row in prices.seed_rows()],
     ]),
+    (5, [
+        # La conciliación de un rollout de Codex (#107): la suma de sus eventos contra el último total_token_usage.
+        """CREATE TABLE IF NOT EXISTS codex_reconciliation (
+            session_id TEXT PRIMARY KEY,
+            path TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('ok', 'mismatch', 'reset', 'unverified')),
+            events_tokens INTEGER,
+            reported_tokens INTEGER,
+            compaction_tokens INTEGER,
+            note TEXT,
+            updated_at TEXT NOT NULL
+        )""",
+    ]),
 ]
 
 _RANK = "CASE {} WHEN 'reported' THEN 3 WHEN 'derived' THEN 2 WHEN 'backfill' THEN 1 ELSE 0 END"
@@ -326,8 +339,8 @@ def backfill(conn, stats=None, today=None):
 
 
 def day_totals(conn, day=None):
-    """Los totales de un día local con las mismas cuentas que `bk tokens` (lib/usage.py): «tokens» es entrada +
-    salida + escritura de caché, sin las lecturas de caché."""
+    """Los totales de Claude Code de un día local con las mismas cuentas que `bk tokens` (lib/usage.py): «tokens» es
+    entrada + salida + escritura de caché, sin las lecturas de caché."""
     d = day or date.today()
     if isinstance(d, str):
         d = date.fromisoformat(d)
@@ -337,14 +350,14 @@ def day_totals(conn, day=None):
     n, i, o, cw, cw1h, cr = conn.execute(
         "SELECT COUNT(*), COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), "
         "COALESCE(SUM(cache_write_tokens), 0), COALESCE(SUM(cache_write_1h_tokens), 0), "
-        "COALESCE(SUM(cache_read_tokens), 0) FROM usage_events WHERE occurred_at >= ? AND occurred_at < ?",
+        "COALESCE(SUM(cache_read_tokens), 0) FROM usage_events WHERE harness = 'claude-code' AND occurred_at >= ? AND occurred_at < ?",
         (lo, hi)).fetchone()
     return {"messages": n, "tokens": i + o + cw,
             "breakdown": {"in": i, "out": o, "cw5": max(cw - cw1h, 0), "cw1h": cw1h, "cr": cr}}
 
 
 USAGE = """uso: bk insights ingest [--json]
-  Lee lo nuevo de ~/.claude/projects (subagentes incluidos) y la caché de `bk stats` hacia
+  Lee lo nuevo de ~/.claude/projects (subagentes incluidos), de $CODEX_HOME/sessions (rollouts de Codex) y la caché de `bk stats` hacia
   ${XDG_STATE_HOME:-~/.local/state}/bk/insights/usage.db. A pedido, idempotente, con lock; no corre en hooks.
      bk insights attribute [--json]
   Recalcula a qué tarea, rol, issue y PR pertenece cada sesión (inferred o unattributed, con su evidencia)."""
@@ -381,15 +394,18 @@ def _locked(argv, work):
 
 
 def _ingest(conn):
+    import insights_codex   # perezoso: él importa este módulo
     before = conn.execute("SELECT COUNT(*) FROM usage_events").fetchone()[0]
     res = ingest_claude(conn)
+    res["codex"] = insights_codex.ingest_codex(conn)
     res["backfill"] = backfill(conn)
     total = conn.execute("SELECT COUNT(*) FROM usage_events").fetchone()[0]
     res["new_events"], res["total_events"] = total - before, total
     res["errors"] = conn.execute("SELECT COALESCE(SUM(errors), 0) FROM ingestion_sources").fetchone()[0]
     return res, (f"✿ insights: {res['new_events']} eventos nuevos (total {res['total_events']}) · "
-                 f"{res['files']} transcripts con novedades · backfill {res['backfill']} · "
-                 f"líneas rotas {res['errors']} · sin leer {res['unreadable']}")
+                 f"{res['files']} transcripts y {res['codex']['files']} rollouts de Codex con novedades "
+                 f"(sin conciliar {res['codex']['unreconciled']}) · backfill {res['backfill']} · "
+                 f"líneas rotas {res['errors']} · sin leer {res['unreadable'] + res['codex']['unreadable']}")
 
 
 def cmd_ingest(argv):
