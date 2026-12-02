@@ -49,7 +49,7 @@ def price_for(model):
     return None
 
 
-def cost(model, u):
+def cost(model, u, day=None):
     p = price_for(model)
     if p is None:
         return None
