@@ -65,9 +65,33 @@ MIGRATIONS = [
             updated_at TEXT NOT NULL
         )""",
     ]),
+    # 2: un solo formato de occurred_at (milisegundos y Z). El backfill de la versión 1 guardaba «…T12:00:00Z»,
+    # que como texto ordena distinto que «…T12:00:00.500Z» de los transcripts.
+    (2, [
+        "UPDATE usage_events SET occurred_at = substr(occurred_at, 1, 19) || '.000Z' "
+        "WHERE occurred_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z'",
+    ]),
+    (3, [
+        # Un vínculo sesión -> tarea (#106). Una sola fila vigente por sesión; lo reemplazado queda con superseded_at.
+        """CREATE TABLE IF NOT EXISTS attribution_links (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL,
+            project TEXT,
+            task_id TEXT,
+            role TEXT,
+            issue INTEGER,
+            pr INTEGER,
+            level TEXT NOT NULL CHECK (level IN ('direct', 'inferred', 'unattributed')),
+            method TEXT NOT NULL,
+            evidence TEXT NOT NULL CHECK (trim(evidence) <> ''),
+            ts TEXT NOT NULL,
+            superseded_at TEXT
+        )""",
+        "CREATE UNIQUE INDEX IF NOT EXISTS attribution_current ON attribution_links (session_id) WHERE superseded_at IS NULL",
+    ]),
     # #108: precios fechados del costo «≈ API». Una fila por (modelo, categoría, valid_from): cambiar una tarifa es agregar
     # una fila con su valid_from, nunca editar la anterior. La semilla son los precios que tenía usage.PRICES.
-    (2, [
+    (4, [
         """CREATE TABLE IF NOT EXISTS model_prices (
             provider TEXT NOT NULL,
             model TEXT NOT NULL,

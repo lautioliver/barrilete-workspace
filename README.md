@@ -599,13 +599,36 @@ contenido de un mensaje. Un campo que el transcript no trae queda en `null`, nun
 **Precios del costo «≈ API» (`model_prices`, `lib/prices.py`).** El costo es una referencia de cuánto saldría por API, nunca
 lo que se paga, y la etiqueta es siempre «≈ API». Los precios viven en la tabla `model_prices` del store (proveedor, modelo,
 categoría de token —`input`, `output`, `cache_read`, `cache_write_5m`, `cache_write_1h`—, USD por millón, `valid_from` y
-fuente; la migración 2 la crea con los precios que tenía `usage.PRICES`, vigentes desde el principio). `cost()` toma la tarifa
+fuente; la migración 4 la crea con los precios que tenía `usage.PRICES`, vigentes desde el principio). `cost()` toma la tarifa
 vigente el día del evento: cambiar un precio es **agregar una fila** con su `valid_from`, y los tokens históricos no se
 mueven; solo cambia el costo desde esa fecha. Un modelo sin tarifa completa (por ejemplo, Codex) no cuesta 0: el costo es
 N/D (`None`) y no suma; un día, un proyecto o un total solo con modelos sin tarifa también es N/D (`bk stats`, el hub y el panel de Herdr lo muestran como «N/D», nunca `$0.00`; en el JSON de `bk _hub stats` y `bk _side` viaja como `null`). `bk tokens`, `bk stats` y `bk metrics` usan esta misma función; sin store usan la semilla.
 
-Tests: `tests/test_insights_store.sh`, `tests/test_model_prices.sh`. Falta (otros issues de la épica #103): la atribución,
-`bk insights` con reportes, Codex, y que `bk tokens` y `bk stats` lean los eventos del store.
+### Atribución (`bk insights attribute`)
+`bk insights attribute` recalcula a qué tarea, rol, issue y PR pertenece cada sesión del store (`lib/insights_attribution.py`) y lo
+guarda en `attribution_links`: `session_id`, `project`, `task_id`, `role`, `issue`, `pr`, `level`, `method`, `evidence` y `ts`.
+`level` es `inferred` o `unattributed` (`direct` queda para cuando el hook anote el `session_id`, otro issue); `evidence` dice
+qué sostiene el vínculo. Fuentes, de más a menos fuerte (`method`):
+
+- `task-window`: la carpeta de la sesión es el worktree de una tarea (`task.json`, kit/ADR-005) y la sesión cae entre su
+  `created` y su `closed`.
+- `command`: el primer `/implement-issue N` (issue N) o `/review-pr N` (PR N) de la sesión.
+- `branch`: la rama `<algo>/N-…` (issue N).
+
+La ventana solo se exige en `task-window`; comando y rama atribuyen sin mirar el horario (enmienda 2026-12-02 de ADR-004).
+Con varias tareas del mismo número: `ambiguous`. Con dos o más tareas que cubren la sesión, como dos en el mismo worktree
+con horarios solapados, también queda `unattributed` (`ambiguous`): no se elige una. El rol por comando sale del comando
+(`/review-pr` → `review`, `/implement-issue` → `implement`); por rama, de la tarea. Sin nada de eso, `none`. Nunca se reparte consumo. Los subagentes heredan: sus eventos llevan el `session_id` de la
+sesión madre y no tienen vínculo propio. Del prompt solo se guardan el número del comando y la rama.
+
+Recalcular no pierde historia: un vínculo que cambia marca el anterior con `superseded_at` y agrega el nuevo (una sola fila
+vigente por sesión), y una sesión cuyo transcript ya se borró conserva el suyo. Es a pedido, con el mismo lock que `ingest`.
+
+Migraciones del store, en orden: 1 (eventos y fuentes), 2 (un solo formato de `occurred_at`), 3 (`attribution_links`) y 4
+(`model_prices`).
+
+Tests: `tests/test_insights_store.sh`, `tests/test_insights_attribution.sh`, `tests/test_model_prices.sh`. Falta (otros issues
+de la épica #103): `bk insights` con reportes, Codex, y que `bk tokens` y `bk stats` lean los eventos del store.
 
 ## Dotfiles
 - `dotfiles/tmux.conf` → `~/.config/tmux/tmux.conf`

@@ -54,6 +54,10 @@ def run(a):
         return ",".join(sorted(r[1] for r in c.execute("pragma table_info(ingestion_sources)")))
     if a[0] == "version":
         return str(c.execute("select max(version) from schema_version").fetchone()[0])
+    if a[0] == "versions":
+        return " ".join(str(r[0]) for r in c.execute("select version from schema_version order by version"))
+    if a[0] == "tables":
+        return ",".join(sorted(r[0] for r in c.execute("select name from sqlite_master where type = 'table' and name not like 'sqlite_%'")))
     if a[0] == "src":
         r = c.execute("select offset, size, errors from ingestion_sources where path like ?", ("%" + a[1],)).fetchone()
         return "none" if r is None else " ".join(v(x) for x in r)
@@ -155,7 +159,15 @@ tap_run out 0 python3 "$TMP/q.py" src sess-0001.jsonl
 tap_run sz 0 python3 "$TMP/q.py" fsize "$HOME/.claude/projects/-home-demo-proj/sess-0001.jsonl"
 check_eq "$out" "$sz $sz 0" "fuente: offset y tamaño del archivo, sin errores"
 tap_run out 0 python3 "$TMP/q.py" version
-check_eq "$out" "$(python3 -c 'import sys;sys.path.insert(0,sys.argv[1]);import insights_store as S;print(len(S.MIGRATIONS))' "$ROOT/lib")" "schema_version en 2 (model_prices, #108)"
+check_eq "$out" "$(python3 -c 'import sys;sys.path.insert(0,sys.argv[1]);import insights_store as S;print(len(S.MIGRATIONS))' "$ROOT/lib")" "schema_version en la última migración"
+# Un merge que pisa una migración con otra deja un hueco o una tabla de menos: las versiones van de 1 a n sin saltos y
+# cada migración deja su tabla (#119: 2, #120: 3 attribution_links, #121: 4 model_prices).
+tap_run out 0 python3 "$TMP/q.py" versions
+check_eq "$out" "$(python3 -c 'import sys;sys.path.insert(0,sys.argv[1]);import insights_store as S;print(" ".join(str(i) for i in range(1, len(S.MIGRATIONS) + 1)))' "$ROOT/lib")" "schema_version: las migraciones aplicadas van de 1 a n sin saltos"
+tap_run out 0 python3 "$TMP/q.py" versions
+check_eq "$out" "1 2 3 4" "schema_version: occurred_at (2), attribution_links (3) y model_prices (4) aplicadas"
+tap_run out 0 python3 "$TMP/q.py" tables
+check_eq "$out" "attribution_links,ingestion_sources,model_prices,schema_version,usage_events" "el store tiene las tablas de todas las migraciones"
 tap_run out 0 python3 "$TMP/q.py" perm
 check_eq "$out" "700 600" "carpeta 0700 y base 0600"
 
@@ -363,6 +375,6 @@ ingest
 tap_run out 0 python3 "$TMP/fmt.py" check
 r=0; [ "$out" = "1 [('claude:old',)]" ] || r=1; tap_check "$r" "occurred_at: la migración normaliza las filas ya guardadas" "got '$out'"
 tap_run out 0 python3 "$TMP/q.py" version
-r=0; [ "$out" = "2" ] || r=1; tap_check "$r" "schema_version en 2 tras la migración de occurred_at" "got '$out'"
+r=0; [ "$out" = "4" ] || r=1; tap_check "$r" "schema_version en la última (4) tras migrar un store de la versión 1" "got '$out'"
 
 tap_done
