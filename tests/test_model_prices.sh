@@ -45,6 +45,21 @@ def run(a):
     if a[0] == "nd":         # un modelo sin tarifa: el costo no es 0
         s = usage.summarize({"m1": ["gpt-sin-tarifa", "proj", 5, 5, 5, 5, 5]})
         return "%r %r" % (s["by_model"]["gpt-sin-tarifa"]["cost"], s["by_project"]["proj"]["cost"])
+    if a[0] == "hubmoney":   # el hub manda el costo sin tarifa como null, no como 0.0
+        import herdr_hub
+        return "%r %r %r" % (herdr_hub.money(None), herdr_hub.money(1.234), herdr_hub.money(0.0))
+    if a[0] == "statsnd":    # bk stats: un día y un proyecto solo con modelos sin tarifa son N/D (None), no $0.00
+        import stats
+        from datetime import date
+        d = date.today().isoformat()
+        s = stats.summary({"msgs": {"a": [d, "gpt-sin-tarifa", "proj", 5, 5, 5, 5, 5]}, "sessions": {}}, "proj")
+        return "%r %r %r %r" % (s["per_day"][d]["cost"], s["today"]["cost"], s["project"]["cost"], s["cost"])
+    if a[0] == "statsmix":   # un día con un modelo con tarifa y otro sin: suma lo que tiene tarifa
+        import stats
+        from datetime import date
+        d = date.today().isoformat()
+        s = stats.summary({"msgs": {"a": [d, "gpt-sin-tarifa", "proj", 5, 5, 5, 5, 5], "b": [d, "claude-opus-5-5", "proj", 1_000_000, 0, 0, 0, 0]}, "sessions": {}}, "proj")
+        return "%.2f %.2f %.2f" % (s["per_day"][d]["cost"], s["today"]["cost"], s["project"]["cost"])
     if a[0] == "sinprices":
         return str(hasattr(usage, "PRICES"))
     if a[0] == "stats":      # costo de dos mensajes iguales, uno por día: stats.summary pone el precio de cada día
@@ -168,7 +183,22 @@ except Exception as e:
     print("err:", type(e).__name__)
 PY
 tap_run out 0 python3 "$TMP/side.py"
-check_eq "$out" "10 0.0" "sin tarifa: herdr_side.usage suma el proyecto sin romper"
+r=0; [ "$out" = "10 None" ] || r=1; tap_check "$r" "sin tarifa: herdr_side.usage manda el costo del proyecto como null (N/D), no 0" "got '$out', want '10 None'"
+
+# ---- 5c. N/D, nunca $0.00: el hub, bk stats y los mods de Herdr ----
+tap_run out 0 python3 "$TMP/p.py" hubmoney
+r=0; [ "$out" = "None 1.23 0.0" ] || r=1; tap_check "$r" "N/D: herdr_hub.money manda null sin tarifa, y 0.0 solo si el costo es de verdad 0" "got '$out', want 'None 1.23 0.0'"
+tap_run out 0 python3 "$TMP/p.py" statsnd
+r=0; [ "$out" = "None None None None" ] || r=1; tap_check "$r" "N/D: bk stats, un día y un proyecto solo con modelos sin tarifa son None" "got '$out', want 'None None None None'"
+tap_run out 0 python3 "$TMP/p.py" statsmix
+r=0; [ "$out" = "4.00 4.00 4.00" ] || r=1; tap_check "$r" "N/D: bk stats, un día con un modelo con tarifa suma lo que la tiene" "got '$out', want '4.00 4.00 4.00'"
+tap_run out 0 python3 -c 'import re,sys;t=open(sys.argv[1]).read();print(sum(1 for m in re.finditer(r"toFixed\(2\)", t)))' "$ROOT/herdr/mods/lado/main.js"
+tap_run want 0 python3 -c 'import sys;t=open(sys.argv[1]).read();print(t.count("N/D"))' "$ROOT/herdr/mods/lado/main.js"
+case "$want" in 0) r=1 ;; *) r=0 ;; esac
+tap_check "$r" "N/D: el mod lado muestra N/D cuando el costo es null" "N/D en lado/main.js: $want"
+tap_run want 0 python3 -c 'import sys;t=open(sys.argv[1]).read();print(t.count("N/D"))' "$ROOT/herdr/mods/hub/stats.js"
+case "$want" in 0) r=1 ;; *) r=0 ;; esac
+tap_check "$r" "N/D: el hub (stats.js) muestra N/D cuando el costo es null" "N/D en hub/stats.js: $want"
 
 # ---- 6. la etiqueta es siempre «≈ API» ----
 tap_run out 0 python3 "$ROOT/lib/usage.py"
@@ -176,5 +206,7 @@ case "$out" in *"≈ API"*) r=0 ;; *) r=1 ;; esac
 tap_check "$r" "etiqueta: bk tokens dice «≈ API»" "got '$out'"
 tap_run n 0 python3 -c 'import glob,sys;print(sum(open(f).read().count("≈API") for f in glob.glob(sys.argv[1] + "/lib/*.py")))' "$ROOT"
 check_eq "$n" "0" "etiqueta: ningún lib/*.py escribe «≈API» sin el espacio"
+tap_run n 0 python3 -c 'import glob,sys;print(sum(open(f).read().count("equivalente en API") for f in glob.glob(sys.argv[1] + "/herdr/mods/*/*.js") + glob.glob(sys.argv[1] + "/lib/*.py")))' "$ROOT"
+r=0; [ "$n" = "0" ] || r=1; tap_check "$r" "etiqueta: ni los mods de herdr/ ni lib/ dicen «costo equivalente en API» en vez de «≈ API»" "got '$n', want '0'"
 
 tap_done
