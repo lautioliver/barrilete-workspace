@@ -81,8 +81,13 @@ python3 - "$TMP/h/s-cod.json" <<'PY2'
 import json, sys; p = sys.argv[1]; m = json.load(open(p)); m["provider"] = "codex"; m.pop("session", None); json.dump(m, open(p, "w"))
 PY2
 cmd=$(bk --dry-run chat --desde s-cod | cut -f4)
-has "$cmd" "codex" "--desde un resumen de Codex sin session: abre codex"
-case "$cmd" in *claude*) bad "--desde un resumen de Codex sin session no abre claude" ;; *) ok "--desde un resumen de Codex sin session no abre claude" ;; esac
+# Los programas que lanza el comando: la primera palabra de cada tramo entre &&, ||, ; y |. Las rutas (la del repo, la
+# carpeta temporal) pueden contener «claude» o «codex» y no cuentan (#130).
+progs=$(python3 -c 'import shlex, sys
+t = list(shlex.shlex(sys.argv[1], posix=True, punctuation_chars=True))
+print(" ".join(w for i, w in enumerate(t) if (i == 0 or t[i - 1] in ("&&", "||", ";", "|")) and w not in ("&&", "||", ";", "|")))' "$cmd")
+case " $progs " in *" codex "*) ok "--desde un resumen de Codex sin session: abre codex" ;; *) bad "--desde un resumen de Codex sin session: abre codex (lanza «${progs}»)" ;; esac
+case " $progs " in *" claude "*) bad "--desde un resumen de Codex sin session no abre claude (lanza «${progs}»)" ;; *) ok "--desde un resumen de Codex sin session no abre claude" ;; esac
 rm -f "$TMP/h/s-cod".*
 
 # Viejos sin resumen: se borran a las dos semanas
