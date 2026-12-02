@@ -107,8 +107,8 @@ MIGRATIONS = [
     (5, [
         # La conciliación de un rollout de Codex (#107): la suma de sus eventos contra el último total_token_usage.
         """CREATE TABLE IF NOT EXISTS codex_reconciliation (
-            session_id TEXT PRIMARY KEY,
-            path TEXT NOT NULL,
+            path TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL,
             status TEXT NOT NULL CHECK (status IN ('ok', 'mismatch', 'reset', 'unverified')),
             events_tokens INTEGER,
             reported_tokens INTEGER,

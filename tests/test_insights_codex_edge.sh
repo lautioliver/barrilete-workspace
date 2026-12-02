@@ -90,4 +90,12 @@ check_eq "$(echo "$out" | cut -d'|' -f1)" "gpt-6.2-sol" "el record sin turn_id t
 tap_run out 0 python3 "$TMP/q.py" nrecon
 check_eq "$out" "2" "la conciliación es por rollout: dos con el mismo session_id no se pisan"
 
+# ---- 7. un rollout con campos de tipo inesperado no frena la ingesta ----
+scen s7
+D="$CODEX_HOME/sessions/2026/11/21"; mkdir -p "$D"
+tap_run out 0 python3 "$TMP/hostile.py" "$D" bad good
+ingest
+tap_run out 0 python3 "$TMP/q.py" ids
+check_eq "$out" "codex:resp_ok" "hostil: tipos inesperados e enteros fuera de rango se descartan y el resto se ingesta"
+
 tap_done

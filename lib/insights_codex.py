@@ -23,6 +23,7 @@ Solo metadatos: ningún campo copia el texto de una fila.
 import glob
 import json
 import os
+import sqlite3
 import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -63,20 +64,30 @@ def _lines(f, size):
             buf.append(rest)
 
 
+def _str(x):
+    return x if isinstance(x, str) and x else None
+
+
+def _count(x):
+    """Un contador de SQLite (entero de 64 bits con signo); lo demás es desconocido."""
+    x = S._int(x)
+    return x if x is not None and -2**63 <= x < 2**63 else None
+
+
 def _usage(u):
     """(input, cached, output, reasoning, cache_write) de un bloque de uso, o None si no trae lo mínimo."""
     if not isinstance(u, dict):
         return None
-    vals = [S._int(u.get(k)) for k in FIELDS]
+    vals = [_count(u.get(k)) for k in FIELDS]
     if vals[0] is None or vals[2] is None:
         return None
-    return vals + [S._int(u.get("cache_write_input_tokens"))]
+    return vals + [_count(u.get("cache_write_input_tokens"))]
 
 
 def _event(event_id, ts, model, sid, cwd, u, quality, ref):
     inp, cached, out, reasoning, cw = u
     return {
-        "event_id": event_id, "occurred_at": S._iso(ts) if ts else None, "source": "codex-rollout",
+        "event_id": event_id, "occurred_at": S._iso(ts) if _str(ts) else None, "source": "codex-rollout",
         "provider": "openai", "model": model or None, "harness": "codex", "session_id": sid or None,
         "project": project_name(cwd) if cwd else None,
         # el input de Codex ya incluye la caché: sin cached (ausente), la parte sin cachear no se sabe
@@ -112,20 +123,23 @@ def parse_rollout(path, size):
             kind, ts, ref = e.get("type"), e.get("timestamp"), f"{path}:{start}"
             if kind == "session_meta":
                 if sid is None:   # el primero es el de este archivo; un segundo es el del hilo padre
-                    sid, cwd = p.get("session_id") or p.get("id"), p.get("cwd")
+                    sid, cwd = _str(p.get("session_id")) or _str(p.get("id")), _str(p.get("cwd"))
             elif kind == "turn_context":
-                current_model = p.get("model") or current_model
-                if p.get("turn_id") and p.get("model"):
-                    models[p["turn_id"]] = p["model"]
+                if _str(p.get("model")):
+                    current_model = p["model"]
+                    if _str(p.get("turn_id")):
+                        models[p["turn_id"]] = p["model"]
             elif kind == "compacted":
-                if p.get("compaction_response_id"):
+                if _str(p.get("compaction_response_id")):
                     compaction.add(p["compaction_response_id"])
             elif kind == "token_usage_record":
-                u, rid = _usage(p.get("usage")), p.get("response_id")
-                seen_record = True
+                u, rid = _usage(p.get("usage")), _str(p.get("response_id"))
                 if u is None or not rid:
                     continue
-                events.append(_event(f"codex:{rid}", ts, models.get(p.get("turn_id")), sid or p.get("session_id"),
+                seen_record = True
+                tid = p.get("turn_id")
+                model = models.get(tid) if _str(tid) else None
+                events.append(_event(f"codex:{rid}", ts, model or current_model, sid or _str(p.get("session_id")),
                                      cwd, u, "reported", ref))
                 raws.append((u, rid))
             elif kind == "event_msg" and p.get("type") == "token_count":
@@ -181,16 +195,17 @@ def ingest_rollout(conn, path):
     if row and row[0] == size:
         return 0
     events, rec, errors, end, sid = parse_rollout(path, size)
+    key = sid or os.path.basename(path)[:-len(".jsonl")]
     with conn:
         S.upsert(conn, events)
-        if rec and sid:
+        if rec:
             conn.execute(
-                "INSERT INTO codex_reconciliation (session_id, path, status, events_tokens, reported_tokens, "
+                "INSERT INTO codex_reconciliation (path, session_id, status, events_tokens, reported_tokens, "
                 "compaction_tokens, note, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
-                "ON CONFLICT(session_id) DO UPDATE SET path = excluded.path, status = excluded.status, "
+                "ON CONFLICT(path) DO UPDATE SET session_id = excluded.session_id, status = excluded.status, "
                 "events_tokens = excluded.events_tokens, reported_tokens = excluded.reported_tokens, "
                 "compaction_tokens = excluded.compaction_tokens, note = excluded.note, updated_at = excluded.updated_at",
-                (sid, path, rec["status"], rec["events_tokens"], rec["reported_tokens"], rec["compaction_tokens"],
+                (path, key, rec["status"], rec["events_tokens"], rec["reported_tokens"], rec["compaction_tokens"],
                  rec["note"], S._now()))
         conn.execute(
             "INSERT INTO ingestion_sources (path, offset, size, errors, updated_at) VALUES (?, ?, ?, ?, ?) "
@@ -206,7 +221,7 @@ def ingest_codex(conn, home=None):
     for path in sorted(glob.glob(os.path.join(sessions, "**", "rollout-*.jsonl"), recursive=True)):
         try:
             n = ingest_rollout(conn, path)
-        except OSError:
+        except (OSError, ValueError, TypeError, OverflowError, sqlite3.DataError):   # un rollout roto no frena a los demás
             conn.rollback()
             unreadable += 1
             continue
