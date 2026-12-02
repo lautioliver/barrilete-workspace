@@ -57,6 +57,8 @@ if sys.argv[1] == "base":
     task("102-implementer~2", "/w/wt/102", D + "11:00:00.000Z", ref="#102")
     session("s-task", "/w/wt/101", D + "10:30:00.000Z", [D + "10:30:01.000Z", D + "10:45:00.000Z"], sub=True)
     session("s-late", "/w/wt/101", D + "12:30:00.000Z", [D + "12:30:01.000Z"], prompt="/implement-issue 101")
+    session("s-late-wt", "/w/wt/101", D + "12:40:00.000Z", [D + "12:40:01.000Z"])
+    session("s-late-br", "/w/wt/101", D + "12:50:00.000Z", [D + "12:50:01.000Z"], branch="claude/101-fix")
     session("s-overlap", "/w/wt/102", D + "11:30:00.000Z", [D + "11:30:01.000Z"])
     session("s-cmd", "/w/free", D + "09:00:00.000Z", [D + "09:00:01.000Z"], prompt="/implement-issue 77 SECRETO-PROMPT")
     session("s-rev", "/w/free2", D + "09:10:00.000Z", [D + "09:10:01.000Z"],
@@ -101,6 +103,13 @@ def run(a):
         return str(c.execute("select count(*) from attribution_links where superseded_at is null").fetchone()[0])
     if a[0] == "sessions":
         return ",".join(r[0] for r in c.execute("select distinct session_id from attribution_links order by 1"))
+    if a[0] == "badlevel":   # un level fuera de direct/inferred/unattributed tiene que rechazarse
+        try:
+            c.execute("insert into attribution_links (session_id, level, method, evidence, ts) values ('s-bad', 'bogus', 'm', 'e', 't')")
+            c.rollback()
+            return "accepted"
+        except sqlite3.IntegrityError:
+            return "rejected"
     if a[0] == "leak":
         return str(open(db, "rb").read().count(a[1].encode()))
     return "?"
@@ -128,7 +137,11 @@ tap_run out 0 python3 "$TMP/q.py" evidence s-overlap
 case "$out" in *102-implementer*102-implementer~2*) r=0 ;; *) r=1 ;; esac
 tap_check "$r" "el empate nombra las dos tareas" "got '$out'"
 tap_run out 0 python3 "$TMP/q.py" cur s-late
-check_eq "$out" "unattributed|outside-window|null|null|null|null" "lo posterior a closed queda unattributed aunque el primer mensaje sea /implement-issue de esa tarea"
+check_eq "$out" "inferred|command|101-implementer|implementer|101|201" "un /implement-issue N posterior a closed se ata a la tarea sin mirar el horario (decisión 2026-12-02)"
+tap_run out 0 python3 "$TMP/q.py" cur s-late-br
+check_eq "$out" "inferred|branch|101-implementer|implementer|101|201" "una rama del issue posterior a closed se ata a la tarea sin mirar el horario"
+tap_run out 0 python3 "$TMP/q.py" cur s-late-wt
+check_eq "$out" "unattributed|outside-window|null|null|null|null" "por la carpeta del worktree, lo posterior a closed sigue unattributed"
 tap_run out 0 python3 "$TMP/q.py" cur s-cmd
 check_eq "$out" "inferred|command|null|implement|77|null" "sin tarea: el primer /implement-issue N da issue N y rol implement"
 tap_run out 0 python3 "$TMP/q.py" evidence s-cmd
@@ -140,7 +153,7 @@ check_eq "$out" "inferred|branch|null|null|55|null" "sin tarea ni comando: la ra
 tap_run out 0 python3 "$TMP/q.py" cur s-none
 check_eq "$out" "unattributed|none|null|null|null|null" "sin evidencia: unattributed"
 tap_run out 0 python3 "$TMP/q.py" sessions
-check_eq "$out" "s-branch,s-cmd,s-late,s-none,s-overlap,s-rev,s-task" "un vínculo por sesión: el subagente hereda la de su sesión madre y no tiene el suyo"
+check_eq "$out" "s-branch,s-cmd,s-late,s-late-br,s-late-wt,s-none,s-overlap,s-rev,s-task" "un vínculo por sesión: el subagente hereda la de su sesión madre y no tiene el suyo"
 tap_run out 0 python3 "$TMP/q.py" leak SECRETO
 check_eq "$out" "0" "el store no guarda lo que dice el prompt"
 tap_run out 0 python3 "$TMP/q.py" current
@@ -148,7 +161,7 @@ before_rows="$out"
 
 tap_run out 0 python3 "$STORE" attribute
 tap_run out 0 python3 "$TMP/q.py" rows "%"
-check_eq "$out" "7" "recalcular sin cambios no agrega filas"
+check_eq "$out" "9" "recalcular sin cambios no agrega filas"
 
 tap_run out 0 python3 "$TMP/mk.py" more
 tap_run out 0 python3 "$STORE" attribute
@@ -171,5 +184,7 @@ tap_run out 0 python3 "$TMP/q.py" cur s-sub301
 check_eq "$out" "inferred|branch|301-implementer|implementer|301|401" "una sesión en una carpeta dentro del repo de la tarea se ata a su tarea por la rama"
 tap_run out 0 python3 "$TMP/q.py" cur s-meta
 check_eq "$out" "inferred|command|null|review|null|42" "un primer mensaje de metadatos no tapa el /review-pr que sigue"
+tap_run out 0 python3 "$TMP/q.py" badlevel
+check_eq "$out" "rejected" "attribution_links rechaza un level inválido (CHECK)"
 
 tap_done
