@@ -11,9 +11,10 @@ para cuando el hook anote el session_id (otro issue, ruta sensible). Fuentes, de
   command      el primer /implement-issue N o /review-pr N de la sesión
   branch       la rama <algo>/N-…
 
-Con dos o más tareas que cubren la sesión (por ejemplo dos en el mismo worktree con horarios solapados) o con una
-sesión que cae fuera de la ventana de la tarea de su número, la sesión queda `unattributed`: no se elige una ni se
-reparte. Los subagentes no tienen vínculo propio: sus eventos llevan el session_id de su sesión madre.
+La ventana `created`–`closed` se exige solo en la vía worktree; comando y rama atribuyen sin mirar el horario, así que
+un fix tardío en la rama del issue sigue contando para su PR (enmienda 2026-12-02 de ADR-004). Con dos o más tareas
+que cubren la sesión (por ejemplo dos en el mismo worktree con horarios solapados) o con varias tareas del número
+del comando o de la rama, la sesión queda `unattributed`: no se elige una ni se reparte. Los subagentes no tienen vínculo propio: sus eventos llevan el session_id de su sesión madre.
 
 Recalcular no pierde historia: un vínculo que cambia marca el anterior con `superseded_at` y agrega el nuevo (hay
 una sola fila vigente por sesión). Una sesión cuyo transcript ya se borró (Claude Code los borra a los 30 días)
@@ -151,14 +152,10 @@ def classify(head, lo, hi, tasks):
     if not method:
         return unattributed("none", "sin tarea, comando ni rama que la sostengan")
     related = [t for t in tasks if t[key] == number and _same_repo(t, cwd)]
-    if related:   # hay una tarea de ese número: la sesión tiene que caer en su ventana
-        inside = [t for t in related if _within(t, lo, hi)]
-        if not inside:
-            return unattributed("outside-window", f"{evidence}, pero la sesión cae fuera de la ventana de "
-                                + ", ".join(f"{t['id']} ({_window(t)})" for t in related))
-        if len(inside) > 1:
-            return unattributed("ambiguous", f"{evidence}, y la sesión cae en varias tareas: " + ", ".join(t["id"] for t in inside))
-        t = inside[0]
+    if related:   # hay una tarea de ese número: comando y rama atribuyen sin mirar el horario (decisión 2026-12-02)
+        if len(related) > 1:
+            return unattributed("ambiguous", f"{evidence}, y hay varias tareas de ese número: " + ", ".join(t["id"] for t in related))
+        t = related[0]
         return (t["id"], t["role"], t["issue"] if t["issue"] is not None else (number if key == "issue" else None),
                 t["pr"] if t["pr"] is not None else (number if key == "pr" else None),
                 "inferred", method, f"{evidence}; tarea {t['id']} ({_window(t)})")

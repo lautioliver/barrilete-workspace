@@ -63,7 +63,7 @@ MIGRATIONS = [
             updated_at TEXT NOT NULL
         )""",
     ]),
-    (2, [
+    (3, [   # la 2 es de #117 (#119 entra antes); migrate() recorre por versión, un hueco no molesta
         # Un vínculo sesión -> tarea (#106). Una sola fila vigente por sesión; lo reemplazado queda con superseded_at.
         """CREATE TABLE IF NOT EXISTS attribution_links (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
