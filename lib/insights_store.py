@@ -64,11 +64,23 @@ MIGRATIONS = [
             updated_at TEXT NOT NULL
         )""",
     ]),
-    # 2: un solo formato de occurred_at (milisegundos y Z). El backfill de la versión 1 guardaba «…T12:00:00Z»,
-    # que como texto ordena distinto que «…T12:00:00.500Z» de los transcripts.
-    (2, [
-        "UPDATE usage_events SET occurred_at = substr(occurred_at, 1, 19) || '.000Z' "
-        "WHERE occurred_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z'",
+    (3, [   # la 2 es de #117 (#119 entra antes); migrate() recorre por versión, un hueco no molesta
+        # Un vínculo sesión -> tarea (#106). Una sola fila vigente por sesión; lo reemplazado queda con superseded_at.
+        """CREATE TABLE IF NOT EXISTS attribution_links (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL,
+            project TEXT,
+            task_id TEXT,
+            role TEXT,
+            issue INTEGER,
+            pr INTEGER,
+            level TEXT NOT NULL CHECK (level IN ('direct', 'inferred', 'unattributed')),
+            method TEXT NOT NULL,
+            evidence TEXT NOT NULL CHECK (trim(evidence) <> ''),
+            ts TEXT NOT NULL,
+            superseded_at TEXT
+        )""",
+        "CREATE UNIQUE INDEX IF NOT EXISTS attribution_current ON attribution_links (session_id) WHERE superseded_at IS NULL",
     ]),
 ]
 
@@ -311,10 +323,13 @@ def day_totals(conn, day=None):
 
 USAGE = """uso: bk insights ingest [--json]
   Lee lo nuevo de ~/.claude/projects (subagentes incluidos) y la caché de `bk stats` hacia
-  ${XDG_STATE_HOME:-~/.local/state}/bk/insights/usage.db. A pedido, idempotente, con lock; no corre en hooks."""
+  ${XDG_STATE_HOME:-~/.local/state}/bk/insights/usage.db. A pedido, idempotente, con lock; no corre en hooks.
+     bk insights attribute [--json]
+  Recalcula a qué tarea, rol, issue y PR pertenece cada sesión (inferred o unattributed, con su evidencia)."""
 
 
-def cmd_ingest(argv):
+def _locked(argv, work):
+    """Corre work(conn) -> (resumen, texto) con el lock del store (una sola corrida a la vez), best-effort."""
     as_json = "--json" in argv
     d = insights_dir()
     _private_dir(d)
@@ -331,31 +346,44 @@ def cmd_ingest(argv):
     conn = None
     try:
         conn = connect()
-        before = conn.execute("SELECT COUNT(*) FROM usage_events").fetchone()[0]
-        res = ingest_claude(conn)
-        res["backfill"] = backfill(conn)
-        total = conn.execute("SELECT COUNT(*) FROM usage_events").fetchone()[0]
-        res["new_events"], res["total_events"] = total - before, total
-        res["errors"] = conn.execute("SELECT COALESCE(SUM(errors), 0) FROM ingestion_sources").fetchone()[0]
+        res, text = work(conn)
     except Exception as ex:   # best-effort: un mensaje, no un traceback
-        print(f"bk insights ingest: {ex}", file=sys.stderr)
+        print(f"bk insights: {ex}", file=sys.stderr)
         return 1
     finally:
         if conn:
             conn.close()
         os.close(fd)
-    if as_json:
-        print(json.dumps(res))
-    else:
-        print(f"✿ insights: {res['new_events']} eventos nuevos (total {res['total_events']}) · "
-              f"{res['files']} transcripts con novedades · backfill {res['backfill']} · "
-              f"líneas rotas {res['errors']} · sin leer {res['unreadable']}")
+    print(json.dumps(res) if as_json else text)
     return 0
+
+
+def _ingest(conn):
+    before = conn.execute("SELECT COUNT(*) FROM usage_events").fetchone()[0]
+    res = ingest_claude(conn)
+    res["backfill"] = backfill(conn)
+    total = conn.execute("SELECT COUNT(*) FROM usage_events").fetchone()[0]
+    res["new_events"], res["total_events"] = total - before, total
+    res["errors"] = conn.execute("SELECT COALESCE(SUM(errors), 0) FROM ingestion_sources").fetchone()[0]
+    return res, (f"✿ insights: {res['new_events']} eventos nuevos (total {res['total_events']}) · "
+                 f"{res['files']} transcripts con novedades · backfill {res['backfill']} · "
+                 f"líneas rotas {res['errors']} · sin leer {res['unreadable']}")
+
+
+def cmd_ingest(argv):
+    return _locked(argv, _ingest)
+
+
+def cmd_attribute(argv):
+    import insights_attribution   # perezoso: él importa este módulo
+    return _locked(argv, insights_attribution.run)
 
 
 def main(argv):
     if argv[:1] == ["ingest"]:
         return cmd_ingest(argv[1:])
+    if argv[:1] == ["attribute"]:
+        return cmd_attribute(argv[1:])
     print(USAGE, file=sys.stderr if argv and argv[0] not in ("-h", "--help", "help") else sys.stdout)
     return 0 if not argv or argv[0] in ("-h", "--help", "help") else 2
 
