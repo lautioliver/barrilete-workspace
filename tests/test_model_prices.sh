@@ -16,6 +16,7 @@ export PYTHONPYCACHEPREFIX="$TMP/pycache" ROOT
 export HOME="$TMP/home" XDG_STATE_HOME="$TMP/state"
 mkdir -p "$HOME" "$XDG_STATE_HOME"
 STORE="$ROOT/lib/insights_store.py"
+out=""; want=""; n=""   # los llena tap_run
 
 # p.py: consulta o cambia precios y calcula costos sin crashear (un error sale como "err:<Tipo>" y el caso lo compara)
 cat >"$TMP/p.py" <<'PY'
