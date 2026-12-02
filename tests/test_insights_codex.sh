@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2154  # tap_run asigna por nombre las variables que se leen después (out, before, after, keep)
 # bk insights ingest, adapter de Codex (#107, ADR-004 del workspace): rollouts -> usage_events, con conciliación.
 # Todo va a HOME, CODEX_HOME y XDG_STATE_HOME temporales; las fixtures salen de tests/fixtures/insights/codex/.
 set -u

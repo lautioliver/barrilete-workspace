@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2154  # tap_run asigna por nombre las variables que se leen después (out, before, after, keep)
 # bk insights ingest, adapter de Codex, casos de borde (#107): modelo vigente, conciliación por rollout y entradas hostiles.
 # Todo va a HOME, CODEX_HOME y XDG_STATE_HOME temporales; las fixtures salen de tests/fixtures/insights/codex/.
 set -u
@@ -13,7 +14,6 @@ check_eq() { local r=0; [ "$1" = "$2" ] || r=1; tap_check "$r" "$3" "got '$1', w
 
 unset TMUX TMUX_PANE BK_ACCOUNT BK_BACKEND BK_TASK_DIR CODEX_HOME
 export PYTHONPYCACHEPREFIX="$TMP/pycache"
-FIX="$ROOT/tests/fixtures/insights/codex/sessions"
 STORE="$ROOT/lib/insights_store.py"
 export ROOT
 
