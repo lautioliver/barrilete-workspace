@@ -25,6 +25,7 @@ from datetime import date, datetime, timedelta, timezone
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from usage import project_name  # noqa: E402  (el mismo nombre de proyecto que bk stats)
+import prices  # noqa: E402  (la semilla de model_prices)
 
 BACKFILL_DAYS = 60
 BLOCK = 256 * 1024   # lo máximo que el ingest lee de un transcript de una vez
@@ -64,23 +65,20 @@ MIGRATIONS = [
             updated_at TEXT NOT NULL
         )""",
     ]),
-    (3, [   # la 2 es de #117 (#119 entra antes); migrate() recorre por versión, un hueco no molesta
-        # Un vínculo sesión -> tarea (#106). Una sola fila vigente por sesión; lo reemplazado queda con superseded_at.
-        """CREATE TABLE IF NOT EXISTS attribution_links (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            session_id TEXT NOT NULL,
-            project TEXT,
-            task_id TEXT,
-            role TEXT,
-            issue INTEGER,
-            pr INTEGER,
-            level TEXT NOT NULL CHECK (level IN ('direct', 'inferred', 'unattributed')),
-            method TEXT NOT NULL,
-            evidence TEXT NOT NULL CHECK (trim(evidence) <> ''),
-            ts TEXT NOT NULL,
-            superseded_at TEXT
+    # #108: precios fechados del costo «≈ API». Una fila por (modelo, categoría, valid_from): cambiar una tarifa es agregar
+    # una fila con su valid_from, nunca editar la anterior. La semilla son los precios que tenía usage.PRICES.
+    (2, [
+        """CREATE TABLE IF NOT EXISTS model_prices (
+            provider TEXT NOT NULL,
+            model TEXT NOT NULL,
+            category TEXT NOT NULL CHECK (category IN ('input', 'output', 'cache_read', 'cache_write_5m', 'cache_write_1h')),
+            usd_per_million REAL NOT NULL,
+            valid_from TEXT NOT NULL,
+            source TEXT NOT NULL,
+            PRIMARY KEY (provider, model, category, valid_from)
         )""",
-        "CREATE UNIQUE INDEX IF NOT EXISTS attribution_current ON attribution_links (session_id) WHERE superseded_at IS NULL",
+        *[("INSERT OR IGNORE INTO model_prices (provider, model, category, usd_per_million, valid_from, source) "
+           "VALUES (?, ?, ?, ?, ?, ?)", row) for row in prices.seed_rows()],
     ]),
 ]
 
@@ -131,8 +129,8 @@ def migrate(conn):
         # entre; con IF NOT EXISTS, una pasada que quedó a medias se termina sola.
         conn.execute("BEGIN")
         try:
-            for sql in statements:
-                conn.execute(sql)
+            for stmt in statements:
+                conn.execute(*((stmt,) if isinstance(stmt, str) else stmt))
             conn.execute("INSERT INTO schema_version (version, applied_at) VALUES (?, ?)", (version, _now()))
             conn.execute("COMMIT")
         except BaseException:

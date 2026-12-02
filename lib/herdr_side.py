@@ -221,8 +221,10 @@ def usage(name):
     except ValueError:
         return None
     mine = [v for k, v in u.get("by_project", {}).items() if name and (k == name or k.startswith(name + "#"))]
-    return {"tokens": u.get("tokens", 0), "cost": u.get("cost_usd", 0),
-            "here_tokens": sum(v["tokens"] for v in mine), "here_cost": sum(v["cost"] for v in mine)}
+    def cost_of(rows):   # None (N/D) si hay uso y ninguno tiene tarifa
+        return None if rows and all(v["cost"] is None for v in rows) else sum((v["cost"] or 0.0) for v in rows)
+    return {"tokens": u.get("tokens", 0), "cost": cost_of(list(u.get("by_model", {}).values())) if u.get("by_model") else u.get("cost_usd", 0),
+            "here_tokens": sum(v["tokens"] for v in mine), "here_cost": cost_of(mine)}
 
 
 def context(cwd, provider="", account="", terminal=""):

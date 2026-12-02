@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tokens del día de Claude Code y su costo equivalente en API.
+"""Tokens del día de Claude Code y su costo ≈ API (equivalente por API).
 
 Con suscripción no se paga por token: el costo es una referencia de "cuánto saldría por API".
 Lee los transcripts (~/.claude/projects/**/*.jsonl) de forma incremental: guarda el offset de cada
@@ -17,45 +17,12 @@ import sys
 import time
 from datetime import datetime, timezone
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+
 PROJECTS = os.path.expanduser("~/.claude/projects")
 CACHE_DIR = os.path.expanduser("~/.cache/barrilete")
 
-# USD por millón de tokens: input, output, cache read. Escritura de cache: x1.25 (5m) / x2 (1h) del input.
-# Fuente: https://platform.claude.com/docs/en/about-claude/pricing (revisada 2026-11-05). Lectura de cache = x0.1
-# del input, salvo Opus 5.5 y Sonnet 5.5 (x0.05) y Fable 5.1 (x0.025).
-PRICES = {
-    "claude-fable-5-1":  (10.00, 50.00, 0.25),
-    "claude-fable-5":    (10.00, 50.00, 1.00),
-    "claude-opus-5-5":   (4.00, 20.00, 0.20),
-    "claude-opus-5":     (5.00, 25.00, 0.50),
-    "claude-opus-4-8":   (5.00, 25.00, 0.50),
-    "claude-opus-4-7":   (5.00, 25.00, 0.50),
-    "claude-opus-4-6":   (5.00, 25.00, 0.50),
-    "claude-sonnet-5-5": (2.00, 10.00, 0.10),
-    "claude-sonnet-5":   (2.00, 10.00, 0.20),
-    "claude-sonnet-4-6": (3.00, 15.00, 0.30),
-    "claude-haiku-5-5":  (0.10, 0.50, 0.01),
-    "claude-haiku-4-5":  (1.00, 5.00, 0.10),
-}
-
-
-def price_for(model):
-    if model in PRICES:
-        return PRICES[model]
-    # ids con sufijo de fecha u otras variantes: el prefijo más largo que coincida
-    for k in sorted(PRICES, key=len, reverse=True):
-        if model.startswith(k):
-            return PRICES[k]
-    return None
-
-
-def cost(model, u):
-    p = price_for(model)
-    if p is None:
-        return None
-    inp, out, cr = p
-    return (u["in"] * inp + u["out"] * out + u["cw5"] * inp * 1.25 + u["cw1h"] * inp * 2
-            + u["cr"] * cr) / 1e6
+from prices import cost  # noqa: E402,F401  precios fechados (tabla model_prices del store): una sola fuente
 
 
 def row_of(u):
@@ -298,22 +265,24 @@ def summarize(msgs):
     total = dict.fromkeys(keys, 0)
     by_model, by_project = {}, {}
     total_cost, unpriced = 0.0, set()
+    today = datetime.now().strftime("%Y-%m-%d")   # el estado es de hoy: todo se precia con la tarifa de hoy
     for model, proj, *vals in msgs.values():
         u = dict(zip(keys, vals))
-        c = cost(model, u)
+        c = cost(model, u, today)
         if c is None:
             unpriced.add(model)
-            c = 0.0
-        total_cost += c
+        else:
+            total_cost += c
         for k in keys:
             total[k] += u[k]
         for bucket, name in ((by_model, model), (by_project, proj)):
-            b = bucket.setdefault(name, {"tokens": 0, "cost": 0.0, "msgs": 0})
+            b = bucket.setdefault(name, {"tokens": 0, "cost": None, "msgs": 0})   # None = N/D: nada con tarifa
             b["tokens"] += u["in"] + u["out"] + u["cw5"] + u["cw1h"]
-            b["cost"] += c
+            if c is not None:
+                b["cost"] = (b["cost"] or 0.0) + c
             b["msgs"] += 1
     return {
-        "date": datetime.now().strftime("%Y-%m-%d"),
+        "date": today,
         "messages": len(msgs),
         # "tokens" = lo que se procesa nuevo: input + output + escritura de cache (sin lecturas de cache)
         "tokens": total["in"] + total["out"] + total["cw5"] + total["cw1h"],
@@ -371,16 +340,17 @@ def main():
         return
 
     b = s["breakdown"]
-    print(f"Hoy ({s['date']}): {human(s['tokens'])} tokens · ≈ ${s['cost_usd']:.2f} equivalente en API "
+    print(f"Hoy ({s['date']}): {human(s['tokens'])} tokens · ${s['cost_usd']:.2f} ≈ API "
           f"({s['messages']} respuestas)")
     print(f"  input {human(b['in'])} · output {human(b['out'])} · cache escrito "
           f"{human(b['cw5'] + b['cw1h'])} · cache leído {human(b['cr'])}")
     for title, bucket in (("Por modelo", s["by_model"]), ("Por proyecto", s["by_project"])):
         print(f"\n{title}:")
-        for name, v in sorted(bucket.items(), key=lambda kv: -kv[1]["cost"]):
-            print(f"  {name:<40} {human(v['tokens']):>8}  ${v['cost']:>8.2f}  {v['msgs']:>5} resp")
+        for name, v in sorted(bucket.items(), key=lambda kv: -(kv[1]["cost"] or 0.0)):
+            money = "N/D" if v["cost"] is None else f"${v['cost']:.2f}"
+            print(f"  {name:<40} {human(v['tokens']):>8}  {money:>9}  {v['msgs']:>5} resp")
     if s["unpriced_models"]:
-        print(f"\nSin precio (no suman costo): {', '.join(s['unpriced_models'])}")
+        print(f"\nSin tarifa (N/D, no suman al costo): {', '.join(s['unpriced_models'])}")
 
 
 if __name__ == "__main__":

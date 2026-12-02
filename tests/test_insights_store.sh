@@ -155,7 +155,7 @@ tap_run out 0 python3 "$TMP/q.py" src sess-0001.jsonl
 tap_run sz 0 python3 "$TMP/q.py" fsize "$HOME/.claude/projects/-home-demo-proj/sess-0001.jsonl"
 check_eq "$out" "$sz $sz 0" "fuente: offset y tamaño del archivo, sin errores"
 tap_run out 0 python3 "$TMP/q.py" version
-check_eq "$out" "3" "schema_version en 3"
+check_eq "$out" "$(python3 -c 'import sys;sys.path.insert(0,sys.argv[1]);import insights_store as S;print(len(S.MIGRATIONS))' "$ROOT/lib")" "schema_version en 2 (model_prices, #108)"
 tap_run out 0 python3 "$TMP/q.py" perm
 check_eq "$out" "700 600" "carpeta 0700 y base 0600"
 

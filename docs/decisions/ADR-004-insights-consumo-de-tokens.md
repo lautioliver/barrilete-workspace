@@ -139,7 +139,7 @@ Se guardan **solo metadatos**: contadores, identificadores, modelo, proyecto y t
 - Hay una sola definición de qué es cada campo de token, y un test de conciliación por proveedor puede probarla contra las fixtures.
 - El store entra antes que la UI: así se deja de perder historia al día 30.
 - Con atribución solo inferida, parte del consumo sale como `unattributed`; la cobertura se ve siempre. Mejorarla es el issue aparte de `session_id` (ruta sensible, con su propia aprobación).
-- Los precios (`usage.PRICES`) quedan afuera de este ADR: el costo es «≈ API» con precio fechado, nunca lo que se paga, y lo resuelve el issue que mueva los precios al store.
+- Los precios quedan afuera de las decisiones de este ADR: el costo es «≈ API» con precio fechado, nunca lo que se paga. Los resolvió #108: la tabla `model_prices` del store (`valid_from` por tarifa; sin tarifa, N/D y no 0) reemplazó a `usage.PRICES`; ver el README.
 - **Sin verificar, a revisar cuando haya muestras:** que `cache_write_input_tokens` de Codex sea inclusivo o excluyente (siempre 0 hoy); que el acumulado de Codex no se reinicie (0 reinicios en 4.288 muestras); el comportamiento de otras versiones de Codex o Claude Code. El `bk insights doctor` tiene que informar si aparece un valor que contradice la matriz.
 - Issues que siguen: el store y los adapters (con las fixtures de `tests/fixtures/insights/`), la atribución, `bk insights`, `bk tokens`/`bk stats` sobre el store y la pestaña del hub.
 

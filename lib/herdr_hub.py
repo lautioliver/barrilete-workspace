@@ -587,7 +587,14 @@ def diff(args):
 
 # ---------- uso ----------
 def money(x):
-    return round(x or 0.0, 2)
+    """USD a centavos; None (sin tarifa: N/D) viaja como null, nunca como 0."""
+    return None if x is None else round(x, 2)
+
+
+def today_cost(u):
+    """El costo de hoy, o None si hay uso y ningún modelo tiene tarifa."""
+    by = (u.get("by_model") or {}).values()
+    return None if by and all(v.get("cost") is None for v in by) else u.get("cost_usd")
 
 
 def stats(args):
@@ -612,17 +619,17 @@ def stats(args):
 
         def rows(bucket, field, extra=lambda k: {}):
             return [{field: k, **extra(k), "tokens": v.get("tokens", 0), "cost": money(v.get("cost"))}
-                    for k, v in sorted(bucket.items(), key=lambda kv: -kv[1].get("cost", 0))]
+                    for k, v in sorted(bucket.items(), key=lambda kv: -(kv[1].get("cost") or 0))]
 
         end = date.today()
         days = [(end - timedelta(days=n)).isoformat() for n in range(29, -1, -1)]
         return {
-            "today": {"tokens": u.get("tokens", 0), "cost": money(u.get("cost_usd")),
+            "today": {"tokens": u.get("tokens", 0), "cost": money(today_cost(u)),
                       "cache_read": (u.get("breakdown") or {}).get("cr", 0),
                       "by_model": rows(u.get("by_model") or {}, "model", lambda m: {"name": ST.model_name(m)}),
                       "by_project": rows(u.get("by_project") or {}, "project")},
             "days": [{"date": d, "tokens": s["per_day"].get(d, {}).get("tokens", 0),
-                      "cost": money(s["per_day"].get(d, {}).get("cost"))} for d in days],
+                      "cost": money(s["per_day"][d]["cost"] if d in s["per_day"] else 0.0)} for d in days],
             "streak": s["current_streak"],
             "total": {"tokens": s["total_tokens"], "cost": money(s["cost"]), "sessions": s["sessions"]},
         }

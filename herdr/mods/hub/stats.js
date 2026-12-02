@@ -1,5 +1,5 @@
 // alt+u: cuánto se usó hoy y en el mes. Arriba los números grandes (hoy, el mes, la racha, el total), en el medio
-// los últimos 30 días en barras y abajo lo de hoy por modelo y por proyecto. El costo es el equivalente en API: con
+// los últimos 30 días en barras y abajo lo de hoy por modelo y por proyecto. El costo es ≈ API (equivalente por API): con
 // suscripción es una referencia, no una factura. Los datos: bk _hub stats (ctrl+r los vuelve a contar).
 // Ojo con los tokens: los de hoy van sin las lecturas de caché (aparte); los de los días y el total las incluyen.
 
@@ -25,6 +25,7 @@ function human(n) {
 
 // 126.7 → $126.70 · 5321.28 → $5,321 (los grandes, sin centavos)
 function money(x, cents = true) {
+  if (x == null) return "N/D";   // sin tarifa: nunca $0.00
   x = Math.round((Number(x) || 0) * 100) / 100;
   const whole = !cents || x >= 1000;
   const [int, dec] = (whole ? String(Math.round(x)) : x.toFixed(2)).split(".");
@@ -38,6 +39,8 @@ function day(date) {
 }
 
 const sum = (list, field) => list.reduce((n, x) => n + (Number(x[field]) || 0), 0);
+// null si ninguno tiene costo (N/D)
+const sumCost = (list) => (list.every((x) => x.cost == null) ? null : sum(list, "cost"));
 
 export default class Stats extends View {
   init(_p, cx) {
@@ -83,9 +86,9 @@ export default class Stats extends View {
       // El mes en curso si los 30 días lo cubren entero; si no (un 31), lo que hay: los últimos 30 días
       const ym = String(days[days.length - 1].date).slice(0, 7), whole = String(days[0].date) <= `${ym}-01`;
       const span = whole ? days.filter((x) => String(x.date).startsWith(ym)) : days;
-      const used = span.filter((x) => x.cost > 0 || x.tokens > 0).length, cost = sum(span, "cost");
+      const used = span.filter((x) => x.cost > 0 || x.tokens > 0).length, cost = sumCost(span);
       out.push(this.card(t, whole ? MESES[Number(ym.slice(5)) - 1] ?? "Este mes" : "Últimos 30 días", money(cost), null,
-        [`${plural(used, "día", "días")} con uso`, used ? `${money(cost / used)} por día de uso` : null]));
+        [`${plural(used, "día", "días")} con uso`, used && cost != null ? `${money(cost / used)} por día de uso` : null]));
     }
     if (d.streak != null) {
       // bk cuenta la racha desde hoy, o desde ayer si hoy todavía no hubo uso
@@ -166,7 +169,7 @@ export default class Stats extends View {
       .child(h_flex().flex_none().h(22).gap(8).items_center()
         .child(div().flex_none().size(8).rounded_full().bg(this.error ? t.blocked : t.accent))
         .child(div().flex_none().text_size(13).font_semibold().text_color(t.foreground).child("Uso y costo"))
-        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(this.loading && this.data ? "contando de nuevo…" : "costo equivalente en API"))
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(this.loading && this.data ? "contando de nuevo…" : "costo ≈ API"))
         .when(Boolean(this.error && this.data), (el) => el.child(div().flex_none().max_w(420).truncate().text_size(11.5).text_color(t.blocked).child(this.error ?? ""))))
       .child(this.body(t))
       .child(h_flex().flex_none().h(26).px(4).gap(14).items_center().text_size(11).text_color(t.dim)

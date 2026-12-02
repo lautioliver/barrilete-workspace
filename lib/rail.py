@@ -184,12 +184,12 @@ def card_status(W, cwd, live, here_sid=None):
     if PROJECT:
         name = os.path.basename(PROJECT)
         pt = sum(v["tokens"] for k, v in u.get("by_project", {}).items() if k == name or k.startswith(name + "#"))
-        pc = sum(v["cost"] for k, v in u.get("by_project", {}).items() if k == name or k.startswith(name + "#"))
+        pc = sum((v["cost"] or 0.0) for k, v in u.get("by_project", {}).items() if k == name or k.startswith(name + "#"))
         rows += [f"{MUTED}Usage{RST}", f" {MUTED}hoy acá{RST} {TEXT}{human(pt)}{RST} {MUTED}·{RST} {AMBER}${pc:.2f}{RST}"
                  f"  {MUTED}total{RST} {TEXT}${u.get('cost_usd', 0):.2f}{RST}"]
     else:
         rows += [f"{MUTED}Usage{RST}", f" {MUTED}hoy{RST} {TEXT}{human(u.get('tokens', 0))}{RST} {MUTED}tok ·{RST} "
-                 f"{AMBER}${u.get('cost_usd', 0):.2f}{RST} {MUTED}≈API{RST}"]
+                 f"{AMBER}${u.get('cost_usd', 0):.2f}{RST} {MUTED}≈ API{RST}"]
     # El contexto de este chat: cada llamada lo vuelve a leer y a pagar. Desde el ámbar, sugerir cortar.
     here_ctx = U.context_of(here_sid) if here_sid else None
     if here_ctx:
