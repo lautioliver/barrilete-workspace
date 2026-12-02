@@ -27,6 +27,7 @@ sys.path.insert(0, HERE)
 from usage import project_name  # noqa: E402  (el mismo nombre de proyecto que bk stats)
 
 BACKFILL_DAYS = 60
+BLOCK = 256 * 1024   # lo máximo que el ingest lee de un transcript de una vez
 
 COLUMNS = ("event_id", "occurred_at", "source", "provider", "model", "harness", "session_id", "project",
            "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "cache_write_1h_tokens",
@@ -62,6 +63,12 @@ MIGRATIONS = [
             errors INTEGER NOT NULL DEFAULT 0,
             updated_at TEXT NOT NULL
         )""",
+    ]),
+    # 2: un solo formato de occurred_at (milisegundos y Z). El backfill de la versión 1 guardaba «…T12:00:00Z»,
+    # que como texto ordena distinto que «…T12:00:00.500Z» de los transcripts.
+    (2, [
+        "UPDATE usage_events SET occurred_at = substr(occurred_at, 1, 19) || '.000Z' "
+        "WHERE occurred_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z'",
     ]),
 ]
 
@@ -185,36 +192,56 @@ def ingest_file(conn, path):
         off, errors = 0, 0
     if row and size == off:
         return 0
-    with open(path, "rb") as f:
-        f.seek(off)
-        data = f.read()
-    end = data.rfind(b"\n") + 1   # solo líneas completas: la última puede estar a medio escribir
-    events, pos = [], off
-    for raw in data[:end].split(b"\n")[:-1]:
-        line_at, pos = pos, pos + len(raw) + 1
+    events, total, pos, partial = [], 0, off, []   # pos: dónde empieza la línea que se está armando (partial)
+    remaining = size - off
+
+    def take(raw, at):
+        nonlocal errors
         text = raw.strip()
         if not text:
-            continue
+            return
         if b'"usage"' not in raw:
             if not text.startswith(b"{"):   # lo que no parece JSON es una línea rota
                 errors += 1
-            continue
+            return
         try:
             e = json.loads(raw)
         except ValueError:
             errors += 1
-            continue
-        ev = claude_event(e, f"{path}:{line_at}") if isinstance(e, dict) else None
+            return
+        ev = claude_event(e, f"{path}:{at}") if isinstance(e, dict) else None
         if ev:
             events.append(ev)
+
+    with open(path, "rb") as f:
+        f.seek(off)
+        while remaining > 0:
+            chunk = f.read(min(BLOCK, remaining))   # nunca más de un bloque a la vez
+            if not chunk:
+                break
+            remaining -= len(chunk)
+            *lines, rest = chunk.split(b"\n")
+            for raw in lines:
+                raw = b"".join(partial) + raw
+                take(raw, pos)
+                pos += len(raw) + 1
+                partial = []
+            if rest:
+                partial.append(rest)
+            if events:   # a la base cada bloque (en la misma transacción abierta): la memoria no crece con los eventos
+                upsert(conn, events)
+                total += len(events)
+                events = []
+    end = pos - off   # solo hasta la última línea completa: la siguiente puede estar a medio escribir
     with conn:
         upsert(conn, events)
+        total += len(events)
         conn.execute(
             "INSERT INTO ingestion_sources (path, offset, size, errors, updated_at) VALUES (?, ?, ?, ?, ?) "
             "ON CONFLICT(path) DO UPDATE SET offset = excluded.offset, size = excluded.size, "
             "errors = excluded.errors, updated_at = excluded.updated_at",
             (path, off + end, size, errors, _now()))
-    return len(events)
+    return total
 
 
 def ingest_claude(conn, projects=None):
@@ -224,6 +251,7 @@ def ingest_claude(conn, projects=None):
         try:
             n = ingest_file(conn, path)
         except OSError:
+            conn.rollback()   # lo que se alcanzó a guardar de este archivo no se confirma sin su offset
             unreadable += 1
             continue
         files += 1 if n else 0
@@ -251,7 +279,7 @@ def backfill(conn, stats=None, today=None):
             continue
         inp, out, cw5, cw1h, cr = nums
         events.append({
-            "event_id": f"claude:{mid}", "occurred_at": f"{day}T12:00:00Z", "source": "stats-cache",
+            "event_id": f"claude:{mid}", "occurred_at": f"{day}T12:00:00.000Z", "source": "stats-cache",
             "provider": "anthropic", "model": None if model in (None, "?") else model, "harness": "claude-code",
             "session_id": None, "project": None if project in (None, "?") else project,
             "input_tokens": inp, "output_tokens": out, "cache_read_tokens": cr,
