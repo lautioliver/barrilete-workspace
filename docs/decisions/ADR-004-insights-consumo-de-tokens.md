@@ -142,3 +142,13 @@ Se guardan **solo metadatos**: contadores, identificadores, modelo, proyecto y t
 - Los precios quedan afuera de las decisiones de este ADR: el costo es «≈ API» con precio fechado, nunca lo que se paga. Los resolvió #108: la tabla `model_prices` del store (`valid_from` por tarifa; sin tarifa, N/D y no 0) reemplazó a `usage.PRICES`; ver el README.
 - **Sin verificar, a revisar cuando haya muestras:** que `cache_write_input_tokens` de Codex sea inclusivo o excluyente (siempre 0 hoy); que el acumulado de Codex no se reinicie (0 reinicios en 4.288 muestras); el comportamiento de otras versiones de Codex o Claude Code. El `bk insights doctor` tiene que informar si aparece un valor que contradice la matriz.
 - Issues que siguen: el store y los adapters (con las fixtures de `tests/fixtures/insights/`), la atribución, `bk insights`, `bk tokens`/`bk stats` sobre el store y la pestaña del hub.
+
+## Enmienda 2026-12-02
+
+Decidida por @lautioliver en el chat de la sesión orquestadora (ronda extra sobre el PR #120, issue #106), y resuelve la **(Propuesta)** de la sección Atribución:
+
+- La ventana `created`–`closed` de la tarea se exige **solo cuando se atribuye por la carpeta** (el worktree de la tarea).
+- Las vías por **comando** (`/implement-issue N`, `/review-pr N`) y por **rama** atribuyen **sin mirar el horario**, como hoy `lib/metrics.py`: un fix tardío en la rama del issue sigue contando para ese PR. Si hay varias tareas del mismo número, la sesión queda `unattributed` (`ambiguous`).
+- Sigue valiendo que el nivel de todo esto es `inferred`, y que una sesión sin evidencia queda `unattributed`.
+
+El texto aceptado de arriba no se reescribe: donde dice que «en los tres casos el instante tiene que caer en esa ventana», rige esta enmienda.

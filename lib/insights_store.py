@@ -28,6 +28,7 @@ from usage import project_name  # noqa: E402  (el mismo nombre de proyecto que b
 import prices  # noqa: E402  (la semilla de model_prices)
 
 BACKFILL_DAYS = 60
+BLOCK = 256 * 1024   # lo máximo que el ingest lee de un transcript de una vez
 
 COLUMNS = ("event_id", "occurred_at", "source", "provider", "model", "harness", "session_id", "project",
            "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "cache_write_1h_tokens",
@@ -201,36 +202,56 @@ def ingest_file(conn, path):
         off, errors = 0, 0
     if row and size == off:
         return 0
-    with open(path, "rb") as f:
-        f.seek(off)
-        data = f.read()
-    end = data.rfind(b"\n") + 1   # solo líneas completas: la última puede estar a medio escribir
-    events, pos = [], off
-    for raw in data[:end].split(b"\n")[:-1]:
-        line_at, pos = pos, pos + len(raw) + 1
+    events, total, pos, partial = [], 0, off, []   # pos: dónde empieza la línea que se está armando (partial)
+    remaining = size - off
+
+    def take(raw, at):
+        nonlocal errors
         text = raw.strip()
         if not text:
-            continue
+            return
         if b'"usage"' not in raw:
             if not text.startswith(b"{"):   # lo que no parece JSON es una línea rota
                 errors += 1
-            continue
+            return
         try:
             e = json.loads(raw)
         except ValueError:
             errors += 1
-            continue
-        ev = claude_event(e, f"{path}:{line_at}") if isinstance(e, dict) else None
+            return
+        ev = claude_event(e, f"{path}:{at}") if isinstance(e, dict) else None
         if ev:
             events.append(ev)
+
+    with open(path, "rb") as f:
+        f.seek(off)
+        while remaining > 0:
+            chunk = f.read(min(BLOCK, remaining))   # nunca más de un bloque a la vez
+            if not chunk:
+                break
+            remaining -= len(chunk)
+            *lines, rest = chunk.split(b"\n")
+            for raw in lines:
+                raw = b"".join(partial) + raw
+                take(raw, pos)
+                pos += len(raw) + 1
+                partial = []
+            if rest:
+                partial.append(rest)
+            if events:   # a la base cada bloque (en la misma transacción abierta): la memoria no crece con los eventos
+                upsert(conn, events)
+                total += len(events)
+                events = []
+    end = pos - off   # solo hasta la última línea completa: la siguiente puede estar a medio escribir
     with conn:
         upsert(conn, events)
+        total += len(events)
         conn.execute(
             "INSERT INTO ingestion_sources (path, offset, size, errors, updated_at) VALUES (?, ?, ?, ?, ?) "
             "ON CONFLICT(path) DO UPDATE SET offset = excluded.offset, size = excluded.size, "
             "errors = excluded.errors, updated_at = excluded.updated_at",
             (path, off + end, size, errors, _now()))
-    return len(events)
+    return total
 
 
 def ingest_claude(conn, projects=None):
@@ -240,6 +261,7 @@ def ingest_claude(conn, projects=None):
         try:
             n = ingest_file(conn, path)
         except OSError:
+            conn.rollback()   # lo que se alcanzó a guardar de este archivo no se confirma sin su offset
             unreadable += 1
             continue
         files += 1 if n else 0
@@ -267,7 +289,7 @@ def backfill(conn, stats=None, today=None):
             continue
         inp, out, cw5, cw1h, cr = nums
         events.append({
-            "event_id": f"claude:{mid}", "occurred_at": f"{day}T12:00:00Z", "source": "stats-cache",
+            "event_id": f"claude:{mid}", "occurred_at": f"{day}T12:00:00.000Z", "source": "stats-cache",
             "provider": "anthropic", "model": None if model in (None, "?") else model, "harness": "claude-code",
             "session_id": None, "project": None if project in (None, "?") else project,
             "input_tokens": inp, "output_tokens": out, "cache_read_tokens": cr,
@@ -299,10 +321,13 @@ def day_totals(conn, day=None):
 
 USAGE = """uso: bk insights ingest [--json]
   Lee lo nuevo de ~/.claude/projects (subagentes incluidos) y la caché de `bk stats` hacia
-  ${XDG_STATE_HOME:-~/.local/state}/bk/insights/usage.db. A pedido, idempotente, con lock; no corre en hooks."""
+  ${XDG_STATE_HOME:-~/.local/state}/bk/insights/usage.db. A pedido, idempotente, con lock; no corre en hooks.
+     bk insights attribute [--json]
+  Recalcula a qué tarea, rol, issue y PR pertenece cada sesión (inferred o unattributed, con su evidencia)."""
 
 
-def cmd_ingest(argv):
+def _locked(argv, work):
+    """Corre work(conn) -> (resumen, texto) con el lock del store (una sola corrida a la vez), best-effort."""
     as_json = "--json" in argv
     d = insights_dir()
     _private_dir(d)
@@ -319,31 +344,44 @@ def cmd_ingest(argv):
     conn = None
     try:
         conn = connect()
-        before = conn.execute("SELECT COUNT(*) FROM usage_events").fetchone()[0]
-        res = ingest_claude(conn)
-        res["backfill"] = backfill(conn)
-        total = conn.execute("SELECT COUNT(*) FROM usage_events").fetchone()[0]
-        res["new_events"], res["total_events"] = total - before, total
-        res["errors"] = conn.execute("SELECT COALESCE(SUM(errors), 0) FROM ingestion_sources").fetchone()[0]
+        res, text = work(conn)
     except Exception as ex:   # best-effort: un mensaje, no un traceback
-        print(f"bk insights ingest: {ex}", file=sys.stderr)
+        print(f"bk insights: {ex}", file=sys.stderr)
         return 1
     finally:
         if conn:
             conn.close()
         os.close(fd)
-    if as_json:
-        print(json.dumps(res))
-    else:
-        print(f"✿ insights: {res['new_events']} eventos nuevos (total {res['total_events']}) · "
-              f"{res['files']} transcripts con novedades · backfill {res['backfill']} · "
-              f"líneas rotas {res['errors']} · sin leer {res['unreadable']}")
+    print(json.dumps(res) if as_json else text)
     return 0
+
+
+def _ingest(conn):
+    before = conn.execute("SELECT COUNT(*) FROM usage_events").fetchone()[0]
+    res = ingest_claude(conn)
+    res["backfill"] = backfill(conn)
+    total = conn.execute("SELECT COUNT(*) FROM usage_events").fetchone()[0]
+    res["new_events"], res["total_events"] = total - before, total
+    res["errors"] = conn.execute("SELECT COALESCE(SUM(errors), 0) FROM ingestion_sources").fetchone()[0]
+    return res, (f"✿ insights: {res['new_events']} eventos nuevos (total {res['total_events']}) · "
+                 f"{res['files']} transcripts con novedades · backfill {res['backfill']} · "
+                 f"líneas rotas {res['errors']} · sin leer {res['unreadable']}")
+
+
+def cmd_ingest(argv):
+    return _locked(argv, _ingest)
+
+
+def cmd_attribute(argv):
+    import insights_attribution   # perezoso: él importa este módulo
+    return _locked(argv, insights_attribution.run)
 
 
 def main(argv):
     if argv[:1] == ["ingest"]:
         return cmd_ingest(argv[1:])
+    if argv[:1] == ["attribute"]:
+        return cmd_attribute(argv[1:])
     print(USAGE, file=sys.stderr if argv and argv[0] not in ("-h", "--help", "help") else sys.stdout)
     return 0 if not argv or argv[0] in ("-h", "--help", "help") else 2
 
