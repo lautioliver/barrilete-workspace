@@ -630,8 +630,10 @@ ADR_REF = re.compile(r"ADR-\d+", re.I)
 
 def commit_day(ref):
     """El día local del commit `ref` en el repo de la carpeta actual; None si no es un commit que git conozca."""
+    if ref.startswith("-"):   # un ref nunca es una opción de git (--output=archivo trunca un archivo)
+        return None
     try:
-        r = subprocess.run(["git", "log", "-1", "--format=%cI", ref, "--"], capture_output=True, text=True, timeout=5)
+        r = subprocess.run(["git", "log", "-1", "--format=%cI", "--end-of-options", ref, "--"], capture_output=True, text=True, timeout=5)
         if r.returncode:
             return None
         return datetime.fromisoformat(r.stdout.strip()).astimezone().date()
@@ -755,6 +757,7 @@ def period_stats(conn, args, lo, hi, units, unit_totals):
             costs.append(t.cost)
     count = len(tokens)
     enough = count >= MIN_N
+    cost_enough = len(costs) >= MIN_N   # los percentiles de costo salen de las unidades con tarifa, y se cuentan ellas
     # los eventos del período (por su día local), con las mismas dimensiones: cobertura y mezcla de modelos y roles
     pargs = argparse.Namespace(since=lo, until=hi, project=None, provider=args.provider, model=args.model, role=args.role)
     rows = [r for r in aggregate(conn, pargs, "COALESCE(l.role, '') || char(31) || COALESCE(e.project, '')")
@@ -769,10 +772,10 @@ def period_stats(conn, args, lo, hi, units, unit_totals):
         "range": {"from": lo_s, "to": hi_s}, "merged_prs": merged_prs, "n": count, "sufficient": enough,
         "tokens_total": sum(tokens), "tokens_p50": percentile(tokens, 50) if enough else None,
         "tokens_p90": percentile(tokens, 90) if enough else None,
-        "cost_usd_total": sum(costs) if costs or not count else None,
-        "cost_usd_p50": percentile(costs, 50) if enough and not unpriced_units else None,
-        "cost_usd_p90": percentile(costs, 90) if enough and not unpriced_units else None,
-        "cost_unpriced_units": unpriced_units,
+        "cost_usd_total": sum(costs) if costs or not count else None, "cost_usd_total_partial": unpriced_units > 0,
+        "cost_usd_p50": percentile(costs, 50) if cost_enough else None,
+        "cost_usd_p90": percentile(costs, 90) if cost_enough else None,
+        "cost_priced_units": len(costs), "cost_unpriced_units": unpriced_units,
         "coverage": {"attributed_tokens": cov.attributed, "unattributed_tokens": total - cov.attributed,
                      "attributed_pct": round(100 * cov.attributed / total, 1) if total else None},
         "models": mix(list(models.items())), "roles": mix([(k, t.tokens) for k, t in roles.items()]),
@@ -796,6 +799,28 @@ def pct(a, b):
     return None if a is None or not b else round(100 * (a - b) / b, 1)
 
 
+def sample_hint(conn, args):
+    """Por qué no hay muestra cuando el store no tiene PRs, o ninguno es del proyecto pedido; None si hay PRs que mirar."""
+    projects = sorted({base_project(r[0]) for r in conn.execute("SELECT project FROM pr_outcomes")})
+    if not projects:
+        return "pr_outcomes está vacío: no hay PRs mergeados en el store; traelos con bk insights compare --refresh [--repo OWNER/REPO]"
+    bp = base_project(args.project)
+    if bp is not None and bp not in projects:
+        return (f"ningún PR coincide con --project {bp}: el store tiene PRs de {', '.join(projects)}; "
+                "revisá --project o corré --refresh --project con ese nombre")
+    return None
+
+
+def period_warnings(before, after):
+    out = []
+    ln = lambda r: (r[1] - r[0]).days + 1   # noqa: E731
+    if ln(before) != ln(after):
+        out.append(f"los períodos tienen distinto largo ({ln(before)} y {ln(after)} días): los totales no son comparables; los p50 por PR sí")
+    if after[1] > date.today():
+        out.append(f"el «después» llega al futuro (hasta {after[1].isoformat()}): todavía no terminó, los totales no son comparables; los p50 por PR sí")
+    return out
+
+
 def cmd_compare(conn, args):
     if args.around:
         mark, before, after = resolve_around(conn, args.around, args.window or DEFAULT_WINDOW)
@@ -807,11 +832,13 @@ def cmd_compare(conn, args):
     sides = [period_stats(conn, args, lo, hi, units, unit_totals) for lo, hi in (before, after)]
     old, new = sides
     ok = old["sufficient"] and new["sufficient"]
+    hint = sample_hint(conn, args) if not ok else None
     res = {"filters": filters_of(args), "mark": mark, "min_n": MIN_N, "before": old, "after": new, "sufficient": ok,
            "change_pct": {"tokens_p50": pct(new["tokens_p50"], old["tokens_p50"]),
                           "cost_usd_p50": pct(new["cost_usd_p50"], old["cost_usd_p50"])} if ok else None,
            "message": None if ok else f"muestra insuficiente: n antes {old['n']}, n después {new['n']} (hacen falta {MIN_N} de cada lado)",
-           "notice": NOTICE}
+           "hint": hint,
+           "warnings": period_warnings(before, after), "notice": NOTICE}
     if args.json:
         print(json.dumps(res, ensure_ascii=False))
         return 0
@@ -821,27 +848,34 @@ def cmd_compare(conn, args):
     if mark:
         print(f"marca #{mark['id']} {mark['ref']} ({mark['kind']}, {mark['day']}): {mark['note']}")
     pc = lambda x: "—" if x is None else f"{x:.1f} %".replace(".", ",")   # noqa: E731
+    # «—» es muestra insuficiente; N/D es que hay muestra de tokens pero faltan unidades con tarifa para el percentil de costo
+    cost_pct = lambda s_, k: usd(s_[k]) if s_[k] is not None else ("N/D" if s_["sufficient"] else "—")   # noqa: E731
+    total_cost = lambda s_: (f"≥ {usd(s_['cost_usd_total'])} (parcial)" if s_["cost_usd_total_partial"] and s_["cost_usd_total"] is not None   # noqa: E731
+                             else "N/D (parcial)" if s_["cost_usd_total_partial"] else usd(s_["cost_usd_total"]))
     rows = [["PRs mergeados", n(old["merged_prs"]), n(new["merged_prs"])],
             ["n (con tokens atribuidos)", n(old["n"]), n(new["n"])],
             ["tokens totales", n(old["tokens_total"]), n(new["tokens_total"])],
             ["tokens p50 por PR", num(old["tokens_p50"]), num(new["tokens_p50"])],
             ["tokens p90 por PR", num(old["tokens_p90"]), num(new["tokens_p90"])],
-            ["costo ≈ API total", usd(old["cost_usd_total"]), usd(new["cost_usd_total"])],
-            ["costo p50 por PR", usd(old["cost_usd_p50"]) if old["cost_usd_p50"] is not None else "—",
-             usd(new["cost_usd_p50"]) if new["cost_usd_p50"] is not None else "—"],
-            ["costo p90 por PR", usd(old["cost_usd_p90"]) if old["cost_usd_p90"] is not None else "—",
-             usd(new["cost_usd_p90"]) if new["cost_usd_p90"] is not None else "—"],
+            ["costo ≈ API total", total_cost(old), total_cost(new)],
+            ["costo p50 por PR", cost_pct(old, "cost_usd_p50"), cost_pct(new, "cost_usd_p50")],
+            ["costo p90 por PR", cost_pct(old, "cost_usd_p90"), cost_pct(new, "cost_usd_p90")],
             ["cobertura atribuida", pc(old["coverage"]["attributed_pct"]), pc(new["coverage"]["attributed_pct"])]]
     print(table(["", "antes", "después"], rows))
     for s_, name in ((old, "antes"), (new, "después")):
         if s_["cost_unpriced_units"]:
-            print(f"  {name}: {s_['cost_unpriced_units']} PRs con tokens sin tarifa (costo N/D en ellos, fuera de los percentiles de costo)")
+            print(f"  {name}: {s_['cost_unpriced_units']} PRs con tokens sin tarifa (costo N/D en ellos, fuera del total y de los percentiles de costo; "
+                  f"los percentiles salen de los {s_['cost_priced_units']} con tarifa y piden {MIN_N})")
     if ok:
         c = res["change_pct"]
         fmt = lambda x: "N/D" if x is None else f"{x:+.1f} %".replace(".", ",")   # noqa: E731
         print(f"cambio p50 por PR: tokens {fmt(c['tokens_p50'])} · costo {fmt(c['cost_usd_p50'])}")
     else:
         print(res["message"] + ": no se da un porcentaje")
+        if hint:
+            print(f"por qué: {hint}")
+    for w in res["warnings"]:
+        print(f"aviso: {w}")
     for key, label in (("models", "modelos"), ("roles", "roles")):
         for s_, name in ((old, "antes"), (new, "después")):
             print(f"mezcla de {label} {name}: " + (" · ".join(f"{m['key']} {pc(m['share_pct'])}" for m in s_[key]) or "sin eventos"))
