@@ -80,7 +80,7 @@ PY
 cat >"$TMP/jc.py" <<'PY'
 import json, os, re, subprocess, sys
 i = sys.argv.index("--")
-expr, args = sys.argv[1], sys.argv[i + 1:]
+expr, args = sys.argv[1], ["x" * 2000 if a == "@NOTA-ENORME@" else a for a in sys.argv[i + 1:]]   # @NOTA-ENORME@: una nota de 2.000 caracteres
 r = subprocess.run([sys.executable, os.path.join(os.environ["ROOT"], "lib", "insights.py")] + args, capture_output=True, text=True)
 def fmt(x):
     if isinstance(x, float): return repr(round(x, 6))
@@ -110,6 +110,11 @@ import os, subprocess, sys
 r = subprocess.run([sys.executable, os.path.join(os.environ["ROOT"], "lib", "insights.py")] + sys.argv[1:], capture_output=True, text=True)
 print(r.stdout)
 PY
+# cat.py ARCHIVO: su contenido
+cat >"$TMP/cat.py" <<'PY'
+import sys
+print(open(sys.argv[1]).read())
+PY
 # commit.py: un repo temporal con un commit fechado el 2026-11-12 (15:00 UTC), y `mark <sha>` corrido ahí sin --at
 cat >"$TMP/commit.py" <<'PY'
 import json, os, subprocess, sys, tempfile
@@ -129,71 +134,71 @@ except Exception:
 PY
 scen() { export HOME="$TMP/$1/home" XDG_STATE_HOME="$TMP/$1/state" CODEX_HOME="$TMP/$1/home/.codex" FAKE_GH_LOG="$TMP/$1/gh.log"; unset FAKE_GH_JSON; mkdir -p "$HOME" "$XDG_STATE_HOME" "$CODEX_HOME"; : >"$FAKE_GH_LOG"; }
 C() { tap_run out 0 python3 "$TMP/jc.py" "$@"; }
-BA="--before 2026-11-01..2026-11-14 --after 2026-11-15..2026-11-28"
+BA=(--before 2026-11-01..2026-11-14 --after 2026-11-15..2026-11-28)
 
 # ---- 1. compare: n, p50/p90, cobertura y mezcla de cada período ----
 scen big
 tap_run out 0 python3 "$TMP/gen.py" big
-C .before.n -- compare $BA --json --no-ingest
+C .before.n -- compare "${BA[@]}" --json --no-ingest
 [ "$out" = "20" ]; tap_check $? "compare: n antes son las unidades mergeadas con tokens (un issue con dos PRs es una; el PR cerrado sin merge no es una)" "got '$out'"
-C .after.n -- compare $BA --json --no-ingest
+C .after.n -- compare "${BA[@]}" --json --no-ingest
 [ "$out" = "20" ]; tap_check $? "compare: n después" "got '$out'"
-C .before.merged_prs -- compare $BA --json --no-ingest
+C .before.merged_prs -- compare "${BA[@]}" --json --no-ingest
 [ "$out" = "21" ]; tap_check $? "compare: los PRs mergeados del período se cuentan aparte del n (21 PRs, 20 unidades)" "got '$out'"
-C .before.tokens_total -- compare $BA --json --no-ingest
+C .before.tokens_total -- compare "${BA[@]}" --json --no-ingest
 [ "$out" = "21200000" ]; tap_check $? "compare: los tokens de un issue suman todos sus PRs, también el PR cerrado sin merge (retrabajo) y el segundo PR mergeado" "got '$out'"
-C .before.tokens_p50 -- compare $BA --json --no-ingest
+C .before.tokens_p50 -- compare "${BA[@]}" --json --no-ingest
 [ "$out" = "1000000" ]; tap_check $? "compare: p50 de tokens por unidad antes (rango más cercano)" "got '$out'"
-C .before.tokens_p90 -- compare $BA --json --no-ingest
+C .before.tokens_p90 -- compare "${BA[@]}" --json --no-ingest
 [ "$out" = "1800000" ]; tap_check $? "compare: p90 de tokens por unidad antes" "got '$out'"
-C .after.tokens_p50 -- compare $BA --json --no-ingest
+C .after.tokens_p50 -- compare "${BA[@]}" --json --no-ingest
 [ "$out" = "500000" ]; tap_check $? "compare: p50 de tokens por unidad después" "got '$out'"
-C .before.cost_usd_total -- compare $BA --json --no-ingest
+C .before.cost_usd_total -- compare "${BA[@]}" --json --no-ingest
 [ "$out" = "85.4" ]; tap_check $? "compare: costo ≈ API con el precio fechado de cada modelo (un modelo con tarifa propia)" "got '$out'"
-C .before.cost_usd_p50 -- compare $BA --json --no-ingest
+C .before.cost_usd_p50 -- compare "${BA[@]}" --json --no-ingest
 [ "$out" = "4.0" ]; tap_check $? "compare: p50 del costo por unidad antes" "got '$out'"
-C .before.cost_usd_p90 -- compare $BA --json --no-ingest
+C .before.cost_usd_p90 -- compare "${BA[@]}" --json --no-ingest
 [ "$out" = "7.2" ]; tap_check $? "compare: p90 del costo por unidad antes" "got '$out'"
-C .after.cost_usd_p50 -- compare $BA --json --no-ingest
+C .after.cost_usd_p50 -- compare "${BA[@]}" --json --no-ingest
 [ "$out" = "2.0" ]; tap_check $? "compare: p50 del costo por unidad después" "got '$out'"
-C .sufficient -- compare $BA --json --no-ingest
+C .sufficient -- compare "${BA[@]}" --json --no-ingest
 [ "$out" = "True" ]; tap_check $? "compare: con n ≥ 20 de los dos lados la muestra alcanza" "got '$out'"
-C .change_pct -- compare $BA --json --no-ingest
+C .change_pct -- compare "${BA[@]}" --json --no-ingest
 [ "$out" = '{"cost_usd_p50": -50.0, "tokens_p50": -50.0}' ]; tap_check $? "compare: el cambio porcentual del p50 de tokens y de costo" "got '$out'"
-C .before.coverage.attributed_pct -- compare $BA --json --no-ingest
+C .before.coverage.attributed_pct -- compare "${BA[@]}" --json --no-ingest
 [ "$out" = "99.5" ]; tap_check $? "compare: la cobertura del período (lo sin vínculo no se reparte)" "got '$out'"
-C ".before.models[*].key" -- compare $BA --json --no-ingest
+C ".before.models[*].key" -- compare "${BA[@]}" --json --no-ingest
 [ "$out" = "claude-opus-5-5,claude-sonnet-5-5,claude-test-9" ]; tap_check $? "compare: la mezcla de modelos del período, por tokens" "got '$out'"
-C ".before.roles[*].key" -- compare $BA --json --no-ingest
+C ".before.roles[*].key" -- compare "${BA[@]}" --json --no-ingest
 [ "$out" = "implementer,(sin atribuir)" ]; tap_check $? "compare: la mezcla de roles del período, con lo no atribuido a la vista" "got '$out'"
-C .notice -- compare $BA --json --no-ingest
+C .notice -- compare "${BA[@]}" --json --no-ingest
 [ "$out" = "$NOTICE" ]; tap_check $? "compare: el aviso fijo de correlación, no causalidad (json)" "got '$out'"
-tap_run out 0 python3 "$TMP/txt.py" compare $BA --no-ingest
+tap_run out 0 python3 "$TMP/txt.py" compare "${BA[@]}" --no-ingest
 [[ "$out" == *"$NOTICE"* ]]; tap_check $? "compare: el aviso fijo de correlación, no causalidad (texto)" "got '$out'"
 [[ "$out" == *"cambio p50"* ]]; tap_check $? "compare: el texto trae el cambio porcentual del p50 cuando la muestra alcanza" "got '$out'"
-C .before.n -- compare $BA --project otro --json --no-ingest
+C .before.n -- compare "${BA[@]}" --project otro --json --no-ingest
 [ "$out" = "0" ]; tap_check $? "compare: --project filtra los PRs del proyecto (el nombre de un worktree p#n cuenta como p)" "got '$out'"
-C .before.n -- compare $BA --project p --json --no-ingest
+C .before.n -- compare "${BA[@]}" --project p --json --no-ingest
 [ "$out" = "20" ]; tap_check $? "compare: --project p incluye las sesiones de los worktrees p#n" "got '$out'"
 
 # ---- 2. muestra insuficiente ----
 scen short
 tap_run out 0 python3 "$TMP/gen.py" short
-C .after.n -- compare $BA --json --no-ingest
+C .after.n -- compare "${BA[@]}" --json --no-ingest
 [ "$out" = "19" ]; tap_check $? "compare con 19: n después es 19" "got '$out'"
-C .sufficient -- compare $BA --json --no-ingest
+C .sufficient -- compare "${BA[@]}" --json --no-ingest
 [ "$out" = "False" ]; tap_check $? "compare con n < 20 de un lado: la muestra no alcanza" "got '$out'"
-C .change_pct -- compare $BA --json --no-ingest
+C .change_pct -- compare "${BA[@]}" --json --no-ingest
 [ "$out" = "None" ]; tap_check $? "compare con n < 20: no da un porcentaje" "got '$out'"
-C .after.tokens_p50 -- compare $BA --json --no-ingest
+C .after.tokens_p50 -- compare "${BA[@]}" --json --no-ingest
 [ "$out" = "None" ]; tap_check $? "compare con n < 20: el lado chico no da p50 (solo n y totales)" "got '$out'"
-C .before.tokens_p50 -- compare $BA --json --no-ingest
+C .before.tokens_p50 -- compare "${BA[@]}" --json --no-ingest
 [ "$out" = "1000000" ]; tap_check $? "compare con n < 20 de un lado: el otro lado, con n ≥ 20, sigue dando su p50" "got '$out'"
-tap_run out 0 python3 "$TMP/txt.py" compare $BA --no-ingest
+tap_run out 0 python3 "$TMP/txt.py" compare "${BA[@]}" --no-ingest
 [[ "$out" == *"muestra insuficiente"* ]]; tap_check $? "compare con n < 20: el texto dice «muestra insuficiente»" "got '$out'"
 [[ "$out" != *"cambio p50"* ]]; tap_check $? "compare con n < 20: el texto no trae el cambio porcentual" "got '$out'"
 [[ "$out" == *"$NOTICE"* ]]; tap_check $? "compare con n < 20: el aviso de correlación, no causalidad sigue" "got '$out'"
-C .before.tokens_total -- compare $BA --json --no-ingest
+C .before.tokens_total -- compare "${BA[@]}" --json --no-ingest
 [ "$out" = "21200000" ]; tap_check $? "compare con n < 20: los totales se siguen mostrando" "got '$out'"
 
 # ---- 3. días locales ----
@@ -252,8 +257,7 @@ C rc -- mark abc1234 "   " --at 2026-11-15
 [ "$out" = "rc=2 stdout=no uso=si traceback=no" ]; tap_check $? "mark con nota vacía: error de uso" "got '$out'"
 C rc -- mark abc1234 "nota" --at 2026-13-45
 [ "$out" = "rc=2 stdout=no uso=si traceback=no" ]; tap_check $? "mark con fecha inválida: error de uso" "got '$out'"
-big=$(printf 'x%.0s' {1..2000})
-C rc -- mark abc1234 "$big" --at 2026-11-15
+C rc -- mark abc1234 @NOTA-ENORME@ --at 2026-11-15
 [ "$out" = "rc=2 stdout=no uso=si traceback=no" ]; tap_check $? "mark con una nota enorme: error de uso, no se guarda" "got '$out'"
 C ".rows[*].marks[*].ref" -- trend --json --no-ingest --since 2026-11-15 --until 2026-11-15
 [ "$out" = "abc1234" ]; tap_check $? "trend: la marca sale en el día de su serie" "got '$out'"
@@ -287,9 +291,9 @@ C rc -- compare --before 2026-11-01..2026-11-14 --no-ingest
 [ "$out" = "rc=2 stdout=no uso=si traceback=no" ]; tap_check $? "compare --before sin --after: error de uso" "got '$out'"
 C rc -- compare --around abc1234 --window 0 --no-ingest
 [ "$out" = "rc=2 stdout=no uso=si traceback=no" ]; tap_check $? "compare --window 0: error de uso" "got '$out'"
-C rc -- compare $BA --window 5 --no-ingest
+C rc -- compare "${BA[@]}" --window 5 --no-ingest
 [ "$out" = "rc=2 stdout=no uso=si traceback=no" ]; tap_check $? "compare --window sin --around: error de uso" "got '$out'"
-C rc -- compare $BA --repo o/r --no-ingest
+C rc -- compare "${BA[@]}" --repo o/r --no-ingest
 [ "$out" = "rc=2 stdout=no uso=si traceback=no" ]; tap_check $? "compare --repo sin --refresh: error de uso" "got '$out'"
 C rc -- compare --no-ingest
 [ "$out" = "rc=2 stdout=no uso=si traceback=no" ]; tap_check $? "compare sin períodos: error de uso" "got '$out'"
@@ -316,9 +320,9 @@ C ".pr_outcomes[0].pr" -- export --format json --no-ingest
 [ "$out" = "1" ]; tap_check $? "export json: trae el desenlace de los PRs" "got '$out'"
 C ".model_prices[*].model" -- export --format json --no-ingest
 [[ "$out" == *claude-test-9* ]]; tap_check $? "export json: trae los precios, para que el costo se reproduzca" "got '$out'"
-tap_run a 0 python3 "$TMP/jc.py" . -- compare $BA --json --no-ingest
+tap_run a 0 python3 "$TMP/jc.py" . -- compare "${BA[@]}" --json --no-ingest
 scen fresh
-tap_run b 0 python3 "$TMP/jc.py" . -- compare --from-export "$TMP/export.json" $BA --json
+tap_run b 0 python3 "$TMP/jc.py" . -- compare --from-export "$TMP/export.json" "${BA[@]}" --json
 [ "$a" = "$b" ]; tap_check $? "compare --from-export da lo mismo que el store del que salió el export (con un store vacío)" "got '$b'"
 [ ! -e "$XDG_STATE_HOME/bk/insights/usage.db" ]; tap_check $? "compare --from-export no crea ni toca el store" "store existe"
 tap_run b 0 python3 "$TMP/jc.py" . -- compare --from-export "$TMP/export.json" --around abc1234 --json
@@ -332,12 +336,12 @@ for r in d.get("model_prices", []):
 json.dump(d, open(os.path.join(os.environ["TMP"], "export2.json"), "w"))
 PY
 tap_run out 0 python3 "$TMP/price.py"
-C .before.cost_usd_p50 -- compare --from-export "$TMP/export2.json" $BA --json
+C .before.cost_usd_p50 -- compare --from-export "$TMP/export2.json" "${BA[@]}" --json
 [ "$out" = "8.0" ]; tap_check $? "compare --from-export: el precio del export gana sobre la semilla del código" "got '$out'"
 printf 'esto no es json' >"$TMP/malo.json"
-C rc -- compare --from-export "$TMP/malo.json" $BA
+C rc -- compare --from-export "$TMP/malo.json" "${BA[@]}"
 [ "$out" = "rc=1 stdout=no uso=no traceback=no" ]; tap_check $? "compare --from-export de un archivo roto: un mensaje, no un traceback" "got '$out'"
-C rc -- compare --from-export "$TMP/no-existe.json" $BA
+C rc -- compare --from-export "$TMP/no-existe.json" "${BA[@]}"
 [ "$out" = "rc=1 stdout=no uso=no traceback=no" ]; tap_check $? "compare --from-export de un archivo que no existe: un mensaje, no un traceback" "got '$out'"
 
 # ---- 7. --refresh: el desenlace de los PRs sale de gh ----
@@ -348,7 +352,7 @@ cat >"$TMP/prs.json" <<'JSON'
  {"number":9,"state":"OPEN","mergedAt":null,"closingIssuesReferences":[]}]
 JSON
 export FAKE_GH_JSON="$TMP/prs.json"
-tap_run out 0 python3 "$TMP/jc.py" rc -- compare $BA --refresh --repo o/r --project p --json
+tap_run out 0 python3 "$TMP/jc.py" rc -- compare "${BA[@]}" --refresh --repo o/r --project p --json
 [[ "$out" == "rc=0 "* ]]; tap_check $? "compare --refresh: trae los PRs de gh y consulta" "got '$out'"
 C ".pr_outcomes[*].pr" -- export --format json --no-ingest
 [ "$out" = "7,8" ]; tap_check $? "compare --refresh: guarda los PRs mergeados y los cerrados, no los abiertos" "got '$out'"
@@ -358,15 +362,15 @@ C ".pr_outcomes[*].issue" -- export --format json --no-ingest
 [ "$out" = "70,None" ]; tap_check $? "compare --refresh: el issue que cierra el PR; sin issue, null" "got '$out'"
 C ".pr_outcomes[0].merged_at" -- export --format json --no-ingest
 [ "$out" = "2026-11-20T15:00:00Z" ]; tap_check $? "compare --refresh: la fecha de merge" "got '$out'"
-ghlog=$(<"$FAKE_GH_LOG")
+tap_run ghlog 0 python3 "$TMP/cat.py" "$FAKE_GH_LOG"
 [[ "$ghlog" == *"--repo o/r"* ]]; tap_check $? "compare --refresh: pide los PRs del repo dado a gh" "got '$ghlog'"
-tap_run out 0 python3 "$TMP/jc.py" rc -- compare $BA --refresh --repo o/r --project p --json
+tap_run out 0 python3 "$TMP/jc.py" rc -- compare "${BA[@]}" --refresh --repo o/r --project p --json
 tap_run out 0 python3 "$TMP/jc.py" ".pr_outcomes[*].pr" -- export --format json --no-ingest
 [ "$out" = "7,8" ]; tap_check $? "compare --refresh dos veces no duplica los PRs" "got '$out'"
 rm -f "$FAKE_GH_JSON"
-C rc -- compare $BA --refresh --repo o/r --project p --json --no-ingest
+C rc -- compare "${BA[@]}" --refresh --repo o/r --project p --json --no-ingest
 [ "$out" = "rc=0 stdout=si uso=no traceback=no" ]; tap_check $? "compare --refresh con gh caído: avisa y consulta con lo que hay" "got '$out'"
-C warn:"no pude traer" -- compare $BA --refresh --repo o/r --project p --json --no-ingest
+C warn:"no pude traer" -- compare "${BA[@]}" --refresh --repo o/r --project p --json --no-ingest
 [ "$out" = "si" ]; tap_check $? "compare --refresh con gh caído: lo dice por stderr" "got '$out'"
 C ".pr_outcomes[*].pr" -- export --format json --no-ingest
 [ "$out" = "7,8" ]; tap_check $? "compare --refresh con gh caído: no borra lo que ya estaba" "got '$out'"
@@ -378,11 +382,11 @@ json.dump([{"number": n, "state": "MERGED", "mergedAt": "2026-11-20T15:00:00Z", 
 PY
 tap_run out 0 python3 "$TMP/many.py"
 export FAKE_GH_JSON="$TMP/many.json"
-C warn:"límite de 1000" -- compare $BA --refresh --repo o/r --project p --json --no-ingest
+C warn:"límite de 1000" -- compare "${BA[@]}" --refresh --repo o/r --project p --json --no-ingest
 [ "$out" = "si" ]; tap_check $? "compare --refresh: avisa si gh devolvió justo el límite de PRs (puede faltar historia)" "got '$out'"
 rm -f "$FAKE_GH_JSON"
 scen gh
-C rc -- compare $BA --refresh --from-export "$TMP/export.json"
+C rc -- compare "${BA[@]}" --refresh --from-export "$TMP/export.json"
 [ "$out" = "rc=2 stdout=no uso=si traceback=no" ]; tap_check $? "compare --refresh no se mezcla con --from-export" "got '$out'"
 
 tap_done
