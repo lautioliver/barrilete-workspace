@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2154  # tap_run asigna por nombre las variables que se leen después (out)
+# shellcheck disable=SC2154,SC2319  # tap_run asigna por nombre las variables que se leen después (out); tap_check $? sigue a un [ a propósito (AGENTS.md)
 # bk tokens y bk stats leen del store de Insights (#129, decisión 1 del ADR-004): los mismos números que antes,
 # la ingesta antes de la consulta de una persona y no en el pie, y las cachés propias que siguen escribiéndose
 # (las lee herdr_hub.py hasta #111). Todo va a HOME y XDG_STATE_HOME temporales; zona horaria fija.
