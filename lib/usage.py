@@ -303,17 +303,20 @@ def summarize_rows(rows):
     }
 
 
-def summarize_store():
+def summarize_store(readonly=False):
     """El resumen de hoy desde el store de Insights (ADR-004, decisión 1): el mismo que summarize(), sin releer los
-    transcripts. No ingiere: de eso se ocupa quien lo pide (main, para una persona)."""
+    transcripts. No ingiere: de eso se ocupa quien lo pide (main, para una persona). readonly (el pie): solo lectura,
+    sin esperar, y levanta si el store no existe, es de otro schema o no tiene eventos de hoy."""
     import insights as I
     import insights_store as S
     today = date.today()
-    conn = S.connect()
+    conn = S.connect_ro() if readonly else S.connect()
     try:
         groups = I.claude_groups(conn, today, today)
     finally:
         conn.close()
+    if readonly and not groups:
+        raise LookupError("el store no tiene eventos de hoy")
     by = {}
     for (_day, model, proj), g in groups.items():   # un solo día: se junta por (modelo, proyecto)
         row = by.setdefault((model, proj), dict.fromkeys(("n", "in", "out", "cw5", "cw1h", "cr"), 0))
@@ -369,12 +372,15 @@ def main():
         import argparse
         import insights as I
         I.ingest_first(argparse.Namespace(no_ingest=False))
-    try:
+    if "--json" in sys.argv:
+        import prices
+        prices.READ_TIMEOUT = 0.5   # el pie no espera un store tomado: ni para los tokens ni para las tarifas
+        try:
+            s = summarize_store(readonly=True)
+        except Exception:   # sin store, vacío, tomado, de otro schema o roto: el pie no espera y sigue con la caché
+            s = summarize(state["msgs"])
+    else:
         s = summarize_store()
-    except Exception:   # el store roto, de otra versión o tomado no apaga el pie: la caché propia sigue ahí
-        if "--json" not in sys.argv:
-            raise
-        s = summarize(state["msgs"])
     if "--json" in sys.argv:
         json.dump(s, sys.stdout)
         return

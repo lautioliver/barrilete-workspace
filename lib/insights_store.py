@@ -21,6 +21,7 @@ import json
 import os
 import sqlite3
 import sys
+from urllib.parse import quote
 from datetime import date, datetime, timedelta, timezone
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -151,6 +152,24 @@ def connect(path=None):
     os.chmod(path, 0o600)
     conn = sqlite3.connect(path, timeout=30)
     migrate(conn)
+    return conn
+
+
+def connect_ro(timeout=0.5):
+    """Abre el store solo para leer (URI mode=ro): no crea la carpeta ni el archivo ni migra, y espera `timeout`
+    como mucho si una ingesta lo tiene tomado. Para el pie, el riel y el hub, que no pueden quedarse esperando.
+    Si no existe, está vacío o es de otro schema que este bk, levanta: quien lo llama cae a su caché."""
+    path = os.path.join(insights_dir(), "usage.db")
+    if not os.path.isfile(path):
+        raise FileNotFoundError(f"no hay store en {path}")
+    conn = sqlite3.connect(f"file:{quote(path)}?mode=ro", uri=True, timeout=timeout)
+    try:
+        version = conn.execute("SELECT COALESCE(MAX(version), 0) FROM schema_version").fetchone()[0]
+        if version != MIGRATIONS[-1][0]:
+            raise RuntimeError(f"el store es del schema {version}, este bk usa el {MIGRATIONS[-1][0]}")
+    except BaseException:
+        conn.close()
+        raise
     return conn
 
 

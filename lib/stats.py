@@ -126,7 +126,15 @@ def summary_store(project=None):
 
 
 def summary_or_cache(st, project=None, quiet=False):
-    return {"total_tokens": -1}
+    """summary_store(), o si el store no se puede leer (roto, de un schema más nuevo, tomado) el resumen de la caché
+    de transcripts con un aviso por stderr (quiet: sin avisar, para la pantalla de curses)."""
+    try:
+        return summary_store(project)
+    except Exception as ex:
+        if not quiet:
+            print(f"bk stats: no pude leer el store de Insights ({ex}): muestro lo de la caché de transcripts",
+                  file=sys.stderr)
+        return summary(st, project)
 
 
 def summary_rows(rows, sessions, project=None):
@@ -331,13 +339,20 @@ def main():
         if refresh:
             scan(st); save(st)
             I.ingest_first(ingest, quiet=True)   # dentro de curses un aviso por stderr ensuciaría la pantalla
-        return summary_store(proj)
+        return summary_or_cache(st, proj, quiet=refresh)
+    first_summary = [None]
+    if "--json" not in sys.argv:
+        first_summary[0] = get()   # el aviso, si hay, sale antes de abrir curses
+
+    def get_ui(refresh=False):
+        s0, first_summary[0] = first_summary[0], None
+        return s0 if (s0 is not None and not refresh) else get(refresh)
     if "--json" in sys.argv:
         s = get()
         s.pop("per_day")
         print(json.dumps(s, indent=1, default=str))
         return
-    curses.wrapper(ui, get, proj)
+    curses.wrapper(ui, get_ui, proj)
 
 
 if __name__ == "__main__":

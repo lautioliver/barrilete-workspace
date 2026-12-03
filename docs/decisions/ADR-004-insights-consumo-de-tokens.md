@@ -17,7 +17,7 @@ Este ADR fija las reglas de lectura, el contrato del evento y la atribución, pa
 
 ## Decisión
 
-Las decisiones 1–6 son las de la épica (2026-11-30). Las 7–9 las propuso el agente para poder implementarlas y `@lautioliver` las aceptó el 2026-12-01 en el chat de la sesión orquestadora (comentario de #104); la 1 lleva una parte todavía propuesta, marcada.
+Las decisiones 1–6 son las de la épica (2026-11-30). Las 7–9 las propuso el agente para poder implementarlas y `@lautioliver` las aceptó el 2026-12-01 en el chat de la sesión orquestadora (comentario de #104); la parte de la 1 sobre las cachés propias la decidió `@lautioliver` el 2026-12-02 (ver abajo).
 
 1. **`bk insights` es la evolución de `bk metrics`** (que queda como alias); `bk tokens` y `bk stats` leen el mismo store. Una sola fuente de tokens y costo; las cachés propias de los lectores **no se borran cuando `bk tokens` y `bk stats` pasan a leer el store** (#129): `usage-<fecha>.json` y `stats.json` siguen escribiéndose porque `lib/herdr_hub.py` las lee directo, y se borran en #111, cuando el hub pase al store. Decidido por `@lautioliver` en el chat, 2026-12-02 (esto cierra la propuesta de la decisión).
 2. **La atribución es solo inferida en el MVP**, con tres niveles visibles: `direct`, `inferred`, `unattributed` (ver *Atribución*). Anotar el `session_id` en `task_events.py` (ruta sensible, enmienda de kit/ADR-005) queda para otro issue, con aprobación aparte.

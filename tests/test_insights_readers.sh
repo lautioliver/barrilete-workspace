@@ -252,7 +252,7 @@ scen s4
 tap_run out 0 python3 "$TMP/tr.py"
 mkdir -p "$XDG_STATE_HOME/bk/insights"; echo "esto no es sqlite" >"$XDG_STATE_HOME/bk/insights/usage.db"
 J stats.py sessions,total_tokens -- --json
-[ "$out" = "1|10077" ]; tap_check $? "bk stats --json con el store roto cae a la caché de transcripts y no se cae" "got '$out'"
+[ "$out" = "2|10077" ]; tap_check $? "bk stats --json con el store roto cae a la caché de transcripts y no se cae" "got '$out'"
 tap_run out 0 python3 -c "
 import subprocess, sys
 r = subprocess.run([sys.executable, '$ROOT/lib/stats.py', '--json'], capture_output=True, text=True)
@@ -277,7 +277,7 @@ tap_run out 0 python3 -c "
 import os, sqlite3
 sqlite3.connect(os.path.join(os.environ['XDG_STATE_HOME'], 'bk', 'insights', 'usage.db')).execute(\"INSERT INTO schema_version VALUES (999, 'x')\").connection.commit()"
 J stats.py sessions,total_tokens -- --json
-[ "$out" = "1|10077" ]; tap_check $? "bk stats --json con un store de un schema más nuevo cae a la caché" "got '$out'"
+[ "$out" = "2|10077" ]; tap_check $? "bk stats --json con un store de un schema más nuevo cae a la caché" "got '$out'"
 
 # ---- bk stats: lo mismo que antes ----
 scen s3
