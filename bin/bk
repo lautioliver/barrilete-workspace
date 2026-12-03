@@ -112,7 +112,8 @@ uso: bk [comando] [--dry-run]
   insights ingest   guarda el consumo de Claude Code y de Codex en un store SQLite propio (~/.local/state/bk/insights/usage.db):
                     lee los transcripts de ~/.claude/projects (subagentes incluidos), los rollouts de $CODEX_HOME/sessions
                     (con su conciliación contra total_token_usage) y la caché de bk stats (60 días).
-                    A pedido, idempotente y con lock; nunca corre en un hook. [--json] imprime el resumen
+                    A pedido y antes de cada consulta de bk insights; idempotente y con lock; nunca en un hook,
+                    ni en el pie de tmux ni en el hub. [--json] imprime el resumen
   insights attribute  atribuye cada sesión a tarea, rol, issue y PR (inferred o unattributed, con su evidencia) en
                     attribution_links; recalcular conserva el historial. [--json]
   insights summary|trend|breakdown|export|doctor

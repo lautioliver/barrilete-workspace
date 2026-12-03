@@ -604,8 +604,9 @@ contenido de un mensaje. Un campo que el transcript no trae queda en `null`, nun
   en `total_token_usage`), se compara con el último `total_token_usage` del rollout: `ok`, `mismatch`, `reset` (el acumulado
   retrocedió) o `unverified` (sin acumulado). Lo que no concilia queda marcado, nunca se corrige; el resumen de `ingest` cuenta
   los rollouts sin conciliar.
-- Es a pedido, idempotente (ingestar dos veces da los mismos totales; los de hoy coinciden con `bk tokens`) y toma un lock
-  (`usage.lock`): si ya hay otra ingesta, avisa y sale con 0. Nunca corre en un hook. `--json` imprime el resumen.
+- Corre a pedido y antes de cada consulta interactiva de `bk insights` (`summary`, `trend`, `breakdown`, `export`, `doctor`;
+  `--no-ingest` la saltea); idempotente (ingestar dos veces da los mismos totales; los de hoy coinciden con `bk tokens`) y toma un lock
+  (`usage.lock`): si ya hay otra ingesta, avisa y sale con 0. Nunca corre en un hook, ni en el pie de tmux ni en el hub. `--json` imprime el resumen.
 
 **Precios del costo «≈ API» (`model_prices`, `lib/prices.py`).** El costo es una referencia de cuánto saldría por API, nunca
 lo que se paga, y la etiqueta es siempre «≈ API». Los precios viven en la tabla `model_prices` del store (proveedor, modelo,
