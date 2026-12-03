@@ -50,6 +50,7 @@ USAGE = """uso: bk insights <subcomando> [opciones]
   trend --group-by day|week              consumo por día o semana (lunes), en hora local
   breakdown --by model|provider|role|project
   export --format json|csv [--table events|links]   backup: eventos y vínculos (csv: una tabla por vez)
+  efficiency --unit pr [--repo R] [--refresh]   por PR mergeado: tokens, costo ≈ API, rondas, desvíos y lecciones (bk metrics es su alias)
   doctor                                 cobertura por fuente, harnesses sin ingesta, errores, conciliaciones, modelos sin tarifa
   ingest | attribute                     guardar el consumo / atribuir las sesiones (insights_store.py)
 Filtros: --since AAAA-MM-DD  --until AAAA-MM-DD (días locales, inclusivos)  --project P  --provider P  --model M
@@ -93,6 +94,10 @@ def build_parser():
     x.add_argument("--format", choices=("json", "csv"), default="json")
     x.add_argument("--table", choices=("events", "links"))
     sub.add_parser("doctor", parents=[common], add_help=False)
+    e = sub.add_parser("efficiency", parents=[common, filt], add_help=False)
+    e.add_argument("--unit", choices=("pr",), required=True)
+    e.add_argument("--repo")
+    e.add_argument("--refresh", action="store_true")
     return p
 
 
@@ -527,8 +532,13 @@ def cmd_doctor(conn, args):
     return 0
 
 
+def cmd_efficiency(conn, args):
+    import insights_efficiency   # acá y no arriba: él usa las funciones de este módulo (se las pasa)
+    return insights_efficiency.run(conn, args, sys.modules[__name__])
+
+
 COMMANDS = {"summary": cmd_summary, "trend": cmd_trend, "breakdown": cmd_breakdown, "export": cmd_export,
-            "doctor": cmd_doctor}
+            "doctor": cmd_doctor, "efficiency": cmd_efficiency}
 
 
 def main(argv):

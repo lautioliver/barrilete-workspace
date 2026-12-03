@@ -109,7 +109,9 @@ uso: bk [comando] [--dry-run]
   models [provider] los modelos que se pueden elegir (codex sale de su CLI; claude y gemini de models.yml)
   sub [transcript]  ver en vivo un subagente (sin argumento: elegir de los vivos); clic en └ de la tira
   term [dir]        terminal rápida del proyecto, persistente (alt+x la muestra y la esconde)
-  metrics [--repo R] por PR: costo, rondas de review, desvíos y si las lecciones los bajan
+  metrics [--json] [--repo R] [--refresh]
+                    alias de insights efficiency --unit pr (mismas opciones): por PR mergeado, tokens y costo ≈ API del
+                    store, rondas de review, desvíos (bk learn) y lecciones
   insights ingest   guarda el consumo de Claude Code y de Codex en un store SQLite propio (~/.local/state/bk/insights/usage.db):
                     lee los transcripts de ~/.claude/projects (subagentes incluidos), los rollouts de $CODEX_HOME/sessions
                     (con su conciliación contra total_token_usage) y la caché de bk stats (60 días).
@@ -117,6 +119,10 @@ uso: bk [comando] [--dry-run]
                     ni en el pie de tmux ni en el hub. [--json] imprime el resumen
   insights attribute  atribuye cada sesión a tarea, rol, issue y PR (inferred o unattributed, con su evidencia) en
                     attribution_links; recalcular conserva el historial. [--json]
+  insights efficiency --unit pr [--json] [--repo R] [--refresh]
+                    por PR mergeado: tokens y costo ≈ API de las sesiones atadas al PR o a su issue (un issue con varios
+                    PRs suma todos; los cerrados sin merge son retrabajo), rondas, desvíos y lecciones. Siempre n, la
+                    cobertura y el consumo sin atribuir; p50 y p90 solo con n ≥ 20
   insights summary|trend|breakdown|export|doctor
                     consulta el store: summary (tokens, costo ≈ API y cobertura), trend --group-by day|week (hora local),
                     breakdown --by model|provider|role|project, export --format json|csv [--table events|links]
@@ -2252,7 +2258,7 @@ case "${1:-}" in
   _model)      tmux_only _model "la pestaña del chat"; ws_model "${2:-}" ;;
   _style)      tmux_only _style "los temas de Herdr"; WS_SESSION="${2:?}"; ws_style ;;
   stats)       exec python3 "$WS/lib/stats.py" ;;
-  metrics)     shift; exec python3 "$WS/lib/metrics.py" "$@" ;;
+  metrics)     shift; exec python3 "$WS/lib/insights.py" efficiency --unit pr "$@" ;;
   insights)    shift; exec python3 "$WS/lib/insights.py" "$@" ;;
   bot)         exec python3 "$WS/lib/ghapp.py" check ;;
   customize)   exec python3 "$WS/lib/customize.py" ;;

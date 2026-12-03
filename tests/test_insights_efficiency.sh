@@ -76,6 +76,14 @@ with c:
                   {"session": "x", "type": "contract_blockers", "detail": "issue 2: 1 bloqueante", "project": "proj"}]
         open(os.path.join(os.environ["BK_VAULT"], "agents", "lessons", "una-leccion.md"), "w").write(
             "---\nstatus: accepted\naccepted: 2026-11-22\n---\ncuerpo\n")
+    elif kind == "nd":
+        # 700: solo Codex sin tarifa; 701 y 702: opus un día antes y el día de una tarifa nueva (4 -> 6 USD por millón)
+        c.execute("INSERT INTO model_prices (provider, model, category, usd_per_million, valid_from, source) VALUES ('anthropic','claude-opus-5-5','input',6.0,'2026-12-01','test')")
+        for k, (model, ts) in enumerate([("gpt-6.2-sol", "2026-11-30T12:00:00.000Z"), ("claude-opus-5-5", "2026-11-30T12:00:00.000Z"), ("claude-opus-5-5", "2026-12-01T12:00:00.000Z")]):
+            s = f"n{k:07d}-X"
+            ev(s, f"proj#{70 + k}", 1000000, ts, model=model)
+            link(s, f"proj#{70 + k}", "implement", 70 + k, None)
+            prs.append(pr(700 + k, 70 + k, "MERGED", "2026-12-02T00:00:00Z", 1))
     else:
         total = 25 if kind == "many" else 19
         for k in range(total):
@@ -85,6 +93,24 @@ with c:
             prs.append(pr(500 + k, 100 + k, "MERGED", "2026-11-30T00:00:00Z", 1))
 open(os.environ["GH_PRS"], "w").write(json.dumps(prs))
 open(os.path.join(os.environ["BK_VAULT"], "agents", "data", "events-test.jsonl"), "w").write("".join(json.dumps(e) + "\n" for e in events))
+PY
+# nd5.py: pasa 5 de los 25 PRs de `many` a Codex sin tarifa (los de menor costo: sus tokens quedan, su costo pasa a N/D)
+cat >"$TMP/nd5.py" <<'PY'
+import os, sys
+sys.path.insert(0, os.path.join(os.environ["ROOT"], "lib"))
+import insights_store as S
+c = S.connect()
+with c:
+    c.execute("UPDATE usage_events SET model = 'gpt-6.2-sol' WHERE session_id IN (SELECT session_id FROM usage_events ORDER BY input_tokens LIMIT 5)")
+PY
+# late.py: un evento más de la sesión A, del 11-26: con --since 2026-11-25 es lo único de ella dentro de la ventana
+cat >"$TMP/late.py" <<'PY'
+import os, sys
+sys.path.insert(0, os.path.join(os.environ["ROOT"], "lib"))
+import insights_store as S
+c = S.connect()
+with c:
+    c.execute("INSERT INTO usage_events (event_id, occurred_at, source, provider, model, harness, session_id, project, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, quality) VALUES ('claude:late', '2026-11-26T12:00:00.000Z', 'claude-transcript', 'anthropic', 'claude-opus-5-5', 'claude-code', 'aaaaaaaa-A', 'proj#1', 1000, 0, 0, 0, 'reported')")
 PY
 # j.py <programa> <expr> -- args: corre bk o insights.py y muestra un valor del JSON ("nojson" si no es JSON)
 #   .a.b[0].c   un valor      KEY:f1,f2   las filas de la lista KEY, "f1|f2" separadas por ";"
@@ -176,6 +202,31 @@ r=0; printf '%s\n' "$out" | grep -q "cobertura" || r=1
 tap_check $r "efficiency en texto: muestra la cobertura"
 r=0; printf '%s\n' "$out" | grep -q "sin atribuir" || r=1
 tap_check $r "efficiency en texto: muestra el consumo sin atribuir"
+
+# ---- 2b. sin tarifa es N/D, nunca 0, y el precio es el del día del evento ----
+scen s4
+tap_run out 0 python3 "$TMP/gen.py" nd
+I "prs:pr,cost,tokens,unpriced_tokens" -- "${EFF[@]}"
+[ "$out" = "700|None|1000000|1000000;701|4.0|1000000|0;702|6.0|1000000|0" ]; tap_check $? "un PR sin tarifa tiene costo N/D (null), no 0, y el costo de cada PR usa el precio del día de su evento" "got '$out'"
+tap_run out 0 python3 "$TMP/t.py" ins -- efficiency --unit pr --no-ingest
+r=0; printf '%s\n' "$out" | grep -E "^proj +700 " | grep -q "N/D" || r=1
+tap_check $r "efficiency en texto: el PR sin tarifa dice N/D"
+r=0; printf '%s\n' "$out" | grep -E "^proj +700 " | grep -q '\$0.00' && r=1
+tap_check $r "efficiency en texto: el PR sin tarifa no muestra \$0.00"
+
+# ---- 2c. los percentiles dejan afuera los PRs sin costo ----
+scen s5
+tap_run out 0 python3 "$TMP/gen.py" many
+tap_run out 0 python3 "$TMP/nd5.py"
+I ".accepted" -- "${EFF[@]}"
+[ "$out" = '{"cost_excluded": 5, "n": 25, "p50_cost": 15.0, "p50_tokens": 3250000, "p90_cost": 23.0, "p90_tokens": 5750000}' ]; tap_check $? "p50 y p90 de costo se calculan sin los PRs sin tarifa y dicen cuántos dejaron afuera" "got '$out'"
+
+# ---- 2d. el inicio del PR no depende de los filtros de fecha ----
+scen s6
+tap_run out 0 python3 "$TMP/gen.py" few
+tap_run out 0 python3 "$TMP/late.py"
+I ".lessons[0].antes.prs" -- efficiency --unit pr --json --no-ingest --since 2026-11-25
+[ "$out" = "1" ]; tap_check $? "--since no cambia de qué lado de una lección cae un PR" "got '$out'"
 
 # ---- 3. bk metrics es el alias, con las mismas opciones ----
 B "prs:pr,tokens,cost,reviews,deviations" -- metrics --json --no-ingest
