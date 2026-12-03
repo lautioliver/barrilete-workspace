@@ -162,6 +162,7 @@ check_eq "$out" "None None" "sin tarifa: el costo por modelo y por proyecto es N
 # ---- 5. los totales de hoy no cambian ----
 rm -rf "$HOME/.cache" "$HOME/.claude"; rm -rf "$XDG_STATE_HOME/bk"
 tap_run out 0 python3 "$TMP/mktoday.py"
+tap_run out 0 python3 "$ROOT/lib/insights.py" ingest   # bk tokens --json lee del store y no ingiere (#129)
 tap_run out 0 python3 "$ROOT/lib/usage.py" --json
 cost_json=$(printf '%s' "$out" | python3 -c 'import json,sys;print("%.2f" % json.load(sys.stdin)["cost_usd"])')
 tap_run want 0 python3 "$TMP/legacy.py"
@@ -175,6 +176,8 @@ base = os.path.expanduser("~/.claude/projects/-home-demo-nd")
 os.makedirs(base, exist_ok=True)
 from datetime import datetime, timezone
 open(base + "/s.jsonl", "w").write(json.dumps({"type": "assistant", "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z"), "cwd": "/home/demo/nd", "message": {"id": "n1", "model": "gpt-sin-tarifa", "usage": {"input_tokens": 5, "output_tokens": 5}}}) + "\n")
+import subprocess
+subprocess.run([sys.executable, os.path.join(os.environ["ROOT"], "lib", "insights.py"), "ingest"], capture_output=True)   # el pie lee del store (#129)
 try:
     import herdr_side
     r = herdr_side.usage("nd")

@@ -94,7 +94,8 @@ uso: bk [comando] [--dry-run]
   palette | k       todos los comandos con búsqueda (alt+k; con Herdr, alt+k abre el panel Comandos)
   monitor           pantalla para el otro monitor: qué te espera, agentes, tareas, costo y desvíos en vivo (los graves suenan)
                     (c o bk monitor --clear limpian los desvíos: lo anterior no vuelve aunque relea los transcripts)
-  stats             estadísticas de uso: actividad, modelos, rachas, costo (alt+u; con Herdr, alt+u abre su panel)
+  stats             estadísticas de uso: actividad, modelos, rachas, costo (alt+u; con Herdr, alt+u abre su panel);
+                    salen del store de Insights, que ingiere antes (con las lecturas de caché, que bk tokens no cuenta)
   chat [--rama N]   otro chat del proyecto, como un workspace más (alt+N); con --rama, en su worktree y rama chat/N
   sound [on|off|test]  sonidos de los agentes: terminó (Glass), pregunta (Ping), permiso (Purr), error (Basso)
   mode <rol>        cómo lo lanza el orquestador: main, bk (ventana propia) o sub (subagente)
@@ -178,7 +179,8 @@ uso: bk [comando] [--dry-run]
   machines sync     (con Herdr) deja en cada máquina conectada el mismo commit de bk que esta y corre bk backend
                     herdr allá; usa un worktree propio (<repo>-wt/bk-sync), sin tocar el checkout de allá.
                     --dry-run: solo dice qué haría
-  tokens            tokens del día y costo ≈ API (precio fechado; N/D sin tarifa), por modelo y proyecto
+  tokens            tokens del día y costo ≈ API (precio fechado; N/D sin tarifa), por modelo y proyecto; salen del
+                    store de Insights, que ingiere antes (el pie de tmux lo lee sin ingerir)
   learn [--run <id>|--daily] registra desvíos de los agentes en Obsidian y propone lecciones; los de proyectos con el kit
                     (y los hallazgos de review) van también a su store (.barrilete/learning, ADR-007).
                     --run <id>: la corrida del orquestador (/orchestrate la corre al terminar; sin --run es una
@@ -1627,7 +1629,7 @@ ws_model() {
   printf '%s' "${m:-claude}"
 }
 
-# Footer: agentes activos · tokens y costo de hoy (usa el caché incremental de usage.py)
+# Footer: agentes activos · tokens y costo de hoy (lee lo último ingerido del store, sin esperarlo; si no puede, la caché de usage.py)
 ws_footer() {
   set +euo pipefail
   local act tot u top

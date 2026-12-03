@@ -2,12 +2,13 @@
 """Tokens del día de Claude Code y su costo ≈ API (equivalente por API).
 
 Con suscripción no se paga por token: el costo es una referencia de "cuánto saldría por API".
-Lee los transcripts (~/.claude/projects/**/*.jsonl) de forma incremental: guarda el offset de cada
-archivo y solo parsea lo nuevo. Cada mensaje se cuenta una vez por message.id (el streaming lo
-repite en varias líneas). El día es el local.
+Los números salen del store de Insights (lib/insights_store.py, ADR-004). Cada mensaje se cuenta una vez por
+message.id (el streaming lo repite en varias líneas). El día es el local. Sin flag (una persona) ingiere antes de leer;
+--json (el pie de tmux, el riel, el hub) lee el store sin ingerir.
 
 Uso: usage.py [--json]      (sin flag: tabla para la terminal)
-Estado: ~/.cache/barrilete/usage-<fecha>.json
+Estado: ~/.cache/barrilete/usage-<fecha>.json: sigue escribiéndose (lo lee herdr_hub.py) hasta #111, cuando el hub
+pase al store y se borre.
 """
 import glob
 import json
@@ -15,7 +16,7 @@ import os
 import re
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
@@ -261,18 +262,26 @@ def scan(state, day_start):
 
 
 def summarize(msgs):
+    """El resumen del estado de transcripts (la caché usage-<fecha>.json, que lee herdr_hub.py hasta #111)."""
+    keys = ("in", "out", "cw5", "cw1h", "cr")
+    return summarize_rows((model, proj, 1, dict(zip(keys, vals))) for model, proj, *vals in msgs.values())
+
+
+def summarize_rows(rows):
+    """El resumen del día a partir de filas (modelo, proyecto, mensajes, {in, out, cw5, cw1h, cr}): una por mensaje
+    (la caché) o una por grupo (el store, lib/insights.py claude_groups)."""
     keys = ("in", "out", "cw5", "cw1h", "cr")
     total = dict.fromkeys(keys, 0)
     by_model, by_project = {}, {}
-    total_cost, unpriced = 0.0, set()
+    total_cost, unpriced, messages = 0.0, set(), 0
     today = datetime.now().strftime("%Y-%m-%d")   # el estado es de hoy: todo se precia con la tarifa de hoy
-    for model, proj, *vals in msgs.values():
-        u = dict(zip(keys, vals))
+    for model, proj, n, u in rows:
         c = cost(model, u, today)
         if c is None:
             unpriced.add(model)
         else:
             total_cost += c
+        messages += n
         for k in keys:
             total[k] += u[k]
         for bucket, name in ((by_model, model), (by_project, proj)):
@@ -280,10 +289,10 @@ def summarize(msgs):
             b["tokens"] += u["in"] + u["out"] + u["cw5"] + u["cw1h"]
             if c is not None:
                 b["cost"] = (b["cost"] or 0.0) + c
-            b["msgs"] += 1
+            b["msgs"] += n
     return {
         "date": today,
-        "messages": len(msgs),
+        "messages": messages,
         # "tokens" = lo que se procesa nuevo: input + output + escritura de cache (sin lecturas de cache)
         "tokens": total["in"] + total["out"] + total["cw5"] + total["cw1h"],
         "breakdown": total,
@@ -292,6 +301,29 @@ def summarize(msgs):
         "by_project": by_project,
         "unpriced_models": sorted(unpriced),
     }
+
+
+def summarize_store(readonly=False):
+    """El resumen de hoy desde el store de Insights (ADR-004, decisión 1): el mismo que summarize(), sin releer los
+    transcripts. No ingiere: de eso se ocupa quien lo pide (main, para una persona). readonly (el pie): solo lectura,
+    sin esperar, y levanta si el store no existe, es de otro schema o no tiene eventos de hoy."""
+    import insights as I
+    import insights_store as S
+    today = date.today()
+    conn = S.connect_ro() if readonly else S.connect()
+    try:
+        groups = I.claude_groups(conn, today, today)
+    finally:
+        conn.close()
+    if readonly and not groups:
+        raise LookupError("el store no tiene eventos de hoy")
+    by = {}
+    for (_day, model, proj), g in groups.items():   # un solo día: se junta por (modelo, proyecto)
+        row = by.setdefault((model, proj), dict.fromkeys(("n", "in", "out", "cw5", "cw1h", "cr"), 0))
+        for k, v in g.items():
+            row[k] += v
+    return summarize_rows((model, proj, g["n"], {k: g[k] for k in ("in", "out", "cw5", "cw1h", "cr")})
+                          for (model, proj), g in by.items())
 
 
 def human(n):
@@ -334,7 +366,21 @@ def main():
         except OSError:
             pass
 
-    s = summarize(state["msgs"])
+    # Los números salen del store (decisión 1 del ADR-004). Una persona (la tabla) ingiere antes; el pie, el riel y el
+    # hub piden --json y leen lo que ya está: la ingesta no corre en ellos (decidido por @lautioliver, 2026-12-02).
+    if "--json" not in sys.argv:
+        import argparse
+        import insights as I
+        I.ingest_first(argparse.Namespace(no_ingest=False))
+    if "--json" in sys.argv:
+        import prices
+        prices.READ_TIMEOUT = 0.5   # el pie no espera un store tomado: ni para los tokens ni para las tarifas
+        try:
+            s = summarize_store(readonly=True)
+        except Exception:   # sin store, vacío, tomado, de otro schema o roto: el pie no espera y sigue con la caché
+            s = summarize(state["msgs"])
+    else:
+        s = summarize_store()
     if "--json" in sys.argv:
         json.dump(s, sys.stdout)
         return

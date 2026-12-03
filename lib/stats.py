@@ -4,8 +4,9 @@
 Overview: mapa de actividad del último año, modelo favorito, sesiones, días activos, tokens,
 costo (≈ API, equivalente por API), rachas. Models: tokens y costo por modelo. Session: hoy y este proyecto.
 
-Escanea ~/.claude/projects/**/*.jsonl de forma incremental (offset por archivo) y guarda un
-mensaje por message.id en ~/.cache/barrilete/stats.json. La primera vez tarda (todo el historial).
+Los números salen del store de Insights (lib/insights_store.py, ADR-004): antes de leerlo ingiere lo nuevo. Además
+escanea ~/.claude/projects/**/*.jsonl de forma incremental (offset por archivo) y guarda un mensaje por message.id
+en ~/.cache/barrilete/stats.json, que lee herdr_hub.py y el backfill del store, hasta #111. La primera vez tarda.
 Teclas: tab / ←→ pestañas · r recargar · q/esc salir.   --json: imprime el resumen.
 """
 import curses, glob, json, os, sys, time
@@ -101,6 +102,43 @@ def money(x):
 
 
 def summary(st, project=None):
+    """El resumen del estado de transcripts (la caché stats.json, que lee herdr_hub.py hasta #111)."""
+    keys = ("in", "out", "cw5", "cw1h", "cr")
+    rows = ((day, model, proj, 1, dict(zip(keys, vals))) for day, model, proj, *vals in st["msgs"].values())
+    return summary_rows(rows, list(st["sessions"].values()), project)
+
+
+def summary_store(project=None):
+    """El mismo resumen desde el store de Insights (ADR-004, decisión 1). No ingiere: de eso se ocupa main/recargar.
+    Las sesiones salen de los eventos con session_id (la caché cuenta cada archivo de transcript, subagentes
+    incluidos, y los 60 días de backfill no tienen sesión)."""
+    import insights as I
+    import insights_store as S
+    conn = S.connect()
+    try:
+        groups = I.claude_groups(conn)
+        sessions = I.claude_sessions(conn)
+    finally:
+        conn.close()
+    rows = ((day, model, proj, g["n"], {k: g[k] for k in ("in", "out", "cw5", "cw1h", "cr")})
+            for (day, model, proj), g in groups.items())
+    return summary_rows(rows, sessions, project)
+
+
+def summary_or_cache(st, project=None, quiet=False):
+    """summary_store(), o si el store no se puede leer (roto, de un schema más nuevo, tomado) el resumen de la caché
+    de transcripts con un aviso por stderr (quiet: sin avisar, para la pantalla de curses)."""
+    try:
+        return summary_store(project)
+    except Exception as ex:
+        if not quiet:
+            print(f"bk stats: no pude leer el store de Insights ({ex}): muestro lo de la caché de transcripts",
+                  file=sys.stderr)
+        return summary(st, project)
+
+
+def summary_rows(rows, sessions, project=None):
+    """rows: (día, modelo, proyecto, mensajes, {in, out, cw5, cw1h, cr}); sessions: [(inicio, fin)] en segundos."""
     keys = ("in", "out", "cw5", "cw1h", "cr")
     per_day = defaultdict(lambda: {"tokens": 0, "cost": None})   # cost None = N/D: nada con tarifa
     models = defaultdict(lambda: {"tokens": 0, "cost": None, "msgs": 0})   # cost None = N/D
@@ -109,13 +147,12 @@ def summary(st, project=None):
     today = date.today().isoformat()
     today_t = {"tokens": 0, "cost": None}
     proj_t = {"tokens": 0, "cost": None}
-    for day, model, proj, *vals in st["msgs"].values():
-        u = dict(zip(keys, vals))
+    for day, model, proj, n, u in rows:
         c = cost(model, u, day)   # el precio vigente ese día; None (N/D) sin tarifa
         tk = u["in"] + u["out"] + u["cw5"] + u["cw1h"] + u["cr"]
         per_day[day]["tokens"] += tk
         models[model]["tokens"] += tk
-        models[model]["msgs"] += 1
+        models[model]["msgs"] += n
         if c is not None:
             per_day[day]["cost"] = (per_day[day]["cost"] or 0.0) + c
             models[model]["cost"] = (models[model]["cost"] or 0.0) + c
@@ -147,8 +184,8 @@ def summary(st, project=None):
     while d.isoformat() in active:
         streak += 1; d -= timedelta(days=1)
     span = (date.today() - date.fromisoformat(days[0])).days + 1 if days else 0
-    sess = st["sessions"]
-    longest_s = max((e - s for s, e in sess.values()), default=0)
+    sess = sessions
+    longest_s = max((e - s for s, e in sess), default=0)
     fav = max(models.items(), key=lambda kv: kv[1]["msgs"])[0] if models else "—"
     busiest = max(per_day.items(), key=lambda kv: kv[1]["tokens"])[0] if per_day else "—"
     return {
@@ -177,13 +214,13 @@ def model_name(m):
 MONTHS = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
 
 
-def ui(scr, st, project):
+def ui(scr, get, project):
     curses.curs_set(0)
     curses.use_default_colors()
     A = G.curses_attrs(shades=5)  # shade0..4: de "nada" a "mucho", de tint a rose
     ROSE, PETAL, MUTED, TEXT, AMBER = (A[k] for k in ("rose", "petal", "muted", "text", "amber"))
     tabs, tab = ["Overview", "Models", "Session"], 0
-    s = summary(st, project)
+    s = get()
     while True:
         H, W = scr.getmaxyx()
         scr.erase()
@@ -275,7 +312,7 @@ def ui(scr, st, project):
         elif k in (curses.KEY_LEFT, ord("h"), curses.KEY_BTAB):
             tab = (tab - 1) % len(tabs)
         elif k == ord("r"):
-            scan(st); save(st); s = summary(st, project)
+            s = get(refresh=True)
 
 
 def main():
@@ -288,17 +325,34 @@ def main():
         if first and sys.stdout.isatty():
             sys.stdout.write(f"\r  {i + 1}/{n} transcripts\033[K"); sys.stdout.flush()
     scan(st, prog)
-    save(st)
+    save(st)   # la caché sigue escribiéndose hasta #111 (la lee herdr_hub.py y el backfill del store)
     proj = None
     top = os.environ.get("BK_PROJECT")
     if top:
         proj = os.path.basename(top.rstrip("/"))
+    import argparse
+    import insights as I
+    ingest = argparse.Namespace(no_ingest=False)
+    I.ingest_first(ingest)   # la ingesta corre antes de la consulta de una persona, no en el hub (2026-12-02)
+
+    def get(refresh=False):
+        if refresh:
+            scan(st); save(st)
+            I.ingest_first(ingest, quiet=True)   # dentro de curses un aviso por stderr ensuciaría la pantalla
+        return summary_or_cache(st, proj, quiet=refresh)
+    first_summary = [None]
+    if "--json" not in sys.argv:
+        first_summary[0] = get()   # el aviso, si hay, sale antes de abrir curses
+
+    def get_ui(refresh=False):
+        s0, first_summary[0] = first_summary[0], None
+        return s0 if (s0 is not None and not refresh) else get(refresh)
     if "--json" in sys.argv:
-        s = summary(st, proj)
+        s = get()
         s.pop("per_day")
         print(json.dumps(s, indent=1, default=str))
         return
-    curses.wrapper(ui, st, proj)
+    curses.wrapper(ui, get_ui, proj)
 
 
 if __name__ == "__main__":

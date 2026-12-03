@@ -3,8 +3,9 @@
 
 Con suscripción no se paga por token: el costo es una referencia de «cuánto saldría por API», con el precio vigente
 el día del evento. Los precios viven en la tabla `model_prices` del store de Insights (lib/insights_store.py); este
-módulo trae la semilla con que se llena y la consulta. Sin store (o sin la tabla todavía) se usa la semilla, así
-`bk tokens` no depende de haber corrido `bk insights ingest`. Un modelo sin tarifa no cuesta 0: cost() da None (N/D).
+módulo trae la semilla con que se llena y la consulta. Sin store (o sin la tabla todavía, o si está tomado y no se
+puede leer a tiempo) se usa la semilla: el costo no depende de que el store exista ni de que esté libre. (`bk tokens`
+sí lee los tokens del store, que llena `bk insights ingest`; ADR-004, decisión 1.) Un modelo sin tarifa no cuesta 0: cost() da None (N/D).
 
 Una tarifa es (proveedor, modelo, categoría, USD por millón, valid_from, fuente). Cambiar una tarifa es agregar una
 fila con un valid_from nuevo: lo anterior no se toca, así el costo histórico no se mueve.
@@ -61,6 +62,7 @@ def _build(rows):
     return table
 
 
+READ_TIMEOUT = 5   # segundos que espera un store tomado; el pie lo baja (lib/usage.py)
 _cache = {}   # ruta → (mtime_ns, tamaño, tabla)
 
 
@@ -76,7 +78,7 @@ def load():
     if hit and hit[0] == key:
         return hit[1]
     try:
-        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=READ_TIMEOUT)
         try:
             rows = conn.execute("SELECT provider, model, category, usd_per_million, valid_from, source FROM model_prices").fetchall()
         finally:

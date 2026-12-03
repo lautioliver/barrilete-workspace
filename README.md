@@ -616,6 +616,8 @@ vigente el día del evento: cambiar un precio es **agregar una fila** con su `va
 mueven; solo cambia el costo desde esa fecha. Un modelo sin tarifa completa (por ejemplo, Codex) no cuesta 0: el costo es
 N/D (`None`) y no suma; un día, un proyecto o un total solo con modelos sin tarifa también es N/D (`bk stats`, el hub y el panel de Herdr lo muestran como «N/D», nunca `$0.00`; en el JSON de `bk _hub stats` y `bk _side` viaja como `null`). `bk tokens`, `bk stats` y `bk metrics` usan esta misma función; sin store usan la semilla.
 
+**`bk tokens` y `bk stats` leen del store** (decisión 1 del ADR-004, #129): `lib/usage.py` calcula el día de hoy y `lib/stats.py` todo el historial desde `usage_events` (solo `harness = 'claude-code'`, por la capa de `lib/insights.py`: `claude_groups` y `claude_sessions`), con las mismas cuentas de antes: `bk tokens` cuenta los tokens sin las lecturas de caché y `bk stats` con ellas. Una persona que corre `bk tokens` o `bk stats` ingiere antes de leer; el pie de tmux, el riel, `bk monitor` y el panel de Herdr (`bk tokens --json`, que no ingiere) muestran lo último ingerido: nada ingiere solo, así que se actualiza cuando alguien corre una consulta o `bk insights ingest`. El pie abre el store en solo lectura y espera 0,5 s como mucho: si no existe, no tiene eventos de hoy, lo tiene tomado una ingesta, es de otro schema o está roto, muestra lo de la caché de transcripts (`usage-<fecha>.json`) y no crea nada. `bk stats` con el store ilegible cae a su caché con un aviso por stderr (en la pantalla de curses, sin escribir en ella). Hasta #111 el hub lee `today` del store y `days`, `streak` y `total` de la caché. Las cachés propias **siguen escribiéndose** (`~/.cache/barrilete/usage-<fecha>.json` y `stats.json`): `lib/herdr_hub.py` las lee directo y el backfill del store parte de `stats.json`. Se borran en #111, cuando el hub pase al store. Diferencia con la caché: `bk stats` cuenta una sesión por `session_id` de los eventos (las filas del backfill no tienen sesión y un subagente es de su sesión madre, no una sesión aparte).
+
 ### Atribución (`bk insights attribute`)
 `bk insights attribute` recalcula a qué tarea, rol, issue y PR pertenece cada sesión del store (`lib/insights_attribution.py`) y lo
 guarda en `attribution_links`: `session_id`, `project`, `task_id`, `role`, `issue`, `pr`, `level`, `method`, `evidence` y `ts`.
@@ -663,8 +665,8 @@ hasta correrlo (`doctor` cuenta las que no tienen vínculo). 100.000 eventos: `s
 Migraciones del store, en orden: 1 (eventos y fuentes), 2 (un solo formato de `occurred_at`), 3 (`attribution_links`), 4
 (`model_prices`) y 5 (`codex_reconciliation`).
 
-Tests: `tests/test_insights_store.sh`, `tests/test_insights_attribution.sh`, `tests/test_model_prices.sh`, `tests/test_insights_codex.sh`, `tests/test_insights_query.sh`. Falta (otros issues
-de la épica #103): `efficiency` y `bk metrics` sobre el store, que `bk tokens` y `bk stats` lo lean y el hub.
+Tests: `tests/test_insights_store.sh`, `tests/test_insights_attribution.sh`, `tests/test_model_prices.sh`, `tests/test_insights_codex.sh`, `tests/test_insights_query.sh`, `tests/test_insights_readers.sh`. Falta (otros issues
+de la épica #103): `efficiency` y `bk metrics` sobre el store, y el hub (#111).
 
 ## Dotfiles
 - `dotfiles/tmux.conf` → `~/.config/tmux/tmux.conf`
