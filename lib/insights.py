@@ -98,10 +98,12 @@ def build_parser():
 
 # ---------- ingesta previa y conexión ----------
 
-def ingest_first(args):
-    """La ingesta incremental antes de consultar. Con el lock tomado avisa y sigue; si falla, avisa y sigue."""
+def ingest_first(args, quiet=False):
+    """La ingesta incremental antes de consultar. Con el lock tomado avisa y sigue; si falla, avisa y sigue (quiet:
+    sin avisar, para la pantalla de curses de `bk stats`)."""
     if args.no_ingest:
         return
+    say = (lambda *a, **k: None) if quiet else print
     d = S.insights_dir()
     S._private_dir(d)
     fd = os.open(os.path.join(d, "usage.lock"), os.O_CREAT | os.O_RDWR, 0o600)
@@ -109,14 +111,14 @@ def ingest_first(args):
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
-            print("bk insights: otra ingesta en curso: consulto el store sin ingerir lo nuevo", file=sys.stderr)
+            say("bk insights: otra ingesta en curso: consulto el store sin ingerir lo nuevo", file=sys.stderr)
             return
         conn = None
         try:
             conn = S.connect()
             S._ingest(conn)
         except Exception as ex:   # best-effort, como la ingesta a pedido: se consulta lo que hay
-            print(f"bk insights: la ingesta falló ({ex}): consulto lo que ya está en el store", file=sys.stderr)
+            say(f"bk insights: la ingesta falló ({ex}): consulto lo que ya está en el store", file=sys.stderr)
         finally:
             if conn:
                 conn.close()
@@ -140,7 +142,7 @@ def where(args):
     if getattr(args, "until", None):
         clauses.append("e.occurred_at < ?")
         params.append(local_start(args.until + timedelta(days=1)))
-    for col in ("project", "provider", "model"):
+    for col in ("project", "provider", "model", "harness"):   # harness: no es un flag de `bk insights`, lo usan bk tokens y bk stats
         v = getattr(args, col, None)
         if v is not None:
             clauses.append(f"e.{col} = ?")
@@ -190,6 +192,35 @@ def aggregate(conn, args, key_sql="''"):
            "COALESCE(SUM(e.cache_write_tokens), 0), COALESCE(SUM(e.cache_write_1h_tokens), 0) "
            f"{JOIN}{w} GROUP BY 1, 2, 3, 4, 5")
     return conn.execute(sql, params).fetchall()
+
+
+def claude_groups(conn, since=None, until=None):
+    """El consumo de Claude Code que leen `bk tokens` y `bk stats`: {(día local, modelo, proyecto): {"n", "in", "out",
+    "cw5", "cw1h", "cr"}} entre dos días locales inclusivos (sin límites, todo el store). Sin modelo es «?», sin
+    proyecto es «?» (como en los lectores de antes) y lo que no tiene fecha no entra: no es de ningún día."""
+    args = argparse.Namespace(since=since, until=until, harness="claude-code")
+    out = {}
+    for bucket, model, project, _a, _q, n_, i, o, cr, cw, cw1h in aggregate(conn, args, "e.project"):
+        day = local_day_of(bucket)
+        if day is None:
+            continue
+        g = out.setdefault((day, model or "?", project or "?"), dict.fromkeys(("n", "in", "out", "cw5", "cw1h", "cr"), 0))
+        g["n"] += n_
+        g["in"] += i
+        g["out"] += o
+        g["cw5"] += max(cw - cw1h, 0)
+        g["cw1h"] += cw1h
+        g["cr"] += cr
+    return out
+
+
+def claude_sessions(conn):
+    """[(inicio, fin)] en segundos de cada sesión de Claude Code (el primer y el último evento con su session_id)."""
+    def secs(t):
+        return datetime.strptime(t[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc).timestamp() + float("0." + (t[20:23] or "0"))
+    return [(secs(a), secs(b)) for a, b in conn.execute(
+        "SELECT MIN(occurred_at), MAX(occurred_at) FROM usage_events WHERE harness = 'claude-code' "
+        "AND session_id IS NOT NULL AND occurred_at IS NOT NULL GROUP BY session_id")]
 
 
 class Totals:

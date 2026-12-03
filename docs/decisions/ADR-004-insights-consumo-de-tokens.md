@@ -19,7 +19,7 @@ Este ADR fija las reglas de lectura, el contrato del evento y la atribución, pa
 
 Las decisiones 1–6 son las de la épica (2026-11-30). Las 7–9 las propuso el agente para poder implementarlas y `@lautioliver` las aceptó el 2026-12-01 en el chat de la sesión orquestadora (comentario de #104); la 1 lleva una parte todavía propuesta, marcada.
 
-1. **`bk insights` es la evolución de `bk metrics`** (que queda como alias); `bk tokens` y `bk stats` leen el mismo store. Una sola fuente de tokens y costo; **(Propuesta)** las cachés propias de los tres lectores se borran cuando pasen a leer el store; la persona no lo decidió todavía.
+1. **`bk insights` es la evolución de `bk metrics`** (que queda como alias); `bk tokens` y `bk stats` leen el mismo store. Una sola fuente de tokens y costo; las cachés propias de los lectores **no se borran cuando `bk tokens` y `bk stats` pasan a leer el store** (#129): `usage-<fecha>.json` y `stats.json` siguen escribiéndose porque `lib/herdr_hub.py` las lee directo, y se borran en #111, cuando el hub pase al store. Decidido por `@lautioliver` en el chat, 2026-12-02 (esto cierra la propuesta de la decisión).
 2. **La atribución es solo inferida en el MVP**, con tres niveles visibles: `direct`, `inferred`, `unattributed` (ver *Atribución*). Anotar el `session_id` en `task_events.py` (ruta sensible, enmienda de kit/ADR-005) queda para otro issue, con aprobación aparte.
 3. **El store es `${XDG_STATE_HOME:-~/.local/state}/bk/insights/usage.db`**: SQLite de la biblioteca estándar, permisos 0600, sin retención (solo metadatos), con `schema_version` y migraciones hacia adelante. El backup es `bk insights export`.
 4. **Se importan los 60 días de la caché de `bk stats` como `quality: backfill`**, sin sesión ni atribución.
