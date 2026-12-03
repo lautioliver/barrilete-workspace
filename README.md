@@ -635,11 +635,35 @@ sesión madre y no tienen vínculo propio. Del prompt solo se guardan el número
 Recalcular no pierde historia: un vínculo que cambia marca el anterior con `superseded_at` y agrega el nuevo (una sola fila
 vigente por sesión), y una sesión cuyo transcript ya se borró conserva el suyo. Es a pedido, con el mismo lock que `ingest`.
 
+### Consultas (`bk insights summary|trend|breakdown|export|doctor`)
+`lib/insights.py` es la capa de consulta sobre el store (#127; `bk metrics` y los reportes por PR siguen aparte):
+
+- `summary`: eventos, tokens por categoría (entrada sin la caché, salida, caché leída y escrita), costo ≈ API y cobertura
+  (tokens atribuidos y sin atribuir, eventos por `quality`).
+- `trend --group-by day|week`: lo mismo por día o por semana (desde el lunes), **en hora local**.
+- `breakdown --by model|provider|role|project`: ordenado por tokens. El rol sale del vínculo vigente de `attribution_links`.
+- `export --format json|csv`: eventos y vínculos, con el historial de los reemplazados; es el backup del store. En json salen
+  las dos tablas; en csv una por vez (`--table events|links`, por defecto eventos). Lo desconocido sale `null`/vacío, no 0.
+- `doctor`: cobertura por fuente (cuántos eventos y de qué fechas), harnesses en uso sin ingesta (hoy Gemini: se detecta por
+  `~/.gemini/tmp/*/chats`), errores de `ingestion_sources`, conciliaciones de Codex que no cierran, modelos sin tarifa, sesiones sin
+  vínculo y forks de Codex que arrancan con el acumulado del padre (decisión 9 del ADR; lo lee de los rollouts ya ingeridos).
+
+Filtros comunes: `--since` y `--until` (`AAAA-MM-DD`, días locales, los dos inclusivos), `--project`, `--provider`, `--model` y
+`--role` (`sin-atribuir` es lo que no tiene rol); todos aceptan `--json` (las filas de `trend` y `breakdown` salen en `rows`).
+El costo ≈ API se calcula por grupos de (día local, modelo) con el precio fechado de `model_prices`; sin tarifa, sin modelo o
+sin fecha es **N/D**, nunca 0: esos tokens salen aparte (`cost_unpriced_tokens`, «sin tarifa») y no suman. Lo no atribuido
+(`(sin atribuir)`) y el modelo nulo (`(desconocido)`) se muestran con su nombre y la cobertura. Un error de uso sale con 2.
+
+La ingesta incremental corre antes de cada consulta. Con el lock del store tomado (otra ingesta o una atribución) avisa por
+stderr y consulta igual, sin esperar; `--no-ingest` la saltea. Decidido por @lautioliver (2026-12-02): el pie de tmux y el hub
+leen el store **sin** ingerir. `bk insights attribute` no corre solo: tras ingerir, las sesiones nuevas aparecen sin atribuir
+hasta correrlo (`doctor` cuenta las que no tienen vínculo). 100.000 eventos: `summary` en menos de 1 s.
+
 Migraciones del store, en orden: 1 (eventos y fuentes), 2 (un solo formato de `occurred_at`), 3 (`attribution_links`), 4
 (`model_prices`) y 5 (`codex_reconciliation`).
 
-Tests: `tests/test_insights_store.sh`, `tests/test_insights_attribution.sh`, `tests/test_model_prices.sh`, `tests/test_insights_codex.sh`. Falta (otros issues
-de la épica #103): `bk insights` con reportes y que `bk tokens` y `bk stats` lean los eventos del store.
+Tests: `tests/test_insights_store.sh`, `tests/test_insights_attribution.sh`, `tests/test_model_prices.sh`, `tests/test_insights_codex.sh`, `tests/test_insights_query.sh`. Falta (otros issues
+de la épica #103): `efficiency` y `bk metrics` sobre el store, que `bk tokens` y `bk stats` lo lean y el hub.
 
 ## Dotfiles
 - `dotfiles/tmux.conf` → `~/.config/tmux/tmux.conf`
