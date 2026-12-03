@@ -577,7 +577,7 @@ en la sección del tema. Sin tema, el chat propone uno y te lo confirma. Le escr
 menú abierto en el chat no escribe nada (el Enter elegiría la opción marcada). Reemplaza a la bitácora de agentes
 generada (`lib/bitacora.py` y el `scripts/agents/bitacora.py` del kit, que #343 sacó). Tests: `tests/test_bitacora.sh`.
 
-## Consumo de Claude Code (`bk insights ingest`)
+## Consumo de Claude Code y de Codex (`bk insights ingest`)
 `bk insights ingest` guarda el consumo de tokens en un store SQLite propio, `${XDG_STATE_HOME:-~/.local/state}/bk/insights/usage.db`
 (base 0600, carpeta 0700, `lib/insights_store.py`): Claude Code borra sus transcripts a los 30 días y lo que no entra acá se
 pierde. Es el contrato de [`ADR-004`](docs/decisions/ADR-004-insights-consumo-de-tokens.md): un evento por `message.id`
@@ -593,6 +593,17 @@ contenido de un mensaje. Un campo que el transcript no trae queda en `null`, nun
   `<synthetic>` se descarta.
 - Importa la caché de `bk stats` (`~/.cache/barrilete/stats.json`, los últimos 60 días) como `quality: backfill`: sin sesión
   ni razonamiento. Es el mismo `message.id` que el del transcript, así que donde el transcript existe gana el `reported`.
+- Lee `$CODEX_HOME/sessions/**/rollout-*.jsonl` (`lib/insights_codex.py`, ADR-004): un evento por `token_usage_record`
+  (`codex:<response_id>`, `reported`), con el modelo del `turn_context` de ese turno (un rollout puede cambiar de modelo a
+  mitad) y el proyecto de `session_meta.cwd`. `input_tokens` de Codex incluye la caché, así que va como `input − cached` a
+  `input_tokens` y `cached` a `cache_read_tokens`; la salida ya incluye el razonamiento. Solo en el tramo anterior al primer
+  record (o en un rollout sin ninguno) hay eventos `derived`, uno por `token_count` con `last_token_usage`
+  (`codex:<sesión>:<ordinal>`); un `token_count` sin `info`, o que repite el acumulado, no cuenta. Un rollout que cambió se
+  relee entero (por bloques) y uno sin cambios no; una línea a medio escribir espera a completarse.
+  **Conciliación** (`codex_reconciliation`): la suma de los eventos, sin la llamada de compactación (entra en el record pero no
+  en `total_token_usage`), se compara con el último `total_token_usage` del rollout: `ok`, `mismatch`, `reset` (el acumulado
+  retrocedió) o `unverified` (sin acumulado). Lo que no concilia queda marcado, nunca se corrige; el resumen de `ingest` cuenta
+  los rollouts sin conciliar.
 - Es a pedido, idempotente (ingestar dos veces da los mismos totales; los de hoy coinciden con `bk tokens`) y toma un lock
   (`usage.lock`): si ya hay otra ingesta, avisa y sale con 0. Nunca corre en un hook. `--json` imprime el resumen.
 
@@ -624,11 +635,11 @@ sesión madre y no tienen vínculo propio. Del prompt solo se guardan el número
 Recalcular no pierde historia: un vínculo que cambia marca el anterior con `superseded_at` y agrega el nuevo (una sola fila
 vigente por sesión), y una sesión cuyo transcript ya se borró conserva el suyo. Es a pedido, con el mismo lock que `ingest`.
 
-Migraciones del store, en orden: 1 (eventos y fuentes), 2 (un solo formato de `occurred_at`), 3 (`attribution_links`) y 4
-(`model_prices`).
+Migraciones del store, en orden: 1 (eventos y fuentes), 2 (un solo formato de `occurred_at`), 3 (`attribution_links`), 4
+(`model_prices`) y 5 (`codex_reconciliation`).
 
-Tests: `tests/test_insights_store.sh`, `tests/test_insights_attribution.sh`, `tests/test_model_prices.sh`. Falta (otros issues
-de la épica #103): `bk insights` con reportes, Codex, y que `bk tokens` y `bk stats` lean los eventos del store.
+Tests: `tests/test_insights_store.sh`, `tests/test_insights_attribution.sh`, `tests/test_model_prices.sh`, `tests/test_insights_codex.sh`. Falta (otros issues
+de la épica #103): `bk insights` con reportes y que `bk tokens` y `bk stats` lean los eventos del store.
 
 ## Dotfiles
 - `dotfiles/tmux.conf` → `~/.config/tmux/tmux.conf`
