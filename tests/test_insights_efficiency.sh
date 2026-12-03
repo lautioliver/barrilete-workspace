@@ -97,6 +97,16 @@ with c:
             prs.append(pr(800 + k, 80 + k, "MERGED", "2026-11-26T00:00:00Z", 1))
         open(os.path.join(os.environ["BK_VAULT"], "agents", "lessons", "una-leccion.md"), "w").write(
             "---\nstatus: accepted\naccepted: 2026-11-22\n---\ncuerpo\n")
+    elif kind == "lessons_nd":
+        # antes de la lección (11-22): un PR a 4,00; después: dos PRs solo de Codex, sin tarifa
+        for k, (model, ts) in enumerate([("claude-opus-5-5", "2026-11-20T12:00:00.000Z"), ("gpt-6.2-sol", "2026-11-23T12:00:00.000Z"),
+                                         ("gpt-6.2-sol", "2026-11-24T12:00:00.000Z")]):
+            s = f"m{k:07d}-X"
+            ev(s, f"proj#{60 + k}", 1000000, ts, model=model)
+            link(s, f"proj#{60 + k}", "implement", 60 + k, None)
+            prs.append(pr(600 + k, 60 + k, "MERGED", "2026-11-26T00:00:00Z", 1))
+        open(os.path.join(os.environ["BK_VAULT"], "agents", "lessons", "una-leccion.md"), "w").write(
+            "---\nstatus: accepted\naccepted: 2026-11-22\n---\ncuerpo\n")
     elif kind == "nd":
         # 700: solo Codex sin tarifa; 701 y 702: opus un día antes y el día de una tarifa nueva (4 -> 6 USD por millón)
         c.execute("INSERT INTO model_prices (provider, model, category, usd_per_million, valid_from, source) VALUES ('anthropic','claude-opus-5-5','input',6.0,'2026-12-01','test')")
@@ -314,6 +324,15 @@ I ".lessons[0].antes.sin_costo" -- "${EFF[@]}"
 I ".lessons[0].después.sin_costo" -- "${EFF[@]}"
 [ "$out" = "0" ]; tap_check $? "lecciones: el lado sin PRs sin tarifa informa 0 afuera" "got '$out'"
 
+scen s8b
+tap_run out 0 python3 "$TMP/gen.py" lessons_nd
+I ".lessons[0].antes.costo" -- "${EFF[@]}"
+[ "$out" = "4.0" ]; tap_check $? "lecciones: el lado con tarifa conserva su promedio de costo" "got '$out'"
+I ".lessons[0].después.costo" -- "${EFF[@]}"
+[ "$out" = "None" ]; tap_check $? "lecciones: si ningún PR de un lado tiene tarifa el costo es N/D (null), no 0.0" "got '$out'"
+I ".lessons[0].después.sin_costo" -- "${EFF[@]}"
+[ "$out" = "2" ]; tap_check $? "lecciones: el lado sin ningún PR con tarifa informa los 2 que quedaron afuera" "got '$out'"
+
 # 6c. --repo acepta el nombre del repo de GitHub y el de la carpeta
 scen s9
 tap_run out 0 python3 "$TMP/gen.py" folder
@@ -333,6 +352,8 @@ I ".coverage.merged_without_consumption" -- "${EFF[@]}"
 [ "$out" = "3" ]; tap_check $? "mergeados sin consumo: no cuenta los anteriores al primer evento del store" "got '$out'"
 I ".coverage.merged_without_consumption" -- "${EFF[@]}" --since 2026-11-25
 [ "$out" = "2" ]; tap_check $? "mergeados sin consumo: con --since no cuenta los mergeados antes de la ventana" "got '$out'"
+I ".coverage.merged_without_consumption" -- "${EFF[@]}" --until 2026-11-28
+[ "$out" = "2" ]; tap_check $? "mergeados sin consumo: con --until no cuenta los mergeados después de la ventana" "got '$out'"
 tap_run out 0 python3 "$TMP/t.py" ins -- efficiency --unit pr --no-ingest
 r=0; printf '%s\n' "$out" | grep -q "issues mergeados sin consumo atribuido (una fila por issue)" || r=1
 tap_check $r "efficiency en texto: el conteo sin consumo es por fila de issue, no «PRs» a secas"
