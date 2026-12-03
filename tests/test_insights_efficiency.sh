@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2154  # tap_run asigna por nombre las variables que se leen después (out)
+# shellcheck disable=SC2154,SC2319  # tap_run asigna por nombre las variables que se leen después (out); tap_check recibe $? de la aserción inmediata
 # bk insights efficiency --unit pr y bk metrics como su alias (#128, ADR-004 decisiones 1 y 5).
 # Todo va a HOME, XDG_STATE_HOME y BK_VAULT temporales; `gh` es un falso en el PATH que devuelve un JSON de PRs, y el repo
 # del proyecto es un git de la carpeta temporal con un remoto de GitHub inventado. El store se arma acá con eventos redondos.
