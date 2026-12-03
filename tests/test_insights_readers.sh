@@ -168,6 +168,13 @@ tap_run out 0 python3 "$ROOT/lib/usage.py" --json
 J usage.py tokens -- --json
 [ "$out" = "0" ]; tap_check $? "el pie lee el store aunque esté vacío: no ingiere los transcripts ni cae a la caché" "got '$out'"
 
+# ---- bk tokens: un store roto no apaga el pie ----
+scen t6
+tap_run out 0 python3 "$TMP/tr.py"
+mkdir -p "$XDG_STATE_HOME/bk/insights"; echo "esto no es sqlite" >"$XDG_STATE_HOME/bk/insights/usage.db"
+J usage.py tokens -- --json
+[ "$out" = "2177" ]; tap_check $? "bk tokens --json con el store roto cae a la caché de transcripts y no se cae" "got '$out'"
+
 # ---- bk tokens: lo mismo que antes ----
 scen t5
 tap_run out 0 python3 "$TMP/tr.py"
