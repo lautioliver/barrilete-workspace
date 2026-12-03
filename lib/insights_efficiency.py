@@ -55,8 +55,8 @@ def load_entries(conn, args, I):
     totals = I.fold(I.aggregate(conn, args, key), lambda k, d: k)
     links = {r[0]: r[1:] for r in conn.execute(
         "SELECT session_id, role, issue, pr, level FROM attribution_links WHERE superseded_at IS NULL")}
-    w, params = I.where(args)
-    starts = dict(conn.execute(f"SELECT e.session_id, MIN(e.occurred_at) {I.JOIN}{w} GROUP BY e.session_id", params).fetchall())
+    # el inicio de la sesión es el de todo el store: con --since no se corre al primer evento de la ventana
+    starts = dict(conn.execute("SELECT session_id, MIN(occurred_at) FROM usage_events GROUP BY session_id").fetchall())
     out = []
     for label, t in totals.items():
         sid, _, project = label.partition("|")
@@ -79,6 +79,14 @@ def contract_events(events, slug_of_project, cache):
             if slug:
                 out[(slug, int(m.group(1)))].append(e)
     return out
+
+
+def money(xs):
+    """Costo ≈ API de las entradas, o None (N/D) si tienen tokens y ninguno con tarifa: nunca 0 por no saber."""
+    tokens = sum(x["t"].tokens for x in xs)
+    if tokens and tokens == sum(x["t"].unpriced for x in xs):
+        return None
+    return round(float(sum(x["t"].cost for x in xs)), 2)
 
 
 def build(conn, args, I):
@@ -157,7 +165,7 @@ def build(conn, args, I):
             closed = {p["n"] for p in ps if p["state"] == "CLOSED" and not p["merged"]}
             review = [x for x in ss if x["role"] == "review"]
             starts = [x["start"] for x in ss if x["start"]]
-            cost = lambda xs_: round(float(sum(x["t"].cost for x in xs_)), 2)   # noqa: E731
+            cost = money
             rows.append({
                 "repo": name, "pr": u, "prs": sorted(p["n"] for p in ps), "issue": primary.get(u),
                 "title": a["title"], "state": a["state"], "start": min(starts) if starts else a["created"], "merged": a["merged"],
@@ -174,7 +182,7 @@ def build(conn, args, I):
                 "rework_prs": len(closed), "rework_cost": cost([x for x in ss if x["pr"] in closed]),
             })
             in_rows.extend(ss)
-        merged_without += sum(1 for p in prs if p["merged"] and unit_of[p["n"]] not in mapped)
+        merged_without += len({unit_of[p["n"]] for p in prs if p["merged"]} - set(mapped))
     M.save_cache(cache)
     rows.sort(key=lambda r: r["start"])
 
@@ -186,7 +194,9 @@ def build(conn, args, I):
                 "attributed_pct": round(100 * attributed / total, 1) if total else None,
                 "unattributed": part(unattributed), "no_pr": part(no_pr),
                 "unpriced_tokens": sum(x["t"].unpriced for x in entries), "merged_without_consumption": merged_without}
-    return rows, M.lessons_effect(rows, M.load_lessons()), coverage
+    # el efecto promedia costo: un PR sin tarifa entra con 0 (su costo no se conoce) y los tokens siguen en las otras columnas
+    priced = [dict(r, cost=r["cost"] or 0.0) for r in rows]
+    return rows, M.lessons_effect(priced, M.load_lessons()), coverage
 
 
 def accepted(rows):
@@ -194,8 +204,12 @@ def accepted(rows):
     merged = [r for r in rows if r["state"] == "MERGED"]
     out = {"n": len(merged)}
     if len(merged) >= MIN_N:
+        known = [r["cost"] for r in merged if r["cost"] is not None]   # los PRs sin tarifa no entran al percentil del costo
+        if len(known) < len(merged):
+            out["cost_excluded"] = len(merged) - len(known)
         for p in (50, 90):
-            out[f"p{p}_cost"] = round(percentile([r["cost"] for r in merged], p), 2)
+            if known:
+                out[f"p{p}_cost"] = round(percentile(known, p), 2)
             out[f"p{p}_tokens"] = percentile([r["tokens"] for r in merged], p)
     return out
 
@@ -205,17 +219,20 @@ def show(rows, acc, cov, I):
     if not rows:
         print("sin PRs con sesiones de agente")
     else:
+        usd0 = lambda c: "N/D" if c is None else "$" + format(c, ",.2f")   # noqa: E731
         print(f"{B}{'repo':<20}{'PR':>5}  {'estado':<7}{'costo':>9}{'impl $':>9}{'review $':>10}{'rondas':>8}{'en GH':>7}{'impl':>6}{'desv':>6}{'bloq':>6}  título{R}")
         for r in rows:
             st = {"MERGED": "merged", "OPEN": "abierto", "CLOSED": "cerrado"}.get(r["state"], r["state"])
-            print(f"{r['repo'][:19]:<20}{r['pr']:>5}  {st:<7}{'$' + format(r['cost'], ',.2f'):>9}"
-                  f"{'$' + format(r['cost_impl'], ',.2f'):>9}{'$' + format(r['cost_review'], ',.2f'):>10}"
+            print(f"{r['repo'][:19]:<20}{r['pr']:>5}  {st:<7}{usd0(r['cost']):>9}"
+                  f"{usd0(r['cost_impl']):>9}{usd0(r['cost_review']):>10}"
                   f"{max(r['reviews'], r['rev_sessions']):>8}{r['reviews']:>7}{r['impl_sessions']:>6}{r['deviations']:>6}{r['blockers']:>6}"
                   f"  {M_}{r['title'][:40]}{R}" + (f" {M_}(+{len(r['prs']) - 1} PRs del issue, {r['rework_prs']} sin merge){R}" if len(r["prs"]) > 1 else ""))
-        tot = sum(r["cost"] for r in rows)
-        print(f"{M_}{len(rows)} PRs · ${tot:,.2f} · promedio ${tot / len(rows):,.2f} por PR · "
+        known = [r for r in rows if r["cost"] is not None]
+        tot = sum(r["cost"] for r in known)
+        print(f"{M_}{len(rows)} PRs · ${tot:,.2f}" + (f" ({len(rows) - len(known)} sin tarifa: N/D)" if len(known) < len(rows) else "")
+              + f" · promedio ${tot / max(1, len(known)):,.2f} por PR · "
               f"rondas = máx(reviews en GitHub, sesiones /review-pr) · bloq = bloqueantes sumados de todas las reviews en GitHub{R}")
-        ti, tr = sum(r["cost_impl"] for r in rows), sum(r["cost_review"] for r in rows)
+        ti, tr = sum(r["cost_impl"] or 0 for r in rows), sum(r["cost_review"] or 0 for r in rows)
         if tot:
             print(f"{M_}por rol: implementer ${ti:,.2f} ({ti / tot:.0%}) · reviewer ${tr:,.2f} ({tr / tot:.0%}) · "
                   f"review por ronda ${tr / max(1, sum(max(r['reviews'], r['rev_sessions']) for r in rows)):,.2f}{R}")
@@ -223,8 +240,9 @@ def show(rows, acc, cov, I):
         # costo y rondas por PR, así hay una sola respuesta para cada pregunta.
         print(f"{M_}¿las reglas bajan sus hallazgos? → bk learn effect{R}")
     line = f"mergeados: n {acc['n']}"
-    if "p50_cost" in acc:
-        line += (f" · costo ≈ API p50 {I.usd(acc['p50_cost'])} · p90 {I.usd(acc['p90_cost'])}"
+    if "p50_tokens" in acc:
+        excl = f" (sin {acc['cost_excluded']} PRs sin tarifa)" if "cost_excluded" in acc else ""
+        line += (f" · costo ≈ API p50 {I.usd(acc.get('p50_cost'))} · p90 {I.usd(acc.get('p90_cost'))}{excl}"
                  f" · tokens p50 {I.n(acc['p50_tokens'])} · p90 {I.n(acc['p90_tokens'])}")
     print(line)
     pct = "—" if cov["attributed_pct"] is None else f"{cov['attributed_pct']:.1f} %".replace(".", ",")

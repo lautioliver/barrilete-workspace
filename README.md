@@ -679,8 +679,8 @@ Un issue con varios PRs es **una fila**, la del último PR mergeado (sin ninguno
 atadas directo a ellos). Siempre se muestran `n` (PRs mergeados con consumo), la cobertura (qué parte de los tokens del store
 está en un PR), el consumo **sin atribuir** (sin vínculo, o backfill sin sesión) y el **atribuido sin PR** (un issue que todavía no tiene
 PR), cada uno con tokens y costo, y los PRs mergeados sin consumo atribuido. **p50 y p90** de costo y de tokens (rango más cercano)
-solo con `n ≥ 20`; con menos, solo `n`. Lo sin tarifa es N/D y no suma al costo. `bk metrics [--json] [--repo R] [--refresh]` es el
-alias, con las mismas opciones y filtros (`--since`, `--until`…); `--json` trae `prs`, `lessons`, `accepted` y `coverage`.
+solo con `n ≥ 20`; con menos, solo `n`. Lo sin tarifa es N/D y no suma al costo: un PR sin ninguna tarifa tiene costo N/D (`null` en el JSON), no entra al p50 y p90 de costo (`cost_excluded` dice cuántos quedaron afuera) y cuenta 0 en el promedio de `lessons`. `bk metrics [--json] [--repo R] [--refresh]` es el
+alias, con las mismas opciones y filtros (`--since`, `--until`…), y como todas las consultas ingiere lo nuevo antes (`--no-ingest` lo saltea); `--json` trae `prs`, `lessons`, `accepted` y `coverage`.
 El proyecto de una sesión (`repo#n` o `repo`) se busca en `~/<repo>` o en un workspace de Orca para saber su repo de GitHub.
 
 Migraciones del store, en orden: 1 (eventos y fuentes), 2 (un solo formato de `occurred_at`), 3 (`attribution_links`), 4

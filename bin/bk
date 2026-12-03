@@ -111,7 +111,7 @@ uso: bk [comando] [--dry-run]
   term [dir]        terminal rápida del proyecto, persistente (alt+x la muestra y la esconde)
   metrics [--json] [--repo R] [--refresh]
                     alias de insights efficiency --unit pr (mismas opciones): por PR mergeado, tokens y costo ≈ API del
-                    store, rondas de review, desvíos (bk learn) y lecciones
+                    store, rondas de review, desvíos (bk learn) y lecciones. Ingiere lo nuevo antes (--no-ingest lo saltea)
   insights ingest   guarda el consumo de Claude Code y de Codex en un store SQLite propio (~/.local/state/bk/insights/usage.db):
                     lee los transcripts de ~/.claude/projects (subagentes incluidos), los rollouts de $CODEX_HOME/sessions
                     (con su conciliación contra total_token_usage) y la caché de bk stats (60 días).

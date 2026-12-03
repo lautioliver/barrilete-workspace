@@ -79,7 +79,7 @@ with c:
     elif kind == "nd":
         # 700: solo Codex sin tarifa; 701 y 702: opus un día antes y el día de una tarifa nueva (4 -> 6 USD por millón)
         c.execute("INSERT INTO model_prices (provider, model, category, usd_per_million, valid_from, source) VALUES ('anthropic','claude-opus-5-5','input',6.0,'2026-12-01','test')")
-        for k, (model, ts) in enumerate([("gpt-6.2-sol", "2026-11-30T12:00:00.000Z"), ("claude-opus-5-5", "2026-11-30T12:00:00.000Z"), ("claude-opus-5-5", "2026-12-01T12:00:00.000Z")]):
+        for k, (model, ts) in enumerate([("gpt-6.2-sol", "2026-11-29T12:00:00.000Z"), ("claude-opus-5-5", "2026-11-30T12:00:00.000Z"), ("claude-opus-5-5", "2026-12-01T12:00:00.000Z")]):
             s = f"n{k:07d}-X"
             ev(s, f"proj#{70 + k}", 1000000, ts, model=model)
             link(s, f"proj#{70 + k}", "implement", 70 + k, None)
@@ -211,8 +211,8 @@ I "prs:pr,cost,tokens,unpriced_tokens" -- "${EFF[@]}"
 tap_run out 0 python3 "$TMP/t.py" ins -- efficiency --unit pr --no-ingest
 r=0; printf '%s\n' "$out" | grep -E "^proj +700 " | grep -q "N/D" || r=1
 tap_check $r "efficiency en texto: el PR sin tarifa dice N/D"
-r=0; printf '%s\n' "$out" | grep -E "^proj +700 " | grep -q '\$0.00' && r=1
-tap_check $r "efficiency en texto: el PR sin tarifa no muestra \$0.00"
+c=$(printf '%s\n' "$out" | awk '$2 == 700 {print $4}')
+[ "$c" = "N/D" ]; tap_check $? "efficiency en texto: el costo del PR sin tarifa es N/D, no 0" "got '$c'"
 
 # ---- 2c. los percentiles dejan afuera los PRs sin costo ----
 scen s5
@@ -229,6 +229,7 @@ I ".lessons[0].antes.prs" -- efficiency --unit pr --json --no-ingest --since 202
 [ "$out" = "1" ]; tap_check $? "--since no cambia de qué lado de una lección cae un PR" "got '$out'"
 
 # ---- 3. bk metrics es el alias, con las mismas opciones ----
+scen s1
 B "prs:pr,tokens,cost,reviews,deviations" -- metrics --json --no-ingest
 [ "$out" = "10|1500000|6.0|2|2;12|1000000|4.0|2|2" ]; tap_check $? "bk metrics: las mismas filas (rondas y desvíos) que efficiency --unit pr" "got '$out'"
 B ".lessons[0].day" -- metrics --json --no-ingest
