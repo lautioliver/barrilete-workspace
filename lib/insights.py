@@ -217,7 +217,7 @@ def claude_groups(conn, since=None, until=None):
 def claude_sessions(conn):
     """[(inicio, fin)] en segundos de cada sesión de Claude Code (el primer y el último evento con su session_id)."""
     def secs(t):
-        return datetime.strptime(t[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc).timestamp() + float("0." + (t[20:23] or "0"))
+        return datetime.fromisoformat(t.replace("Z", "+00:00")).astimezone(timezone.utc).timestamp()
     return [(secs(a), secs(b)) for a, b in conn.execute(
         "SELECT MIN(occurred_at), MAX(occurred_at) FROM usage_events WHERE harness = 'claude-code' "
         "AND session_id IS NOT NULL AND occurred_at IS NOT NULL GROUP BY session_id")]

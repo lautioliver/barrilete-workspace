@@ -369,7 +369,12 @@ def main():
         import argparse
         import insights as I
         I.ingest_first(argparse.Namespace(no_ingest=False))
-    s = summarize_store()
+    try:
+        s = summarize_store()
+    except Exception:   # el store roto, de otra versión o tomado no apaga el pie: la caché propia sigue ahí
+        if "--json" not in sys.argv:
+            raise
+        s = summarize(state["msgs"])
     if "--json" in sys.argv:
         json.dump(s, sys.stdout)
         return
