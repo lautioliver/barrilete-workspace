@@ -639,19 +639,44 @@ Recalcular no pierde historia: un vínculo que cambia marca el anterior con `sup
 vigente por sesión), y una sesión cuyo transcript ya se borró conserva el suyo. Es a pedido, con el mismo lock que `ingest`.
 
 ### Consultas (`bk insights summary|trend|breakdown|export|doctor`)
-`lib/insights.py` es la capa de consulta sobre el store (#127; `efficiency` y `bk metrics`, abajo, #128):
+`lib/insights.py` es la capa de consulta sobre el store (#127; `efficiency` y `bk metrics`, abajo, #128; `mark` y `compare` son de #110):
 
 - `summary`: eventos, tokens por categoría (entrada sin la caché, salida, caché leída y escrita), costo ≈ API y cobertura
   (tokens atribuidos y sin atribuir, eventos por `quality`).
-- `trend --group-by day|week`: lo mismo por día o por semana (desde el lunes), **en hora local**.
+- `trend --group-by day|week`: lo mismo por día o por semana (desde el lunes), **en hora local**. Cada fila trae las marcas de
+  su período (`marks`) y el texto las lista debajo con un ◆: así se ve dónde cayó un cambio en la serie.
 - `breakdown --by model|provider|role|project`: ordenado por tokens. El rol sale del vínculo vigente de `attribution_links`.
-- `export --format json|csv`: eventos y vínculos, con el historial de los reemplazados; es el backup del store. En json salen
-  las dos tablas; en csv una por vez (`--table events|links`, por defecto eventos). Lo desconocido sale `null`/vacío, no 0.
+- `export --format json|csv`: eventos y vínculos (con el historial de los reemplazados), marcas, desenlace de los PRs y precios; es el
+  backup del store. En json salen todas las tablas; en csv una por vez (`--table events|links|marks|pr_outcomes`, por defecto
+  eventos). Lo desconocido sale `null`/vacío, no 0.
 - `doctor`: cobertura por fuente (cuántos eventos y de qué fechas), harnesses en uso sin ingesta (hoy Gemini: se detecta por
   `~/.gemini/tmp/*/chats`), errores de `ingestion_sources`, conciliaciones de Codex que no cierran, modelos sin tarifa, sesiones sin
   vínculo y forks de Codex que arrancan con el acumulado del padre (decisión 9 del ADR; lo lee de los rollouts ya ingeridos).
 
 - `efficiency --unit pr [--repo R] [--refresh]`: ver *Eficiencia por PR* abajo.
+- `mark <ref> "<nota>"` y `marks`: marcan un cambio en el store (un commit, un ADR, una lección aceptada) y las listan. `--at AAAA-MM-DD`
+  fija el día; sin él, un hash toma la fecha de su commit (en la hora local, en el repo de la carpeta; si git no lo conoce ahí, pide
+  `--at` en vez de inventar la fecha de hoy) y lo demás es de hoy. `--kind commit|adr|lesson|other` (por defecto: un hash es `commit`,
+  `ADR-<n>` es `adr`, el resto `other`). Repetir la misma marca (mismo ref y nota) no la duplica; con otro `--at` o `--kind` corrige la
+  que ya estaba. La ref llega a 200 caracteres y la nota a 500.
+- `compare --before AAAA-MM-DD..AAAA-MM-DD --after AAAA-MM-DD..AAAA-MM-DD` (o `--around <marca>`, el id o la ref de una marca: `--window N`
+  días a cada lado, 14 por defecto; el día de la marca es del «después»): para cada período, **tokens y costo ≈ API por PR mergeado**
+  con `n`, p50 y p90 (rango más cercano), la cobertura de la atribución y la mezcla de roles y modelos. La unidad es un issue con
+  todos sus PRs (un PR que no cierra un issue es su propia unidad), cuenta si tiene algún PR mergeado, cae en el período de su último
+  merge (día local) y suma el consumo de las sesiones que la atribución ata a esos PRs o al issue, también los PRs cerrados sin merge
+  (retrabajo). El consumo sin atribuir no se reparte: baja la cobertura. `n` es la cantidad de unidades con tokens; `merged_prs`, los
+  PRs mergeados del período. **Con `n < 20` de algún lado** el resultado dice «muestra insuficiente» y no da un porcentaje; el lado
+  con `n < 20` tampoco da p50 ni p90, solo `n` y totales. Con `n ≥ 20` de los dos, el cambio porcentual del p50 de tokens y de costo.
+  Lleva siempre el aviso «correlación, no causalidad» y no saca conclusiones. Acepta `--project` (el proyecto sin el sufijo
+  `#<worktree>`), `--provider`, `--model` y `--role`, y `--json`. Los dos períodos no pueden solaparse y el «después» va después del
+  «antes» (si no, error de uso).
+  Los desenlaces de los PRs (mergeado con su fecha, o cerrado sin merge) viven en el store (`pr_outcomes`): `--refresh [--repo
+  OWNER/REPO]` los trae de `gh pr list` (con `--project` fija el nombre del proyecto en el store; sin `--repo` sale del remoto de la
+  carpeta; si `gh` falla, avisa y consulta lo que hay; pide hasta 1000 PRs y avisa si llegó al límite; de un PR que cierra varios issues
+  toma el primero). El nombre del proyecto tiene que ser el de la carpeta local del repo (el que usan las sesiones): con `--repo`,
+  pasá `--project` si no se llaman igual. **Reproducible desde un export:** `compare --from-export ARCHIVO` (el JSON de
+  `export --format json`) corre la misma comparación en un store temporal, con los precios del export, sin ingerir, sin `gh` y sin
+  tocar el store real.
 
 Filtros comunes: `--since` y `--until` (`AAAA-MM-DD`, días locales, los dos inclusivos), `--project`, `--provider`, `--model` y
 `--role` (`sin-atribuir` es lo que no tiene rol); todos aceptan `--json` (las filas de `trend` y `breakdown` salen en `rows`).
@@ -687,9 +712,9 @@ El proyecto de una sesión (`repo#n` o `repo`) se busca en `~/<repo>` o en un wo
 `--repo R` acepta el nombre del repo de GitHub (o su `owner/repo`) y el de la carpeta del proyecto.
 
 Migraciones del store, en orden: 1 (eventos y fuentes), 2 (un solo formato de `occurred_at`), 3 (`attribution_links`), 4
-(`model_prices`) y 5 (`codex_reconciliation`).
+(`model_prices`), 5 (`codex_reconciliation`) y 6 (`insight_marks` y `pr_outcomes`, #110: solo agrega tablas).
 
-Tests: `tests/test_insights_store.sh`, `tests/test_insights_attribution.sh`, `tests/test_model_prices.sh`, `tests/test_insights_codex.sh`, `tests/test_insights_query.sh`, `tests/test_insights_readers.sh`, `tests/test_insights_efficiency.sh`. Falta (otro issue
+Tests: `tests/test_insights_store.sh`, `tests/test_insights_attribution.sh`, `tests/test_model_prices.sh`, `tests/test_insights_codex.sh`, `tests/test_insights_query.sh`, `tests/test_insights_readers.sh`, `tests/test_insights_efficiency.sh`, `tests/test_insights_compare.sh`. Falta (otro issue
 de la épica #103): el hub (#111).
 
 ## Dotfiles
