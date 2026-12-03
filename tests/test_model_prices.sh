@@ -67,16 +67,6 @@ def run(a):
         row = lambda d: [d, "claude-opus-5-5", "proj", 1_000_000, 0, 0, 0, 0]
         s = stats.summary({"msgs": {"a": row("2026-11-30"), "b": row("2026-12-01")}, "sessions": {}})
         return "%.2f %.2f" % (s["per_day"]["2026-11-30"]["cost"], s["per_day"]["2026-12-01"]["cost"])
-    if a[0] == "metrics":    # metrics.parse_file con un mensaje por día
-        import metrics
-        def row(i, ts):
-            return json.dumps({"type": "assistant", "sessionId": "s", "timestamp": ts, "cwd": "/x/proj", "message": {"id": i, "model": "claude-opus-5-5", "usage": {"input_tokens": 1_000_000, "output_tokens": 0}}})
-        p = os.path.join(os.environ["HOME"], "m.jsonl")
-        out = []
-        for ts in ("2026-11-30T12:00:00.000Z", "2026-12-01T12:00:00.000Z"):
-            open(p, "w").write(row("x", ts) + "\n")
-            out.append("%.2f" % metrics.parse_file(p)["cost"])
-        return " ".join(out)
     return "?"
 try:
     print(run(sys.argv[1:]))
@@ -145,8 +135,6 @@ tap_run out 0 python3 "$TMP/p.py" cost claude-opus-5-5 2026-12-01
 check_eq "$out" "39.2000" "tarifa nueva: desde su valid_from el input cuesta 6"
 tap_run out 0 python3 "$TMP/p.py" stats
 check_eq "$out" "4.00 6.00" "bk stats: el costo de cada día usa el precio de ese día"
-tap_run out 0 python3 "$TMP/p.py" metrics
-check_eq "$out" "4.00 6.00" "bk metrics: el costo de cada mensaje usa el precio de su día"
 tap_run out 0 python3 "$STORE" ingest
 tap_run out 0 python3 "$TMP/p.py" tarifas
 check_eq "$out" "12 61" "tarifa nueva: la ingesta no pisa las tarifas ya cargadas"

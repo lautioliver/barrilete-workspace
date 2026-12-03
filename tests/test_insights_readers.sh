@@ -100,6 +100,12 @@ try:
 except Exception:
     print("nojson")
 PY
+# err.py: corre un script de lib/ y muestra si su stderr dice que la ingesta falló (fallo|ok) y su estado
+cat >"$TMP/err.py" <<'PY'
+import os, subprocess, sys
+r = subprocess.run([sys.executable, os.path.join(os.environ["ROOT"], "lib", sys.argv[1])] + sys.argv[2:], capture_output=True, text=True)
+print(("fallo" if "la ingesta falló" in r.stderr else "ok") + "|" + str(r.returncode) + "|" + r.stderr.strip()[:200])
+PY
 # legacy.py: lo que daban antes del cambio las funciones que leen los transcripts (siguen en el código: las usa el hub).
 #   usage: summarize(scan) de hoy · stats: summary(scan) completo. Imprime el JSON de lo que bk usaría.
 cat >"$TMP/legacy.py" <<'PY'
@@ -286,6 +292,14 @@ tap_run out 0 python3 "$TMP/same.py" stats "$TMP/legacy.py"
 [ "$out" = "igual" ]; tap_check $? "bk stats da lo mismo que el escaneo de transcripts de antes (mismo JSON, sin sesiones)" "got '$out'"
 J stats.py sessions,total_tokens -- --json
 [ "$out" = "1|10077" ]; tap_check $? "bk stats: una sesión (la del subagente es de la misma) y los tokens de todos los días" "got '$out'"
+
+# ---- la ingesta previa no falla con un store sano (choque con #134: ingest_first lee args.cmd) ----
+scen s6
+tap_run out 0 python3 "$TMP/tr.py"
+tap_run out 0 python3 "$TMP/err.py" usage.py
+[ "${out%%|*}" = "ok" ]; tap_check $? "bk tokens no avisa que la ingesta falló con un store sano" "got '$out'"
+tap_run out 0 python3 "$TMP/err.py" stats.py --json
+[ "${out%%|*}" = "ok" ]; tap_check $? "bk stats --json no avisa que la ingesta falló con un store sano" "got '$out'"
 
 # ---- docs ----
 r=0; grep -q "se borran en #111" "$ROOT/docs/decisions/ADR-004-insights-consumo-de-tokens.md" || r=1

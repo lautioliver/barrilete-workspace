@@ -614,7 +614,7 @@ categoría de token —`input`, `output`, `cache_read`, `cache_write_5m`, `cache
 fuente; la migración 4 la crea con los precios que tenía `usage.PRICES`, vigentes desde el principio). `cost()` toma la tarifa
 vigente el día del evento: cambiar un precio es **agregar una fila** con su `valid_from`, y los tokens históricos no se
 mueven; solo cambia el costo desde esa fecha. Un modelo sin tarifa completa (por ejemplo, Codex) no cuesta 0: el costo es
-N/D (`None`) y no suma; un día, un proyecto o un total solo con modelos sin tarifa también es N/D (`bk stats`, el hub y el panel de Herdr lo muestran como «N/D», nunca `$0.00`; en el JSON de `bk _hub stats` y `bk _side` viaja como `null`). `bk tokens`, `bk stats` y `bk metrics` usan esta misma función; sin store usan la semilla.
+N/D (`None`) y no suma; un día, un proyecto o un total solo con modelos sin tarifa también es N/D (`bk stats`, el hub y el panel de Herdr lo muestran como «N/D», nunca `$0.00`; en el JSON de `bk _hub stats` y `bk _side` viaja como `null`). `bk tokens` y `bk stats` usan esta misma función; sin store usan la semilla.
 
 **`bk tokens` y `bk stats` leen del store** (decisión 1 del ADR-004, #129): `lib/usage.py` calcula el día de hoy y `lib/stats.py` todo el historial desde `usage_events` (solo `harness = 'claude-code'`, por la capa de `lib/insights.py`: `claude_groups` y `claude_sessions`), con las mismas cuentas de antes: `bk tokens` cuenta los tokens sin las lecturas de caché y `bk stats` con ellas. Una persona que corre `bk tokens` o `bk stats` ingiere antes de leer; el pie de tmux, el riel, `bk monitor` y el panel de Herdr (`bk tokens --json`, que no ingiere) muestran lo último ingerido: nada ingiere solo, así que se actualiza cuando alguien corre una consulta o `bk insights ingest`. El pie abre el store en solo lectura y espera 0,5 s como mucho: si no existe, no tiene eventos de hoy, lo tiene tomado una ingesta, es de otro schema o está roto, muestra lo de la caché de transcripts (`usage-<fecha>.json`) y no crea nada. `bk stats` con el store ilegible cae a su caché con un aviso por stderr (en la pantalla de curses, sin escribir en ella). Hasta #111 el hub lee `today` del store y `days`, `streak` y `total` de la caché. Las cachés propias **siguen escribiéndose** (`~/.cache/barrilete/usage-<fecha>.json` y `stats.json`): `lib/herdr_hub.py` las lee directo y el backfill del store parte de `stats.json`. Se borran en #111, cuando el hub pase al store. Diferencia con la caché: `bk stats` cuenta una sesión por `session_id` de los eventos (las filas del backfill no tienen sesión y un subagente es de su sesión madre, no una sesión aparte).
 
@@ -639,7 +639,7 @@ Recalcular no pierde historia: un vínculo que cambia marca el anterior con `sup
 vigente por sesión), y una sesión cuyo transcript ya se borró conserva el suyo. Es a pedido, con el mismo lock que `ingest`.
 
 ### Consultas (`bk insights summary|trend|breakdown|export|doctor`)
-`lib/insights.py` es la capa de consulta sobre el store (#127; `bk metrics` y los reportes por PR siguen aparte):
+`lib/insights.py` es la capa de consulta sobre el store (#127; `efficiency` y `bk metrics`, abajo, #128):
 
 - `summary`: eventos, tokens por categoría (entrada sin la caché, salida, caché leída y escrita), costo ≈ API y cobertura
   (tokens atribuidos y sin atribuir, eventos por `quality`).
@@ -651,6 +651,8 @@ vigente por sesión), y una sesión cuyo transcript ya se borró conserva el suy
   `~/.gemini/tmp/*/chats`), errores de `ingestion_sources`, conciliaciones de Codex que no cierran, modelos sin tarifa, sesiones sin
   vínculo y forks de Codex que arrancan con el acumulado del padre (decisión 9 del ADR; lo lee de los rollouts ya ingeridos).
 
+- `efficiency --unit pr [--repo R] [--refresh]`: ver *Eficiencia por PR* abajo.
+
 Filtros comunes: `--since` y `--until` (`AAAA-MM-DD`, días locales, los dos inclusivos), `--project`, `--provider`, `--model` y
 `--role` (`sin-atribuir` es lo que no tiene rol); todos aceptan `--json` (las filas de `trend` y `breakdown` salen en `rows`).
 El costo ≈ API se calcula por grupos de (día local, modelo) con el precio fechado de `model_prices`; sin tarifa, sin modelo o
@@ -659,14 +661,36 @@ sin fecha es **N/D**, nunca 0: esos tokens salen aparte (`cost_unpriced_tokens`,
 
 La ingesta incremental corre antes de cada consulta. Con el lock del store tomado (otra ingesta o una atribución) avisa por
 stderr y consulta igual, sin esperar; `--no-ingest` la saltea. Decidido por @lautioliver (2026-12-02): el pie de tmux y el hub
-leen el store **sin** ingerir. `bk insights attribute` no corre solo: tras ingerir, las sesiones nuevas aparecen sin atribuir
-hasta correrlo (`doctor` cuenta las que no tienen vínculo). 100.000 eventos: `summary` en menos de 1 s.
+leen el store **sin** ingerir. `bk insights attribute` no corre solo en las demás consultas: tras ingerir, las sesiones nuevas aparecen
+sin atribuir hasta correrlo (`doctor` cuenta las que no tienen vínculo). La excepción es `efficiency` (y `bk metrics`): tras la ingesta
+previa, y solo ahí (no con `--no-ingest`, ni en el pie ni en el hub), atribuye las sesiones nuevas, porque la fila de un PR sale de esos vínculos. 100.000 eventos: `summary` en menos de 1 s.
+
+### Eficiencia por PR (`bk insights efficiency --unit pr`, alias `bk metrics`)
+`lib/insights_efficiency.py` (#128, decisiones 1 y 5 del ADR): una fila por **PR mergeado** con los tokens (entrada + salida +
+caché leída y escrita, decisión 7) y el costo ≈ API de las sesiones que la atribución ata al PR (`pr`) o a su issue (`issue`).
+Los tokens salen del store, ya no de los transcripts; los PRs, de `gh pr list` del remoto de cada repo (caché de 30 min en
+`~/.cache/bk/metrics.json`; `--refresh` la rehace; borrarla va con #111). Se muestra lo mismo que antes:
+
+- **rondas**: el máximo entre las reviews publicadas en GitHub y las sesiones `/review-pr`; **bloq**: los bloqueantes de esas reviews.
+- **desvíos**: los eventos de `bk learn` de las sesiones del PR y los `contract_*` de su issue.
+- **lecciones** (`--json`, `lessons`): los PRs empezados antes y después de aceptar cada lección. Si una regla funciona lo mide `bk learn effect`.
+
+Un issue con varios PRs es **una fila**, la del último PR mergeado (sin ninguno, el último): suma sesiones, reviews y desvíos de todos
+(`prs` los lista). Los PRs cerrados sin merge del issue son retrabajo: `rework_prs` y `rework_cost` (lo que costaron las sesiones
+atadas directo a ellos). Siempre se muestran `n` (PRs mergeados con consumo), la cobertura (qué parte de los tokens del store
+está en un PR), el consumo **sin atribuir** (sin vínculo, o backfill sin sesión) y el **atribuido sin PR** (un issue que todavía no tiene
+PR), cada uno con tokens y costo, y los **issues mergeados sin consumo atribuido** (n es por fila de issue, no por PR; cuenta solo los
+mergeados desde el primer evento del store y dentro de `--since`/`--until`). **p50 y p90** de costo y de tokens (rango más cercano)
+solo con `n ≥ 20`; con menos, solo `n`. Lo sin tarifa es N/D y no suma al costo: un PR sin ninguna tarifa tiene costo N/D (`null` en el JSON), no entra al p50 y p90 de costo (`cost_excluded` dice cuántos quedaron afuera) y tampoco entra al promedio de costo de `lessons` (`sin_costo` dice cuántos quedaron afuera de cada lado; si un lado no tiene ningún PR con tarifa, su `costo` es `null`, no 0). `bk metrics [--json] [--repo R] [--refresh]` es el
+alias, con las mismas opciones y filtros (`--since`, `--until`…), y como todas las consultas ingiere lo nuevo antes (`--no-ingest` lo saltea); `--json` trae `prs`, `lessons`, `accepted` y `coverage`.
+El proyecto de una sesión (`repo#n` o `repo`) se busca en `~/<repo>` o en un workspace de Orca para saber su repo de GitHub.
+`--repo R` acepta el nombre del repo de GitHub (o su `owner/repo`) y el de la carpeta del proyecto.
 
 Migraciones del store, en orden: 1 (eventos y fuentes), 2 (un solo formato de `occurred_at`), 3 (`attribution_links`), 4
 (`model_prices`) y 5 (`codex_reconciliation`).
 
-Tests: `tests/test_insights_store.sh`, `tests/test_insights_attribution.sh`, `tests/test_model_prices.sh`, `tests/test_insights_codex.sh`, `tests/test_insights_query.sh`, `tests/test_insights_readers.sh`. Falta (otros issues
-de la épica #103): `efficiency` y `bk metrics` sobre el store, y el hub (#111).
+Tests: `tests/test_insights_store.sh`, `tests/test_insights_attribution.sh`, `tests/test_model_prices.sh`, `tests/test_insights_codex.sh`, `tests/test_insights_query.sh`, `tests/test_insights_readers.sh`, `tests/test_insights_efficiency.sh`. Falta (otro issue
+de la épica #103): el hub (#111).
 
 ## Dotfiles
 - `dotfiles/tmux.conf` → `~/.config/tmux/tmux.conf`
