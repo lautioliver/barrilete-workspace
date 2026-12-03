@@ -34,11 +34,12 @@ done
 has "$ctx" "De dónde: sesión s-rojo · fuera de un workspace · rama rama-x en $REPO · cuenta default" "la línea «De dónde» la completa bk (rama, carpeta, cuenta)"
 has "$ctx" "bk chat --desde s-rojo" "el rojo dice cómo seguir"
 has "$ctx" "BK_TASK_DIR" "un agente de bk sigue terminando con bk done"
-[ -f "$TMP/h/s-rojo.json" ] && ok "el rojo deja el .json de dónde viene" || bad "el rojo deja el .json"
+if [ -f "$TMP/h/s-rojo.json" ]; then ok "el rojo deja el .json de dónde viene"; else bad "el rojo deja el .json"; fi
 check_eq "$(BK_ACCOUNT_CLAUDE=otra python3 "$H" pedido --sid s-cta --cwd "$REPO" | grep -o 'cuenta [a-z]*' | head -1)" "cuenta otra" "la cuenta sale de BK_ACCOUNT_CLAUDE"
 
 # find / take / list
 python3 "$H" find s-rojo >/dev/null; check_eq "$?" "1" "sin el .md, no hay resumen listo"
+# shellcheck disable=SC2016  # el $(no) y los backticks van literales: prueban que el resumen no los expande
 printf '# Seguir desde ws 5: acentos ñ y `backticks` $(no) "comillas"\n- línea 2\n' >"$TMP/h/s-rojo.md"
 python3 - "$TMP/h/s-rojo.json" <<'PY'
 import json, sys; p = sys.argv[1]; m = json.load(open(p)); m.update(ws="5", session="bk-proj-3", name="mejoras"); json.dump(m, open(p, "w"))
@@ -63,7 +64,7 @@ mkdir "$TMP/bin"; printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/args"\n' "$TMP" 
 PATH="$TMP/bin:$PATH" sh -c "$(cut -f4 <<<"$row")"
 check_eq "$(head -1 "$TMP/args")" "--" "claude recibe el resumen después de --"
 check_eq "$(tail -n +2 "$TMP/args")" "$want" "claude recibe el resumen completo, con acentos, backticks y \$()"
-[ ! -e "$TMP/h/s-rojo.md" ] && [ ! -e "$TMP/h/s-rojo.json" ] && ok "al tomarlo se borra (.md y .json)" || bad "al tomarlo se borra"
+if [ ! -e "$TMP/h/s-rojo.md" ] && [ ! -e "$TMP/h/s-rojo.json" ]; then ok "al tomarlo se borra (.md y .json)"; else bad "al tomarlo se borra"; fi
 PATH="$TMP/bin:$PATH" sh -c "$(cut -f4 <<<"$row")"
 check_eq "$(cat "$TMP/args")" "" "si ya lo tomó otro, claude arranca vacío"
 err=$(bk --dry-run chat --desde 5 2>&1); rc=$?
@@ -81,14 +82,19 @@ python3 - "$TMP/h/s-cod.json" <<'PY2'
 import json, sys; p = sys.argv[1]; m = json.load(open(p)); m["provider"] = "codex"; m.pop("session", None); json.dump(m, open(p, "w"))
 PY2
 cmd=$(bk --dry-run chat --desde s-cod | cut -f4)
-has "$cmd" "codex" "--desde un resumen de Codex sin session: abre codex"
-case "$cmd" in *claude*) bad "--desde un resumen de Codex sin session no abre claude" ;; *) ok "--desde un resumen de Codex sin session no abre claude" ;; esac
+# Los programas que lanza el comando: la primera palabra de cada tramo entre &&, ||, ; y |. Las rutas (la del repo, la
+# carpeta temporal) pueden contener «claude» o «codex» y no cuentan (#130).
+progs=$(python3 -c 'import shlex, sys
+t = list(shlex.shlex(sys.argv[1], posix=True, punctuation_chars=True))
+print(" ".join(w for i, w in enumerate(t) if (i == 0 or t[i - 1] in ("&&", "||", ";", "|")) and w not in ("&&", "||", ";", "|")))' "$cmd")
+case " $progs " in *" codex "*) ok "--desde un resumen de Codex sin session: abre codex" ;; *) bad "--desde un resumen de Codex sin session: abre codex (lanza «${progs}»)" ;; esac
+case " $progs " in *" claude "*) bad "--desde un resumen de Codex sin session no abre claude (lanza «${progs}»)" ;; *) ok "--desde un resumen de Codex sin session no abre claude" ;; esac
 rm -f "$TMP/h/s-cod".*
 
 # Viejos sin resumen: se borran a las dos semanas
 python3 "$H" pedido --sid s-viejo --cwd "$REPO" >/dev/null
 touch -t 202001010000 "$TMP/h/s-viejo.json"; python3 "$H" list >/dev/null
-[ ! -e "$TMP/h/s-viejo.json" ] && ok "un .json de hace dos semanas sin resumen se borra" || bad "el .json viejo se borra"
+if [ ! -e "$TMP/h/s-viejo.json" ]; then ok "un .json de hace dos semanas sin resumen se borra"; else bad "el .json viejo se borra"; fi
 
 # bk handoff --pedido: el mismo pedido, para que lo corra el agente
 has "$(bk handoff --pedido --sid s-man)" "$TMP/h/s-man.md" "bk handoff --pedido --sid: el pedido con el archivo de esa sesión"
