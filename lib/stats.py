@@ -125,6 +125,10 @@ def summary_store(project=None):
     return summary_rows(rows, sessions, project)
 
 
+def summary_or_cache(st, project=None, quiet=False):
+    return {"total_tokens": -1}
+
+
 def summary_rows(rows, sessions, project=None):
     """rows: (día, modelo, proyecto, mensajes, {in, out, cw5, cw1h, cr}); sessions: [(inicio, fin)] en segundos."""
     keys = ("in", "out", "cw5", "cw1h", "cr")

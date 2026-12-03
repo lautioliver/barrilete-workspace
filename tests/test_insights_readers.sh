@@ -164,9 +164,49 @@ r=0; [ -f "$HOME/.cache/barrilete/usage-$TODAY.json" ] || r=1
 tap_check $r "el pie sigue escribiendo la caché de usage.py que lee el hub"
 scen t4
 tap_run out 0 python3 "$TMP/tr.py"
-tap_run out 0 python3 "$ROOT/lib/usage.py" --json
+tap_run out 0 python3 -c "import sys; sys.path.insert(0, '$ROOT/lib'); import insights_store as S; S.connect().close()"
 J usage.py tokens -- --json
-[ "$out" = "0" ]; tap_check $? "el pie lee el store aunque esté vacío: no ingiere los transcripts ni cae a la caché" "got '$out'"
+[ "$out" = "2177" ]; tap_check $? "el pie con el store vacío (sin eventos de hoy) cae a la caché de transcripts" "got '$out'"
+tap_run out 0 python3 "$TMP/cnt.py"
+[ "$out" = "0" ]; tap_check $? "el pie con el store vacío no lo ingiere" "got '$out'"
+
+# ---- bk tokens: el pie abre el store en solo lectura y sin esperar ----
+scen t7
+tap_run out 0 python3 "$TMP/tr.py"
+J usage.py tokens -- --json
+[ "$out" = "2177" ]; tap_check $? "el pie con el store ausente muestra lo de la caché de transcripts" "got '$out'"
+r=0; [ ! -e "$XDG_STATE_HOME/bk/insights" ] || r=1
+tap_check $r "el pie con el store ausente no crea la carpeta ni usage.db"
+scen t8
+tap_run out 0 python3 "$TMP/tr.py"
+tap_run out 0 python3 "$TMP/st.py"
+cat >"$TMP/hold.py" <<'PY'
+import os, sqlite3, sys, time
+c = sqlite3.connect(os.path.join(os.environ["XDG_STATE_HOME"], "bk", "insights", "usage.db"), isolation_level=None)
+c.execute("BEGIN EXCLUSIVE")
+open(sys.argv[1], "w").close()
+time.sleep(5)
+c.execute("ROLLBACK")
+PY
+python3 "$TMP/hold.py" "$TMP/held" & holder=$!
+for _ in $(seq 50); do [ -e "$TMP/held" ] && break; sleep 0.1; done
+tap_run out 0 python3 -c "
+import json, subprocess, sys, time
+t = time.time()
+r = subprocess.run([sys.executable, '$ROOT/lib/usage.py', '--json'], capture_output=True, text=True)
+print(round(time.time() - t, 1), json.loads(r.stdout)['tokens'])"
+wait "$holder"
+secs=${out% *}; tokens=${out#* }
+[ "$tokens" = "2177" ]; tap_check $? "el pie con el store tomado por una ingesta muestra lo de la caché" "got '$tokens'"
+[ "${secs%.*}" -lt 2 ]; tap_check $? "el pie con el store tomado responde en menos de 2 s" "tardó $secs s"
+scen t9
+tap_run out 0 python3 "$TMP/tr.py"
+tap_run out 0 python3 "$TMP/st.py"
+tap_run out 0 python3 -c "
+import os, sqlite3
+sqlite3.connect(os.path.join(os.environ['XDG_STATE_HOME'], 'bk', 'insights', 'usage.db')).execute(\"INSERT INTO schema_version VALUES (999, 'x')\").connection.commit()"
+J usage.py tokens -- --json
+[ "$out" = "2177" ]; tap_check $? "el pie con un store de un schema más nuevo cae a la caché" "got '$out'"
 
 # ---- bk tokens: un store roto no apaga el pie ----
 scen t6
@@ -206,6 +246,38 @@ tap_run out 0 python3 "$TMP/cnt.py"
 [ "$out" = "5" ]; tap_check $? "bk stats ingiere los transcripts antes de leer el store" "got '$out'"
 r=0; [ -f "$HOME/.cache/barrilete/stats.json" ] || r=1
 tap_check $r "bk stats sigue escribiendo stats.json (lo lee herdr_hub.py y el backfill)"
+
+# ---- bk stats: el store ilegible cae a la caché ----
+scen s4
+tap_run out 0 python3 "$TMP/tr.py"
+mkdir -p "$XDG_STATE_HOME/bk/insights"; echo "esto no es sqlite" >"$XDG_STATE_HOME/bk/insights/usage.db"
+J stats.py sessions,total_tokens -- --json
+[ "$out" = "1|10077" ]; tap_check $? "bk stats --json con el store roto cae a la caché de transcripts y no se cae" "got '$out'"
+tap_run out 0 python3 -c "
+import subprocess, sys
+r = subprocess.run([sys.executable, '$ROOT/lib/stats.py', '--json'], capture_output=True, text=True)
+print('bk stats:' in r.stderr and 'Traceback' not in r.stderr)"
+[ "$out" = "True" ]; tap_check $? "bk stats con el store roto avisa por stderr, sin traceback" "got '$out'"
+cat >"$TMP/quiet.py" <<'PY'
+import contextlib, io, os, sys
+sys.path.insert(0, os.path.join(os.environ["ROOT"], "lib"))
+import stats as ST
+st = ST.scan({"offsets": {}, "msgs": {}, "sessions": {}})
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+    s = ST.summary_or_cache(st, None, quiet=True)
+print(s["total_tokens"], repr(buf.getvalue()))
+PY
+tap_run out 0 python3 "$TMP/quiet.py"
+[ "$out" = "10077 ''" ]; tap_check $? "bk stats dentro de curses (r) cae a la caché sin escribir en la pantalla" "got '$out'"
+scen s5
+tap_run out 0 python3 "$TMP/tr.py"
+tap_run out 0 python3 "$TMP/st.py"
+tap_run out 0 python3 -c "
+import os, sqlite3
+sqlite3.connect(os.path.join(os.environ['XDG_STATE_HOME'], 'bk', 'insights', 'usage.db')).execute(\"INSERT INTO schema_version VALUES (999, 'x')\").connection.commit()"
+J stats.py sessions,total_tokens -- --json
+[ "$out" = "1|10077" ]; tap_check $? "bk stats --json con un store de un schema más nuevo cae a la caché" "got '$out'"
 
 # ---- bk stats: lo mismo que antes ----
 scen s3
