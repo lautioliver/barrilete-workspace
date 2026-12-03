@@ -122,7 +122,7 @@ def ingest_first(args, quiet=False):
         try:
             conn = S.connect()
             S._ingest(conn)
-            if args.cmd == "efficiency":   # la fila de un PR necesita los vínculos de las sesiones nuevas (el pie y el hub no atribuyen)
+            if getattr(args, "cmd", None) == "efficiency":   # la fila de un PR necesita los vínculos de las sesiones nuevas (el pie y el hub no atribuyen)
                 import insights_attribution   # perezoso: él importa el store
                 insights_attribution.attribute(conn)
         except Exception as ex:   # best-effort, como la ingesta a pedido: se consulta lo que hay
