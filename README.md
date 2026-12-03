@@ -681,7 +681,7 @@ atadas directo a ellos). Siempre se muestran `n` (PRs mergeados con consumo), la
 está en un PR), el consumo **sin atribuir** (sin vínculo, o backfill sin sesión) y el **atribuido sin PR** (un issue que todavía no tiene
 PR), cada uno con tokens y costo, y los **issues mergeados sin consumo atribuido** (n es por fila de issue, no por PR; cuenta solo los
 mergeados desde el primer evento del store y dentro de `--since`/`--until`). **p50 y p90** de costo y de tokens (rango más cercano)
-solo con `n ≥ 20`; con menos, solo `n`. Lo sin tarifa es N/D y no suma al costo: un PR sin ninguna tarifa tiene costo N/D (`null` en el JSON), no entra al p50 y p90 de costo (`cost_excluded` dice cuántos quedaron afuera) y tampoco entra al promedio de costo de `lessons` (`sin_costo` dice cuántos quedaron afuera de cada lado). `bk metrics [--json] [--repo R] [--refresh]` es el
+solo con `n ≥ 20`; con menos, solo `n`. Lo sin tarifa es N/D y no suma al costo: un PR sin ninguna tarifa tiene costo N/D (`null` en el JSON), no entra al p50 y p90 de costo (`cost_excluded` dice cuántos quedaron afuera) y tampoco entra al promedio de costo de `lessons` (`sin_costo` dice cuántos quedaron afuera de cada lado; si un lado no tiene ningún PR con tarifa, su `costo` es `null`, no 0). `bk metrics [--json] [--repo R] [--refresh]` es el
 alias, con las mismas opciones y filtros (`--since`, `--until`…), y como todas las consultas ingiere lo nuevo antes (`--no-ingest` lo saltea); `--json` trae `prs`, `lessons`, `accepted` y `coverage`.
 El proyecto de una sesión (`repo#n` o `repo`) se busca en `~/<repo>` o en un workspace de Orca para saber su repo de GitHub.
 `--repo R` acepta el nombre del repo de GitHub (o su `owner/repo`) y el de la carpeta del proyecto.

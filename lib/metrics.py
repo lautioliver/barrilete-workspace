@@ -148,6 +148,6 @@ def lessons_effect(rows, lessons):
                        "rondas": round(sum(max(r["reviews"], r["rev_sessions"]) for r in rs) / n, 2),
                        "bloqueantes": round(sum(r["blockers"] for r in rs) / n, 2),
                        "desvíos": round(sum(r["deviations"] for r in rs) / n, 2),
-                       "costo": round(sum(known) / max(len(known), 1), 2)}
+                       "costo": round(sum(known) / len(known), 2) if known else None}   # sin ninguno con tarifa: N/D, no 0
         out.append({"day": day, "lessons": names, **stat})
     return out
