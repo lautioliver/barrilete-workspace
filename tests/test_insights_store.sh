@@ -165,9 +165,9 @@ check_eq "$out" "$(python3 -c 'import sys;sys.path.insert(0,sys.argv[1]);import 
 tap_run out 0 python3 "$TMP/q.py" versions
 check_eq "$out" "$(python3 -c 'import sys;sys.path.insert(0,sys.argv[1]);import insights_store as S;print(" ".join(str(i) for i in range(1, len(S.MIGRATIONS) + 1)))' "$ROOT/lib")" "schema_version: las migraciones aplicadas van de 1 a n sin saltos"
 tap_run out 0 python3 "$TMP/q.py" versions
-r=0; [ "$out" = "1 2 3 4 5" ] || r=1; tap_check "$r" "schema_version: occurred_at (2), attribution_links (3), model_prices (4) y codex_reconciliation (5) aplicadas" "got '$out'"
+r=0; [ "$out" = "1 2 3 4 5 6" ] || r=1; tap_check "$r" "schema_version: occurred_at (2), attribution_links (3), model_prices (4), codex_reconciliation (5) y marcas (6) aplicadas" "got '$out'"
 tap_run out 0 python3 "$TMP/q.py" tables
-r=0; [ "$out" = "attribution_links,codex_reconciliation,ingestion_sources,model_prices,schema_version,usage_events" ] || r=1; tap_check "$r" "el store tiene las tablas de todas las migraciones" "got '$out'"
+r=0; [ "$out" = "attribution_links,codex_reconciliation,ingestion_sources,insight_marks,model_prices,pr_outcomes,schema_version,usage_events" ] || r=1; tap_check "$r" "el store tiene las tablas de todas las migraciones" "got '$out'"
 tap_run out 0 python3 "$TMP/q.py" perm
 check_eq "$out" "700 600" "carpeta 0700 y base 0600"
 
@@ -375,6 +375,6 @@ ingest
 tap_run out 0 python3 "$TMP/fmt.py" check
 r=0; [ "$out" = "1 [('claude:old',)]" ] || r=1; tap_check "$r" "occurred_at: la migración normaliza las filas ya guardadas" "got '$out'"
 tap_run out 0 python3 "$TMP/q.py" version
-r=0; [ "$out" = "5" ] || r=1; tap_check "$r" "schema_version en la última (5) tras migrar un store de la versión 1" "got '$out'"
+r=0; [ "$out" = "6" ] || r=1; tap_check "$r" "schema_version en la última (6) tras migrar un store de la versión 1" "got '$out'"
 
 tap_done
