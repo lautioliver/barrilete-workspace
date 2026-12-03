@@ -337,4 +337,23 @@ tap_run out 0 "$ROOT/bin/bk" --help
 r=0; printf '%s\n' "$out" | grep -q "insights summary" || r=1
 tap_check $r "la ayuda de bk cuenta bk insights summary"
 
+# ---- 12. hallazgos de la autorevisión ----
+scen s12
+tap_run out 0 python3 "$TMP/gen.py"
+J .cost_usd -- summary --json --no-ingest --provider openai
+[ "$out" = "None" ]; tap_check $? "summary --json: si todo quedó sin tarifa el costo es null (N/D), no 0" "got '$out'"
+J .events -- summary --json --no-ingest --role "(sin atribuir)"
+[ "$out" = "2" ]; tap_check $? "--role acepta la etiqueta que imprime breakdown" "got '$out'"
+tap_run out 0 python3 "$TMP/rc.py" summary --until 9999-12-31 --no-ingest
+[ "$out" = "rc=2 stdout=no uso=si" ]; tap_check $? "una fecha fuera de rango: uso y sale con 2, sin traceback" "got '$out'"
+tap_run out 0 python3 "$TMP/rc.py" summary --since 2026-12-01 --until 2026-11-01 --no-ingest
+[ "$out" = "rc=2 stdout=no uso=si" ]; tap_check $? "--since posterior a --until: uso y sale con 2" "got '$out'"
+tap_run out 0 python3 "$TMP/rc.py" trend --help
+[ "$out" = "rc=0 stdout=si uso=no" ]; tap_check $? "--help después del subcomando muestra el uso" "got '$out'"
+scen s13
+mkdir -p "$CODEX_HOME/sessions/2026/11/23"
+sed 1d "$TMP/s8/home/.codex/sessions/2026/11/23/rollout-2026-11-23T10-00-00-cdx-fk.jsonl" >"$CODEX_HOME/sessions/2026/11/23/rollout-2026-11-23T10-00-00-cdx-nometa.jsonl"
+J len:forks -- doctor --json
+[ "$out" = "0" ]; tap_check $? "doctor: un rollout sin session_meta no es un fork" "got '$out'"
+
 tap_done
