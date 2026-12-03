@@ -6,8 +6,9 @@ El store es ${XDG_STATE_HOME:-~/.local/state}/bk/insights/usage.db (0600, carpet
 transcripts a los 30 días; lo que no entra acá se pierde.
 
     bk insights ingest [--json]    lee lo nuevo de ~/.claude/projects/**/*.jsonl (incluidos los subagentes)
-                                   e importa la caché de `bk stats` como backfill. A pedido, idempotente,
-                                   con lock. Nunca corre en un hook.
+                                   e importa la caché de `bk stats` como backfill. A pedido y antes de cada
+                                   consulta de `bk insights`; idempotente, con lock. Nunca corre en un hook,
+                                   ni en el pie de tmux ni en el hub.
 
 Reglas de lectura (ADR-004, decisiones 7 y 8): un evento por message.id (el streaming repite el mensaje con
 output_tokens creciente; queda el mayor), en todos los archivos a la vez (una sesión retomada copia el
@@ -358,7 +359,7 @@ def day_totals(conn, day=None):
 
 USAGE = """uso: bk insights ingest [--json]
   Lee lo nuevo de ~/.claude/projects (subagentes incluidos), de $CODEX_HOME/sessions (rollouts de Codex) y la caché de `bk stats` hacia
-  ${XDG_STATE_HOME:-~/.local/state}/bk/insights/usage.db. A pedido, idempotente, con lock; no corre en hooks.
+  ${XDG_STATE_HOME:-~/.local/state}/bk/insights/usage.db. A pedido y antes de cada consulta de `bk insights`; idempotente, con lock; no corre en hooks, ni en el pie de tmux ni en el hub.
      bk insights attribute [--json]
   Recalcula a qué tarea, rol, issue y PR pertenece cada sesión (inferred o unattributed, con su evidencia)."""
 

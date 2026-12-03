@@ -112,9 +112,18 @@ uso: bk [comando] [--dry-run]
   insights ingest   guarda el consumo de Claude Code y de Codex en un store SQLite propio (~/.local/state/bk/insights/usage.db):
                     lee los transcripts de ~/.claude/projects (subagentes incluidos), los rollouts de $CODEX_HOME/sessions
                     (con su conciliación contra total_token_usage) y la caché de bk stats (60 días).
-                    A pedido, idempotente y con lock; nunca corre en un hook. [--json] imprime el resumen
+                    A pedido y antes de cada consulta de bk insights; idempotente y con lock; nunca en un hook,
+                    ni en el pie de tmux ni en el hub. [--json] imprime el resumen
   insights attribute  atribuye cada sesión a tarea, rol, issue y PR (inferred o unattributed, con su evidencia) en
                     attribution_links; recalcular conserva el historial. [--json]
+  insights summary|trend|breakdown|export|doctor
+                    consulta el store: summary (tokens, costo ≈ API y cobertura), trend --group-by day|week (hora local),
+                    breakdown --by model|provider|role|project, export --format json|csv [--table events|links]
+                    (el backup: eventos y vínculos) y doctor (cobertura por fuente, harnesses sin ingesta, errores,
+                    conciliaciones de Codex, modelos sin tarifa, forks con acumulado). Filtros --since/--until AAAA-MM-DD
+                    (días locales), --project, --provider, --model, --role (sin-atribuir); todos con --json. Ingiere lo
+                    nuevo antes de consultar (con el lock tomado avisa y consulta igual); --no-ingest lo saltea.
+                    Sin tarifa el costo es N/D, no 0
   routing {dispatch|outcome|summary|compact [--dry-run]|aggregates}
                     feedback local del ruteo: dispatch y outcome leen JSON de stdin; lo de más de 180 días se
                     compacta en agregados mensuales sin IDs (aggregates los muestra)
@@ -2242,7 +2251,7 @@ case "${1:-}" in
   _style)      tmux_only _style "los temas de Herdr"; WS_SESSION="${2:?}"; ws_style ;;
   stats)       exec python3 "$WS/lib/stats.py" ;;
   metrics)     shift; exec python3 "$WS/lib/metrics.py" "$@" ;;
-  insights)    shift; exec python3 "$WS/lib/insights_store.py" "$@" ;;
+  insights)    shift; exec python3 "$WS/lib/insights.py" "$@" ;;
   bot)         exec python3 "$WS/lib/ghapp.py" check ;;
   customize)   exec python3 "$WS/lib/customize.py" ;;
   s|sessions)  exec python3 "$WS/lib/sessions.py" ;;
