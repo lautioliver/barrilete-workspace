@@ -655,7 +655,7 @@ vigente por sesión), y una sesión cuyo transcript ya se borró conserva el suy
 
 - `efficiency --unit pr [--repo R] [--refresh]`: ver *Eficiencia por PR* abajo.
 - `mark <ref> "<nota>"` y `marks`: marcan un cambio en el store (un commit, un ADR, una lección aceptada) y las listan. `--at AAAA-MM-DD`
-  fija el día; sin él, un hash toma la fecha de su commit (en la hora local, en el repo de la carpeta; si git no lo conoce ahí, pide
+  fija el día; sin él, un hash toma la fecha de su commit (en la hora local, en el repo de la carpeta; si git no lo conoce ahí, o la ref empieza con `-`, pide
   `--at` en vez de inventar la fecha de hoy) y lo demás es de hoy. `--kind commit|adr|lesson|other` (por defecto: un hash es `commit`,
   `ADR-<n>` es `adr`, el resto `other`). Repetir la misma marca (mismo ref y nota) no la duplica; con otro `--at` o `--kind` corrige la
   que ya estaba. La ref llega a 200 caracteres y la nota a 500.
@@ -667,6 +667,13 @@ vigente por sesión), y una sesión cuyo transcript ya se borró conserva el suy
   (retrabajo). El consumo sin atribuir no se reparte: baja la cobertura. `n` es la cantidad de unidades con tokens; `merged_prs`, los
   PRs mergeados del período. **Con `n < 20` de algún lado** el resultado dice «muestra insuficiente» y no da un porcentaje; el lado
   con `n < 20` tampoco da p50 ni p90, solo `n` y totales. Con `n ≥ 20` de los dos, el cambio porcentual del p50 de tokens y de costo.
+  **Sin tarifa es N/D, nunca 0:** una unidad con tokens sin tarifa cuenta en `n` y en los tokens, pero queda fuera de los percentiles de
+  costo (que salen de las unidades con tarifa y piden 20 de ellas: `cost_priced_units`) y del total, que pasa a ser parcial
+  (`cost_usd_total_partial`, «≥ … (parcial)» en la tabla); `cost_unpriced_units` dice cuántas quedaron afuera. En la tabla, `N/D` es que
+  faltan unidades con tarifa para el percentil de costo y `—` es muestra insuficiente. Si no hay muestra porque `pr_outcomes` está vacío o
+  ningún PR es del `--project` pedido, `hint` (y una línea «por qué:») lo dice y manda a `--refresh` / `--project`. Si los períodos
+  tienen distinto largo o el «después» llega al futuro, `warnings` (y una línea «aviso:») dice que los totales no son comparables y los
+  p50 por PR sí.
   Lleva siempre el aviso «correlación, no causalidad» y no saca conclusiones. Acepta `--project` (el proyecto sin el sufijo
   `#<worktree>`), `--provider`, `--model` y `--role`, y `--json`. Los dos períodos no pueden solaparse y el «después» va después del
   «antes» (si no, error de uso).
