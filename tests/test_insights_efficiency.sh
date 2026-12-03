@@ -39,7 +39,8 @@ home, kind = os.environ["HOME"], sys.argv[1]
 repo = os.path.join(home, "proj")
 os.makedirs(repo, exist_ok=True)
 subprocess.run(["git", "init", "-q", repo], check=True)
-subprocess.run(["git", "-C", repo, "remote", "add", "origin", "git@github.com:acme/proj.git"], check=True)
+slug = "acme/other" if kind == "folder" else "acme/proj"   # folder: la carpeta ~/proj no se llama como el repo de GitHub
+subprocess.run(["git", "-C", repo, "remote", "add", "origin", f"git@github.com:{slug}.git"], check=True)
 os.makedirs(os.path.join(os.environ["BK_VAULT"], "agents", "data"), exist_ok=True)
 os.makedirs(os.path.join(os.environ["BK_VAULT"], "agents", "lessons"), exist_ok=True)
 c = S.connect()
@@ -59,7 +60,7 @@ def pr(number, issue, state, merged, reviews):
 prs = []
 events = []
 with c:
-    if kind == "few":
+    if kind in ("few", "mwc"):
         ev("aaaaaaaa-A", "proj#1", 1000000, "2026-11-20T12:00:00.000Z"); link("aaaaaaaa-A", "proj#1", "implement", 1, None)
         ev("bbbbbbbb-B", "proj#1", 500000, "2026-11-21T12:00:00.000Z"); link("bbbbbbbb-B", "proj#1", "review", None, 10)
         ev("cccccccc-C", "proj#2", 250000, "2026-11-23T12:00:00.000Z"); link("cccccccc-C", "proj#2", "implement", 2, None)
@@ -69,11 +70,31 @@ with c:
         ev("uuuuuuuu-U", "proj", 100000, "2026-11-25T13:00:00.000Z"); link("uuuuuuuu-U", "proj", None, None, None, "unattributed")
         ev(None, "proj", 100000, "2026-11-10T12:00:00.000Z", quality="backfill")
         prs = [pr(10, 1, "MERGED", "2026-11-22T00:00:00Z", 2), pr(11, 2, "CLOSED", None, 1), pr(12, 2, "MERGED", "2026-11-25T00:00:00Z", 1)]
+        if kind == "mwc":
+            # mergeados sin sesiones: el 20 es anterior al primer evento del store (backfill del 11-10); 21, 22 y 23 no
+            prs += [pr(20, 20, "MERGED", "2026-11-05T00:00:00Z", 1), pr(21, 21, "MERGED", "2026-11-30T00:00:00Z", 1),
+                    pr(22, 22, "MERGED", "2026-11-26T00:00:00Z", 1), pr(23, 23, "MERGED", "2026-11-12T00:00:00Z", 1)]
         events = [{"session": "aaaaaaaa", "type": "interrupt", "detail": "a", "project": "proj"},
                   {"session": "aaaaaaaa", "type": "user_correction", "detail": "b", "project": "proj"},
                   {"session": "dddddddd", "type": "interrupt", "detail": "c", "project": "proj"},
                   {"session": "zzzzzzzz", "type": "interrupt", "detail": "de otra sesión", "project": "proj"},
                   {"session": "x", "type": "contract_blockers", "detail": "issue 2: 1 bloqueante", "project": "proj"}]
+        open(os.path.join(os.environ["BK_VAULT"], "agents", "lessons", "una-leccion.md"), "w").write(
+            "---\nstatus: accepted\naccepted: 2026-11-22\n---\ncuerpo\n")
+    elif kind == "folder":
+        ev("aaaaaaaa-A", "proj#1", 1000000, "2026-11-20T12:00:00.000Z"); link("aaaaaaaa-A", "proj#1", "implement", 1, None)
+        prs = [pr(10, 1, "MERGED", "2026-11-22T00:00:00Z", 1)]
+    elif kind == "fresh":
+        prs = [pr(10, 1, "MERGED", "2026-11-22T00:00:00Z", 1)]   # el store arranca vacío: la sesión entra por la ingesta
+    elif kind == "lessons":
+        # 80 y 81 empiezan antes de la lección (11-22): opus a 4,00 y Codex sin tarifa; 82 empieza después, 1,00
+        for k, (model, tokens, ts) in enumerate([("claude-opus-5-5", 1000000, "2026-11-20T12:00:00.000Z"),
+                                                 ("gpt-6.2-sol", 1000000, "2026-11-21T12:00:00.000Z"),
+                                                 ("claude-opus-5-5", 250000, "2026-11-23T12:00:00.000Z")]):
+            s = f"l{k:07d}-X"
+            ev(s, f"proj#{80 + k}", tokens, ts, model=model)
+            link(s, f"proj#{80 + k}", "implement", 80 + k, None)
+            prs.append(pr(800 + k, 80 + k, "MERGED", "2026-11-26T00:00:00Z", 1))
         open(os.path.join(os.environ["BK_VAULT"], "agents", "lessons", "una-leccion.md"), "w").write(
             "---\nstatus: accepted\naccepted: 2026-11-22\n---\ncuerpo\n")
     elif kind == "nd":
@@ -261,5 +282,59 @@ tap_check $r "bk --help dice que metrics es el alias de efficiency"
 tap_run out 0 python3 "$TMP/t.py" ins -- efficiency --unit issue --no-ingest
 r=0; printf '%s\n' "$out" | grep -q "rc=2" || r=1
 tap_check $r "efficiency con una unidad que no existe sale con 2"
+
+# ---- 6. la ronda de revisión de #133 ----
+# 6a. efficiency y bk metrics atribuyen después de ingerir: la sesión nueva sin vínculos aparece en la fila de su PR
+fresh() {   # store vacío y un transcript nuevo de la rama claude/1-x, sin vínculos sembrados
+  scen "$1"
+  tap_run out 0 python3 "$TMP/gen.py" fresh
+  mkdir -p "$HOME/.claude/projects/-x"
+  printf '%s\n' "{\"type\":\"assistant\",\"sessionId\":\"ffffffff-N\",\"timestamp\":\"2026-11-21T12:00:00.000Z\",\"cwd\":\"$HOME/proj\",\"gitBranch\":\"claude/1-x\",\"message\":{\"id\":\"m1\",\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":250000,\"output_tokens\":0}}}" >"$HOME/.claude/projects/-x/t.jsonl"
+}
+fresh s7
+I "prs:pr,tokens,cost" -- efficiency --unit pr --json
+[ "$out" = "10|250000|1.0" ]; tap_check $? "efficiency: ingiere y atribuye antes de consultar, así la sesión nueva sin vínculos sale en la fila de su PR" "got '$out'"
+fresh s7b
+B "prs:pr,tokens,cost" -- metrics --json
+[ "$out" = "10|250000|1.0" ]; tap_check $? "bk metrics: ingiere y atribuye antes de consultar, así la sesión nueva sin vínculos sale en la fila de su PR" "got '$out'"
+fresh s7c
+I "prs:pr" -- efficiency --unit pr --json --no-ingest
+[ "$out" = "" ]; tap_check $? "efficiency --no-ingest no ingiere ni atribuye" "got '$out'"
+fresh s7d
+I ".coverage.attributed_tokens" -- summary --json
+[ "$out" = "0" ]; tap_check $? "summary ingiere pero no atribuye: la sesión sigue sin vínculo" "got '$out'"
+
+# 6b. las lecciones no cuentan un PR sin tarifa como costo 0: lo dejan afuera del promedio y dicen cuántos
+scen s8
+tap_run out 0 python3 "$TMP/gen.py" lessons
+I ".lessons[0].antes.costo" -- "${EFF[@]}"
+[ "$out" = "4.0" ]; tap_check $? "lecciones: el promedio de costo deja afuera al PR sin tarifa (no lo cuenta como 0)" "got '$out'"
+I ".lessons[0].antes.sin_costo" -- "${EFF[@]}"
+[ "$out" = "1" ]; tap_check $? "lecciones: informa cuántos PRs quedaron afuera del promedio por no tener tarifa" "got '$out'"
+I ".lessons[0].después.sin_costo" -- "${EFF[@]}"
+[ "$out" = "0" ]; tap_check $? "lecciones: el lado sin PRs sin tarifa informa 0 afuera" "got '$out'"
+
+# 6c. --repo acepta el nombre del repo de GitHub y el de la carpeta
+scen s9
+tap_run out 0 python3 "$TMP/gen.py" folder
+I "prs:pr" -- "${EFF[@]}" --repo other
+[ "$out" = "10" ]; tap_check $? "--repo con el nombre del repo de GitHub aunque la carpeta se llame distinto" "got '$out'"
+I "prs:pr" -- "${EFF[@]}" --repo proj
+[ "$out" = "10" ]; tap_check $? "--repo con el nombre de la carpeta" "got '$out'"
+B "prs:pr" -- metrics --json --no-ingest --repo other
+[ "$out" = "10" ]; tap_check $? "bk metrics --repo con el nombre del repo de GitHub" "got '$out'"
+I "prs:pr" -- "${EFF[@]}" --repo nada
+[ "$out" = "" ]; tap_check $? "--repo con un nombre que no es ni carpeta ni repo no trae filas" "got '$out'"
+
+# 6d. PRs mergeados sin consumo: respeta --since y no cuenta los anteriores al primer evento del store
+scen s10
+tap_run out 0 python3 "$TMP/gen.py" mwc
+I ".coverage.merged_without_consumption" -- "${EFF[@]}"
+[ "$out" = "3" ]; tap_check $? "mergeados sin consumo: no cuenta los anteriores al primer evento del store" "got '$out'"
+I ".coverage.merged_without_consumption" -- "${EFF[@]}" --since 2026-11-25
+[ "$out" = "2" ]; tap_check $? "mergeados sin consumo: con --since no cuenta los mergeados antes de la ventana" "got '$out'"
+tap_run out 0 python3 "$TMP/t.py" ins -- efficiency --unit pr --no-ingest
+r=0; printf '%s\n' "$out" | grep -q "issues mergeados sin consumo atribuido (una fila por issue)" || r=1
+tap_check $r "efficiency en texto: el conteo sin consumo es por fila de issue, no «PRs» a secas"
 
 tap_done
