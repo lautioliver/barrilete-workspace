@@ -130,7 +130,7 @@ if sys.argv[1] == "stats":
 print("igual" if new == old else "distinto\nnuevo=%s\nviejo=%s" % (json.dumps(new, sort_keys=True), json.dumps(old, sort_keys=True)))
 PY
 J() { tap_run out 0 python3 "$TMP/j.py" "$@"; }
-TODAY=$(date +%Y-%m-%d); YDAY=$(date -v-1d +%Y-%m-%d 2>/dev/null || date -d yesterday +%Y-%m-%d)
+TODAY=$(date +%Y-%m-%d)
 
 # ---- bk tokens: del store ----
 scen t1

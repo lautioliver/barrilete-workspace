@@ -369,7 +369,7 @@ check_eq "$(jq -c '[.items[0], (.items | map(.kind) | unique), (.items | map(sel
 mkdir -p "$HOME/.config/bk"; echo 'mia|cumbia-villera|La Mía|http://ejemplo.invalid/radio' >"$HOME/.config/bk/song-stations"
 check_eq "$(hubs song)" '{"playing": false, "paused": false, "station": null, "title": null, "genre": null, "genres": ["cumbia-villera", "techno", "house", "rock", "reggaeton", "cachengue"]}' "song sin música: nada suena, y los géneros de bk song con los tuyos"
 printf 'rockpop\tRock & Pop 95.9\trock\n' >"$TMP/s/song.station"; : >"$TMP/s/song.sock"
-check_eq "$(hubs song | jq -c '[.playing, .station]') $(ls "$TMP/s" | tr '\n' ' ')" '[false,null] song.sock song.station ' "song con un socket viejo (mpv murió solo): nada suena, y no borra nada"
+check_eq "$(hubs song | jq -c '[.playing, .station]') $(find "$TMP/s" -mindepth 1 -maxdepth 1 | sed 's|.*/||' | sort | tr '\n' ' ')" '[false,null] song.sock song.station ' "song con un socket viejo (mpv murió solo): nada suena, y no borra nada"
 rm -f "$TMP/s/song.sock"
 cat >"$TMP/mpv.py" <<'PY'
 import json, os, socket, sys
@@ -431,9 +431,9 @@ python3 "$ROOT/lib/insights.py" ingest >/dev/null 2>&1
 check_eq "$(hub stats --fresh | jq -c '[.today.tokens, .total.tokens]')" '[5100000,10850000]' "stats --fresh: vuelve a contar"
 
 # ---------- bk _do: correr bk suelto y avisar al terminar ----------
-navisos() { ls "$AV" 2>/dev/null | grep -c '\.json$'; }
+navisos() { find "$AV" -maxdepth 1 -name '*.json' 2>/dev/null | wc -l | tr -d ' '; }
 hay() { [ "$(navisos)" -ge "$1" ]; }
-ultimo() { cat "$AV/$(ls "$AV" | grep '\.json$' | tail -1)"; }
+ultimo() { cat "$(find "$AV" -maxdepth 1 -name '*.json' | sort | tail -1)"; }
 ROLES=$(cd "$REPO" && bk roles)
 rm -rf "$AV"; : >"$HD_FAKE/log"
 out=$(bk _do --cwd "$REPO" --title "Roles" -- roles); rc=$?; LOGF=$(jq -r .log <<<"$out")
@@ -442,7 +442,7 @@ espera 15 hay 1; check_eq "$(navisos)" "1" "_do: al terminar deja un aviso en la
 check_eq "$(ultimo | jq -c '[.title, .level, .body, .mod, .log, (.ts | type)]')" "[\"Roles\",\"success\",\"$(tail -1 <<<"$ROLES")\",\"\",\"$LOGF\",\"number\"]" "_do que sale bien: aviso success con la última línea de la salida y el log"
 check_eq "$(cat "$LOGF")" "$ROLES" "_do: el log tiene la salida del comando"
 espera 10 grep -q 'mod.open' "$HD_FAKE/log"   # abrir el mod es lo último que hace hd_notice
-check_eq "$(grep -c 'mod.open {"name": "bk-aviso"}' "$HD_FAKE/log") $(ls "$AV" | grep -vc '\.json$') $(jq -c '[.title, .level]' "$HOME/.cache/bk/herdr-aviso.json")" '1 0 ["Roles","success"]' "_do: abre bk-aviso, no deja temporales en la cola y el archivo viejo queda con el último aviso"
+check_eq "$(grep -c 'mod.open {"name": "bk-aviso"}' "$HD_FAKE/log") $(find "$AV" -mindepth 1 -maxdepth 1 ! -name '*.json' | wc -l | tr -d ' ') $(jq -c '[.title, .level]' "$HOME/.cache/bk/herdr-aviso.json")" '1 0 ["Roles","success"]' "_do: abre bk-aviso, no deja temporales en la cola y el archivo viejo queda con el último aviso"
 rm -rf "$AV"; out=$(bk _do --cwd "$WT" --title Carpeta -- _hub status); espera 15 hay 1
 check_eq "$(jq -r .branch "$(jq -r .log <<<"$out")")" "w7" "_do --cwd: el comando corre en esa carpeta"
 # El comando que falla no es de una persona (approve, say): un agente que corre este test no lo puede lanzar (#45).
@@ -460,13 +460,13 @@ check_eq "$(ps -o pgid= -p "$PID" | tr -d ' ')" "$PID" "_do: lo que lanza corre 
 espera 20 hay 1; rm -f "$HD_FAKE/closed"
 check_eq "$(ultimo | jq -c '[.title, .level, .body]')" '["Chat","error","bk: Herdr no respondió: abrilo y volvé a correr el comando"]' "_do: el aviso llega cuando el comando termina, con su error"
 # --dry-run (el de bk, o entre los argumentos del bk de adentro): dice qué correría y no deja log ni aviso
-cp "$HD_FAKE/state.json" "$TMP/antes.json"; rm -rf "$AV"; n0=$(ls "$HUBC/do" | wc -l | tr -d ' ')
+cp "$HD_FAKE/state.json" "$TMP/antes.json"; rm -rf "$AV"; n0=$(find "$HUBC/do" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')
 out=$(bk _do --cwd "$REPO" --title Run -- run 21 --role implementer --dry-run)
 check_eq "$? $(jq -c '[.ok, .dry, .cmd, .cwd, has("pid"), has("log")]' <<<"$out")" "0 [true,true,[\"bk\",\"run\",\"21\",\"--role\",\"implementer\",\"--dry-run\"],\"$REPO\",false,false]" "_do -- run … --dry-run: dice qué correría, con sus argumentos tal cual, y no lo corre"
 out=$(bk --dry-run _do --cwd "$REPO" --title Run -- run 21 --role implementer)
 check_eq "$? $(jq -c '[.dry, .cmd]' <<<"$out")" '0 [true,["bk","run","21","--role","implementer"]]' "bk --dry-run _do …: lo mismo"
 tk state proj 21-implementer >/dev/null 2>&1; trc=$?
-check_eq "$(ls "$HUBC/do" | wc -l | tr -d ' ') $(navisos) $(cmp -s "$HD_FAKE/state.json" "$TMP/antes.json" && echo igual) $trc" "$n0 0 igual 4" "_do con --dry-run: ni log, ni aviso, ni nada lanzado"
+check_eq "$(find "$HUBC/do" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ') $(navisos) $(cmp -s "$HD_FAKE/state.json" "$TMP/antes.json" && echo igual) $trc" "$n0 0 igual 4" "_do con --dry-run: ni log, ni aviso, ni nada lanzado"
 # los argumentos del bk de adentro pasan tal cual: este bk no valida su --account
 rm -rf "$AV"; out=$(bk _do --title Cuenta -- roles --account nada); rc=$?; espera 15 hay 1
 check_eq "$rc $(jq -r .ok <<<"$out") $(ultimo | jq -r '.level + " " + .body')" "0 true error bk: no existe la cuenta nada (bk account)" "_do -- … --account X: lo valida el bk de adentro, y su error llega como aviso"
@@ -480,12 +480,12 @@ check_eq "$(av '{roto' 0) $(av '{"otra": 1}' 1) $(av '["ok"]' 0)" 'success|{roto
 check_eq "$(av '' 0) $(av '' 3)" "success|listo| error|salió con 3|" "aviso de un comando sin salida: listo, o con qué salió"
 rm -rf "$AV"; bk _do --title Ir -- _hub session-go sid-chat >/dev/null; espera 15 hay 1
 check_eq "$(ultimo | jq -c '[.title, .level, .body]')" '["Ir","success","ya estaba abierta: la mostré"]' "_do -- _hub session-go: el aviso no muestra el JSON crudo"
-n0=$(ls "$HUBC/do" | wc -l | tr -d ' ')
+n0=$(find "$HUBC/do" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')
 for bad in "roles" "--" "--cwd $TMP/no-existe -- roles" "--title"; do
   # shellcheck disable=SC2086
   out=$(bk _do $bad 2>"$TMP/err"); check_eq "$? [$out] $(lines "$(cat "$TMP/err")")" "1 [] 1" "_do ${bad/"$TMP"/…} (mal usado, o en una carpeta que no existe): sale con 1 y una línea"
 done
-check_eq "$(ls "$HUBC/do" | wc -l | tr -d ' ')" "$n0" "_do mal usado: no lanza nada"
+check_eq "$(find "$HUBC/do" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" "$n0" "_do mal usado: no lanza nada"
 
 # ---------- el aviso de siempre (el resumen listo) también va a la cola, con nivel info ----------
 (cd "$REPO" && HC_TERMINAL_ID=t1 BK_HC="$TMP/fake/hc" PATH="$TMP/fake:$PATH" python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import handoff as H; H.request("rojo1", cwd=sys.argv[2])' "$ROOT/lib" "$REPO") >/dev/null
