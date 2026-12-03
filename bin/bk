@@ -111,7 +111,8 @@ uso: bk [comando] [--dry-run]
   term [dir]        terminal rápida del proyecto, persistente (alt+x la muestra y la esconde)
   metrics [--json] [--repo R] [--refresh]
                     alias de insights efficiency --unit pr (mismas opciones): por PR mergeado, tokens y costo ≈ API del
-                    store, rondas de review, desvíos (bk learn) y lecciones. Ingiere lo nuevo antes (--no-ingest lo saltea)
+                    store, rondas de review, desvíos (bk learn) y lecciones. Ingiere y atribuye lo nuevo antes (--no-ingest lo saltea).
+                    --repo R: el nombre del repo de GitHub o el de la carpeta
   insights ingest   guarda el consumo de Claude Code y de Codex en un store SQLite propio (~/.local/state/bk/insights/usage.db):
                     lee los transcripts de ~/.claude/projects (subagentes incluidos), los rollouts de $CODEX_HOME/sessions
                     (con su conciliación contra total_token_usage) y la caché de bk stats (60 días).
@@ -122,7 +123,8 @@ uso: bk [comando] [--dry-run]
   insights efficiency --unit pr [--json] [--repo R] [--refresh]
                     por PR mergeado: tokens y costo ≈ API de las sesiones atadas al PR o a su issue (un issue con varios
                     PRs suma todos; los cerrados sin merge son retrabajo), rondas, desvíos y lecciones. Siempre n, la
-                    cobertura y el consumo sin atribuir; p50 y p90 solo con n ≥ 20
+                    cobertura y el consumo sin atribuir; p50 y p90 solo con n ≥ 20. Atribuye las sesiones nuevas tras
+                    ingerir (las demás consultas no)
   insights summary|trend|breakdown|export|doctor
                     consulta el store: summary (tokens, costo ≈ API y cobertura), trend --group-by day|week (hora local),
                     breakdown --by model|provider|role|project, export --format json|csv [--table events|links]

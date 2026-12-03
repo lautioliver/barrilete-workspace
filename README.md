@@ -661,8 +661,9 @@ sin fecha es **N/D**, nunca 0: esos tokens salen aparte (`cost_unpriced_tokens`,
 
 La ingesta incremental corre antes de cada consulta. Con el lock del store tomado (otra ingesta o una atribución) avisa por
 stderr y consulta igual, sin esperar; `--no-ingest` la saltea. Decidido por @lautioliver (2026-12-02): el pie de tmux y el hub
-leen el store **sin** ingerir. `bk insights attribute` no corre solo: tras ingerir, las sesiones nuevas aparecen sin atribuir
-hasta correrlo (`doctor` cuenta las que no tienen vínculo). 100.000 eventos: `summary` en menos de 1 s.
+leen el store **sin** ingerir. `bk insights attribute` no corre solo en las demás consultas: tras ingerir, las sesiones nuevas aparecen
+sin atribuir hasta correrlo (`doctor` cuenta las que no tienen vínculo). La excepción es `efficiency` (y `bk metrics`): tras la ingesta
+previa, y solo ahí (no con `--no-ingest`, ni en el pie ni en el hub), atribuye las sesiones nuevas, porque la fila de un PR sale de esos vínculos. 100.000 eventos: `summary` en menos de 1 s.
 
 ### Eficiencia por PR (`bk insights efficiency --unit pr`, alias `bk metrics`)
 `lib/insights_efficiency.py` (#128, decisiones 1 y 5 del ADR): una fila por **PR mergeado** con los tokens (entrada + salida +
@@ -678,10 +679,12 @@ Un issue con varios PRs es **una fila**, la del último PR mergeado (sin ninguno
 (`prs` los lista). Los PRs cerrados sin merge del issue son retrabajo: `rework_prs` y `rework_cost` (lo que costaron las sesiones
 atadas directo a ellos). Siempre se muestran `n` (PRs mergeados con consumo), la cobertura (qué parte de los tokens del store
 está en un PR), el consumo **sin atribuir** (sin vínculo, o backfill sin sesión) y el **atribuido sin PR** (un issue que todavía no tiene
-PR), cada uno con tokens y costo, y los PRs mergeados sin consumo atribuido. **p50 y p90** de costo y de tokens (rango más cercano)
-solo con `n ≥ 20`; con menos, solo `n`. Lo sin tarifa es N/D y no suma al costo: un PR sin ninguna tarifa tiene costo N/D (`null` en el JSON), no entra al p50 y p90 de costo (`cost_excluded` dice cuántos quedaron afuera) y cuenta 0 en el promedio de `lessons`. `bk metrics [--json] [--repo R] [--refresh]` es el
+PR), cada uno con tokens y costo, y los **issues mergeados sin consumo atribuido** (n es por fila de issue, no por PR; cuenta solo los
+mergeados desde el primer evento del store y dentro de `--since`/`--until`). **p50 y p90** de costo y de tokens (rango más cercano)
+solo con `n ≥ 20`; con menos, solo `n`. Lo sin tarifa es N/D y no suma al costo: un PR sin ninguna tarifa tiene costo N/D (`null` en el JSON), no entra al p50 y p90 de costo (`cost_excluded` dice cuántos quedaron afuera) y tampoco entra al promedio de costo de `lessons` (`sin_costo` dice cuántos quedaron afuera de cada lado). `bk metrics [--json] [--repo R] [--refresh]` es el
 alias, con las mismas opciones y filtros (`--since`, `--until`…), y como todas las consultas ingiere lo nuevo antes (`--no-ingest` lo saltea); `--json` trae `prs`, `lessons`, `accepted` y `coverage`.
 El proyecto de una sesión (`repo#n` o `repo`) se busca en `~/<repo>` o en un workspace de Orca para saber su repo de GitHub.
+`--repo R` acepta el nombre del repo de GitHub (o su `owner/repo`) y el de la carpeta del proyecto.
 
 Migraciones del store, en orden: 1 (eventos y fuentes), 2 (un solo formato de `occurred_at`), 3 (`attribution_links`), 4
 (`model_prices`) y 5 (`codex_reconciliation`).

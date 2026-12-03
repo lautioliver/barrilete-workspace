@@ -143,10 +143,11 @@ def lessons_effect(rows, lessons):
         stat = {}
         for k, rs in side.items():
             n = len(rs) or 1
-            stat[k] = {"prs": len(rs),
+            known = [r["cost"] for r in rs if r["cost"] is not None]   # un PR sin tarifa no cuesta 0: queda afuera del promedio
+            stat[k] = {"prs": len(rs), "sin_costo": len(rs) - len(known),
                        "rondas": round(sum(max(r["reviews"], r["rev_sessions"]) for r in rs) / n, 2),
                        "bloqueantes": round(sum(r["blockers"] for r in rs) / n, 2),
                        "desvíos": round(sum(r["deviations"] for r in rs) / n, 2),
-                       "costo": round(sum(r["cost"] for r in rs) / n, 2)}
+                       "costo": round(sum(known) / max(len(known), 1), 2)}
         out.append({"day": day, "lessons": names, **stat})
     return out

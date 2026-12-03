@@ -20,6 +20,7 @@ import os
 import re
 import sys
 from collections import defaultdict
+from datetime import timedelta
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
@@ -93,8 +94,6 @@ def build(conn, args, I):
     """(filas por PR, efecto de las lecciones, cobertura)."""
     cache = M.load_cache()
     entries = load_entries(conn, args, I)
-    if args.repo:
-        entries = [x for x in entries if x["project"].split("#")[0] == args.repo]
     events = M.load_events()
     memo = {}
 
@@ -106,6 +105,13 @@ def build(conn, args, I):
             memo[name] = slug_for(name, cache)
         return memo[name]
 
+    def in_repo(project):
+        """--repo R: R es el nombre del repo de GitHub (o su owner/repo) o el de la carpeta del proyecto."""
+        slug = slug_of_project(project)
+        return project.split("#")[0] == args.repo or (slug is not None and args.repo in (slug, slug.split("/")[1]))
+
+    if args.repo:
+        entries = [x for x in entries if in_repo(x["project"])]
     contract = contract_events(events, slug_of_project, cache)
     by_slug = defaultdict(list)
     no_pr, unattributed = [], []
@@ -117,10 +123,11 @@ def build(conn, args, I):
         else:
             no_pr.append(x)
     rows, in_rows, merged_without = [], [], 0
+    first = conn.execute("SELECT MIN(occurred_at) FROM usage_events").fetchone()[0]
+    lo = max(filter(None, [first, args.since and I.local_start(args.since)]), default=None)
+    hi = args.until and I.local_start(args.until + timedelta(days=1))
     for slug, xs in by_slug.items():
         name = slug.split("/")[1]
-        if args.repo and name != args.repo and not any(x["project"].split("#")[0] == args.repo for x in xs):
-            continue
         prs = M.gh_prs(slug, cache, args.refresh)
         if not prs:
             no_pr.extend(xs)
@@ -182,7 +189,9 @@ def build(conn, args, I):
                 "rework_prs": len(closed), "rework_cost": cost([x for x in ss if x["pr"] in closed]),
             })
             in_rows.extend(ss)
-        merged_without += len({unit_of[p["n"]] for p in prs if p["merged"]} - set(mapped))
+        # solo los mergeados dentro de lo que el store cubre: desde su primer evento y dentro de --since/--until
+        merged_without += sum(1 for u in {unit_of[p["n"]] for p in prs if p["merged"]} - set(mapped)
+                              if (not lo or by_n[u]["merged"] >= lo) and (not hi or by_n[u]["merged"] < hi))
     M.save_cache(cache)
     rows.sort(key=lambda r: r["start"])
 
@@ -194,9 +203,7 @@ def build(conn, args, I):
                 "attributed_pct": round(100 * attributed / total, 1) if total else None,
                 "unattributed": part(unattributed), "no_pr": part(no_pr),
                 "unpriced_tokens": sum(x["t"].unpriced for x in entries), "merged_without_consumption": merged_without}
-    # el efecto promedia costo: un PR sin tarifa entra con 0 (su costo no se conoce) y los tokens siguen en las otras columnas
-    priced = [dict(r, cost=r["cost"] or 0.0) for r in rows]
-    return rows, M.lessons_effect(priced, M.load_lessons()), coverage
+    return rows, M.lessons_effect(rows, M.load_lessons()), coverage
 
 
 def accepted(rows):
@@ -249,7 +256,7 @@ def show(rows, acc, cov, I):
     print(f"cobertura: {pct} de los tokens ({I.n(cov['attributed_tokens'])} de {I.n(cov['total_tokens'])}) están en un PR · "
           f"sin atribuir {I.n(cov['unattributed']['tokens'])} ({I.usd(cov['unattributed']['cost_usd'])}) · "
           f"atribuido sin PR {I.n(cov['no_pr']['tokens'])} ({I.usd(cov['no_pr']['cost_usd'])}) · "
-          f"PRs mergeados sin consumo atribuido {cov['merged_without_consumption']}")
+          f"issues mergeados sin consumo atribuido (una fila por issue) {cov['merged_without_consumption']}")
     if cov["unpriced_tokens"]:
         print(f"sin tarifa (N/D, no suman al costo): {I.n(cov['unpriced_tokens'])} tokens")
 
