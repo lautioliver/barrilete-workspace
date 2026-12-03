@@ -65,7 +65,10 @@ class Parser(argparse.ArgumentParser):
 
 def _day(text):
     try:
-        return datetime.strptime(text, "%Y-%m-%d").date()
+        d = datetime.strptime(text, "%Y-%m-%d").date()
+        if not 1971 <= d.year <= 2999:   # fuera de lo que el store puede tener (y de lo que astimezone() aguanta)
+            raise ValueError(text)
+        return d
     except ValueError:
         raise argparse.ArgumentTypeError(f"fecha inválida «{text}» (AAAA-MM-DD)")
 
@@ -143,7 +146,7 @@ def where(args):
             clauses.append(f"e.{col} = ?")
             params.append(v)
     role = getattr(args, "role", None)
-    if role == NO_ROLE:
+    if role in (NO_ROLE, UNATTRIBUTED):
         clauses.append("l.role IS NULL")
     elif role is not None:
         clauses.append("l.role = ?")
@@ -283,7 +286,7 @@ def cmd_summary(conn, args):
     res = {
         "filters": filters_of(args), "events": t.events,
         "tokens": {"input": t.i, "output": t.o, "cache_read": t.cr, "cache_write": t.cw, "total": total},
-        "cost_usd": t.cost, "cost_unpriced_tokens": t.unpriced, "unpriced_models": sorted(t.models),
+        "cost_usd": t.cost_usd if t.events else 0.0, "cost_unpriced_tokens": t.unpriced, "unpriced_models": sorted(t.models),
         "coverage": {"attributed_tokens": t.attributed, "unattributed_tokens": total - t.attributed,
                      "attributed_pct": round(100 * t.attributed / total, 1) if total else None,
                      "by_quality": {k: t.quality.get(k, 0) for k in ("reported", "derived", "backfill")}},
@@ -414,6 +417,8 @@ def fork_start(path):
                 p = e.get("payload") if isinstance(e, dict) else None
                 if not isinstance(p, dict):
                     continue
+                if sid is None and e.get("type") != "session_meta":
+                    return None   # sin session_meta al principio no se sabe de quién es ni si es un fork
                 if e.get("type") == "session_meta" and sid is None:
                     sid = p.get("session_id") or p.get("id")
                     parent = p.get("forked_from_id") or p.get("parent_thread_id")
@@ -501,7 +506,12 @@ def main(argv):
     if not argv or argv[0] in ("-h", "--help", "help"):
         print(USAGE)
         return 0
+    if "-h" in argv or "--help" in argv:   # también después del subcomando
+        print(USAGE)
+        return 0
     args = build_parser().parse_args(argv)
+    if args.cmd != "doctor" and args.since and args.until and args.since > args.until:
+        Parser().error("--since es posterior a --until")
     ingest_first(args)
     conn = S.connect()
     try:
