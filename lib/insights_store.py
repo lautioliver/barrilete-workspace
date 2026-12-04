@@ -119,6 +119,28 @@ MIGRATIONS = [
             updated_at TEXT NOT NULL
         )""",
     ]),
+    (6, [
+        # #110: las marcas de cambios (un commit, un ADR, una lección aceptada) y el desenlace de cada PR (mergeado o
+        # cerrado sin merge, con su fecha), para comparar períodos desde el store o desde un export, sin red.
+        """CREATE TABLE IF NOT EXISTS insight_marks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ref TEXT NOT NULL CHECK (trim(ref) <> ''),
+            kind TEXT NOT NULL CHECK (kind IN ('commit', 'adr', 'lesson', 'other')),
+            note TEXT NOT NULL CHECK (trim(note) <> ''),
+            day TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            UNIQUE (ref, note)
+        )""",
+        """CREATE TABLE IF NOT EXISTS pr_outcomes (
+            project TEXT NOT NULL,
+            pr INTEGER NOT NULL,
+            issue INTEGER,
+            state TEXT NOT NULL CHECK (state IN ('merged', 'closed')),
+            merged_at TEXT,
+            fetched_at TEXT NOT NULL,
+            PRIMARY KEY (project, pr)
+        )""",
+    ]),
 ]
 
 _RANK = "CASE {} WHEN 'reported' THEN 3 WHEN 'derived' THEN 2 WHEN 'backfill' THEN 1 ELSE 0 END"

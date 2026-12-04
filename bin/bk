@@ -125,10 +125,16 @@ uso: bk [comando] [--dry-run]
                     PRs suma todos; los cerrados sin merge son retrabajo), rondas, desvíos y lecciones. Siempre n, la
                     cobertura y el consumo sin atribuir; p50 y p90 solo con n ≥ 20. Atribuye las sesiones nuevas tras
                     ingerir (las demás consultas no)
+  insights mark <ref> "<nota>" | marks | compare --before A..B --after C..D | --around <marca>
+                    marca un cambio (un commit, un ADR, una lección aceptada; --at AAAA-MM-DD, --kind) y compara períodos:
+                    tokens y costo ≈ API por PR mergeado con n, p50 y p90 (solo n ≥ 20; con menos, «muestra insuficiente» y
+                    ningún porcentaje), cobertura y mezcla de roles y modelos. Siempre con el aviso «correlación, no causalidad».
+                    --refresh trae los PRs de gh (--repo); --from-export ARCHIVO lo reproduce desde un export sin tocar el store;
+                    trend muestra las marcas
   insights summary|trend|breakdown|export|doctor
                     consulta el store: summary (tokens, costo ≈ API y cobertura), trend --group-by day|week (hora local),
-                    breakdown --by model|provider|role|project, export --format json|csv [--table events|links]
-                    (el backup: eventos y vínculos) y doctor (cobertura por fuente, harnesses sin ingesta, errores,
+                    breakdown --by model|provider|role|project, export --format json|csv [--table events|links|marks|pr_outcomes]
+                    (el backup: eventos, vínculos, marcas, PRs y precios) y doctor (cobertura por fuente, harnesses sin ingesta, errores,
                     conciliaciones de Codex, modelos sin tarifa, forks con acumulado). Filtros --since/--until AAAA-MM-DD
                     (días locales), --project, --provider, --model, --role (sin-atribuir); todos con --json. Ingiere lo
                     nuevo antes de consultar (con el lock tomado avisa y consulta igual); --no-ingest lo saltea.
