@@ -880,7 +880,9 @@ def account_of(AG, term, name):
         if lab.get("bk.kind") == "popup":
             import accounts as ACC
             chosen = ACC.spaces().get(name, {}).get("claude")
-            return named(chosen) if chosen and ACC.provider(chosen) == "claude" else ""
+            if not (chosen and ACC.provider(chosen) == "claude"):
+                chosen = ACC.global_of("claude")   # la de toda la máquina (panel Cuentas)
+            return named(chosen) if chosen else ""
         acct = lab.get("bk.account")
     else:
         acct = os.environ.get("BK_ACCOUNT_CLAUDE")

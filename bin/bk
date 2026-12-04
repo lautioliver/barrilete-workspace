@@ -189,7 +189,7 @@ uso: bk [comando] [--dry-run]
                     tocan tus archivos, rebasa, corre lib/checks.sh y hace el fast-forward. main no se commitea
   claims            quién está modificando qué archivo y quién espera a quién (claim/release a mano)
   account           cuentas de Claude o Codex por sesión, con las mismas conversaciones (bk account help):
-                    new <claude|codex> <nombre> · use <nombre> [--relaunch] · --account <nombre> en
+                    new <claude|codex> <nombre> · use <nombre> [--global] [--relaunch] · --account <nombre> en
                     cualquier lanzamiento
   machines sync     (con Herdr) deja en cada máquina conectada el mismo commit de bk que esta y corre bk backend
                     herdr allá; usa un worktree propio (<repo>-wt/bk-sync), sin tocar el checkout de allá.
@@ -309,7 +309,7 @@ caller_session() {
 
 # account_of <proveedor> -> la cuenta para lo que se lance desde acá (vacío: la principal)
 # Orden: bk … --account X (BK_ACCOUNT) > la del pane (la heredan los agentes) > la de la sesión de tmux o, con
-# Herdr, la del espacio del proyecto de acá (bk account use).
+# Herdr, la del espacio del proyecto de acá (bk account use) > la de toda la máquina (bk account use --global).
 account_of() {
   local prov="$1" v="" s
   if [ -n "${BK_ACCOUNT:-}" ]; then
@@ -323,6 +323,7 @@ account_of() {
     s=$(caller_session)
     [ -z "$s" ] || v=$(tmux show-options -qv -t "$s" "@bk_account_$prov" 2>/dev/null || true)
   fi
+  [ -n "$v" ] || v=$(python3 "$ACCOUNTS" global "$prov")
   [ "$v" = default ] || printf '%s' "$v"
 }
 
@@ -388,9 +389,11 @@ uso: bk account [--json]              las cuentas (● con sesión iniciada) y l
                                        también, retomando la misma conversación
                                        (con Herdr, para el espacio del proyecto de acá, con su propio
                                        proveedor: un chat de Codex vuelve con codex resume, y si la cuenta
-                                       no es de su proveedor o no hay conversación que retomar, no lo toca; es lo que hace
-                                       un clic en el panel Cuentas, el clic en la cuenta de la barra)
+                                       no es de su proveedor o no hay conversación que retomar, no lo toca)
                                        --relaunch --terminal tX (Herdr): ese chat de Claude, en su lugar
+     bk account use <nombre> --global [--relaunch --terminal tX]   para toda la máquina, en cualquier
+                                       espacio (como Orca; es lo que hace un clic en el panel Cuentas).
+                                       Con --terminal relanza ese chat si es de esa IA (Claude o Codex)
      bk account use default [claude|codex]   volver a la de siempre
      bk run|fix|review|plan|orchestrate … --account <nombre>   solo para ese lanzamiento
 EOF
@@ -423,10 +426,11 @@ account_login() {
 }
 
 account_use() {
-  local name="" relaunch=0 only="" term=""
+  local name="" relaunch=0 only="" term="" global=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --relaunch) relaunch=1 ;;
+      --global) global=1 ;;
       --terminal) term="${2:-}"; [ -n "$term" ] || die "--terminal necesita una terminal de Herdr (t7)"; shift ;;
       claude|codex) only="$1" ;;
       *) name="$1" ;;
@@ -441,6 +445,33 @@ account_use() {
     p=$(python3 "$ACCOUNTS" provider "$name"); [ -n "$p" ] || die "no existe la cuenta $name (bk account)"
     provs=("$p")
   fi
+  # --global (el panel Cuentas, como Orca): para toda la máquina. Cada espacio y cada sesión de tmux dejan de tener
+  # la suya de esa IA, así vale en todos lados. Con --terminal, relanza el chat de esa terminal si es de esa IA.
+  if [ "$global" = 1 ]; then
+    [ "$DRY" -eq 1 ] && { info "(dry-run: toda la máquina usaría la cuenta $name${term:+ y relanzaría $term})"; return 0; }
+    python3 "$ACCOUNTS" global-use "$name" ${only:+"$only"} || exit 1
+    if [ "$BACKEND" = tmux ]; then
+      local ses
+      while IFS= read -r ses; do
+        for p in "${provs[@]}"; do
+          [ "$p" = claude ] && kv=CLAUDE_CONFIG_DIR || kv=CODEX_HOME
+          tmux set-option -u -t "$ses" "@bk_account_$p" 2>/dev/null || true
+          tmux set-environment -u -t "$ses" "BK_ACCOUNT_$(upper "$p")" 2>/dev/null || true
+          tmux set-environment -u -t "$ses" "$kv" 2>/dev/null || true
+        done
+      done < <(tmux list-sessions -F '#S' 2>/dev/null || true)
+    fi
+    info "toda la máquina usa la cuenta $name ($(IFS=,; echo "${provs[*]}")): los chats y agentes que lances corren con ella"
+    if [ "$relaunch" = 1 ] && [ -n "$term" ] && [ "$BACKEND" = herdr ]; then
+      for p in "${provs[@]}"; do hd_relaunch "$term" "$name" "$p" || true; done
+    elif [ "$relaunch" = 1 ] && [ "$BACKEND" = tmux ]; then
+      s=$(caller_session)
+      [[ -z "$s" || " ${provs[*]} " != *" claude "* ]] || relaunch_chat "$s"
+    else
+      info "los chats abiertos siguen con la anterior hasta relanzarlos"
+    fi
+    return 0
+  fi
   # Herdr: la cuenta va con el espacio del proyecto de acá (no hay sesión de tmux donde anotarla)
   if [ "$BACKEND" = herdr ]; then
     s=$(project_of "$PWD")
@@ -449,7 +480,7 @@ account_use() {
     info "el espacio $s usa la cuenta $name: los agentes y chats que lances desde ahí corren con ella"
     if [ "$relaunch" = 1 ] && [ -n "$term" ]; then
       # --terminal (el panel Cuentas): ese chat, en su misma terminal; si no se puede, la cuenta cambió igual
-      [[ " ${provs[*]} " == *" claude "* ]] && { hd_relaunch "$term" "$name" || true; }
+      [[ " ${provs[*]} " == *" claude "* ]] && { hd_relaunch "$term" "$name" claude || true; }
     elif [ "$relaunch" = 1 ]; then
       hd_relaunch_chat "$s" "${provs[*]}"
     else

@@ -46,7 +46,8 @@ check_eq "$(acc list --json --space proj | jq -c 'map([.name, .provider, .logged
   "list --json --space: marca la que usa ese espacio, por IA"
 check_eq "$(acc list --json --space otro | jq -c '[.[] | select(.active) | .name + ":" + .provider]')" '["default:claude","default:codex"]' \
   "list --json --space de otro espacio: la de siempre"
-check_eq "$(acc list --json | jq -c '[.[] | select(.active)] | length')" "0" "list --json sin espacio: ninguna marcada"
+check_eq "$(acc list --json | jq -c '[.[] | select(.active) | .name + ":" + .provider]')" '["default:claude","default:codex"]' \
+  "list --json sin espacio: la de toda la máquina (sin elegir, la de siempre)"
 check_eq "$(cd "$REPO" && bk account --json | jq -r '.[] | select(.active and .provider == "claude") | .name')" "trabajo" \
   "bk account --json en Herdr: con el espacio del proyecto de acá"
 acc space-use proj default

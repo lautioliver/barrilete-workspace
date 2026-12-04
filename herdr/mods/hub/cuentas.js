@@ -1,8 +1,8 @@
 // Cuentas (clic en la cuenta de la barra de abajo): las de cada IA, con su mail y si tienen la sesión iniciada.
-// Un clic (o Enter) en una cuenta la elige para el espacio de acá (bk account use, como en alt+k): lo que lances en
-// ese espacio corre con ella, y el chat de Claude que mirás se relanza con ella en su terminal, retomando la misma
-// conversación (si no está trabajando). Cada cuenta guarda su propio login (bk account: una carpeta por cuenta), así
-// que cambiar no pide iniciar sesión de nuevo.
+// Un clic (o Enter) en una cuenta la elige para toda la máquina, como en Orca (bk account use --global): lo que lances
+// en cualquier espacio corre con ella, y si el chat que mirás es de esa IA (Claude o Codex) se relanza con ella en su
+// terminal, retomando la misma conversación (si no está trabajando). Cada cuenta guarda su propio login (bk account:
+// una carpeta por cuenta), así que cambiar no pide iniciar sesión de nuevo.
 //   Enter       usar esta cuenta (una sin sesión: hacer su login)
 //   ctrl+l      volver a hacer el login de la elegida
 //   «Agregar una cuenta…»  abre el login directo, en una terminal sobre la ventana (como Orca: sin pedir nombre)
@@ -26,7 +26,7 @@ export default class Cuentas extends Panel {
   }
 
   subtitle() {
-    return this.chat ? "un clic la elige para este espacio y relanza este chat con ella" : "un clic la elige para lo que lances en este espacio";
+    return this.chat ? "un clic la usa en toda la máquina y relanza este chat con ella" : "un clic la usa en toda la máquina";
   }
 
   async load() {
@@ -89,8 +89,9 @@ export default class Cuentas extends Panel {
   }
 
   use(cx, a) {
-    const args = ["account", "use", a.name, ...(a.name === "default" ? [a.provider] : [])];
-    if (a.provider === "claude" && this.chat) args.push("--relaunch", "--terminal", this.term);
+    const args = ["account", "use", a.name, ...(a.name === "default" ? [a.provider] : []), "--global"];
+    // bk relanza el chat de esa terminal solo si es de la misma IA (Claude o Codex)
+    if (this.chat) args.push("--relaunch", "--terminal", this.term);
     this.work(cx, "cambiando…", async () => {
       const r = await bk(args, { timeout: 30000 });
       if (r.code !== 0) throw new Error(lastLine(r.stderr) || `bk account salió con ${r.code}`);
@@ -104,7 +105,7 @@ export default class Cuentas extends Panel {
   enter(r, cx) {
     if (r.add) return this.add(r.add);
     if (!r.a.logged_in) return this.login(r.a);
-    if (r.a.active && !(r.a.provider === "claude" && this.chat)) return this.close();
+    if (r.a.active && !this.chat) return this.close();
     this.use(cx, r.a);
   }
 

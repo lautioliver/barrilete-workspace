@@ -15,6 +15,9 @@ La cuenta "default" es la de siempre (~/.claude, ~/.codex) y no tiene carpeta.
   accounts.py email [nombre]             el mail de esa cuenta (sin nombre: la de siempre de Claude)
   accounts.py space <espacio> <claude|codex>       en Herdr: la cuenta que eligió ese espacio (vacío: la de siempre)
   accounts.py space-use <espacio> <nombre> [prov]  en Herdr: elegirla para ese espacio (default: volver a la de siempre)
+  accounts.py global <claude|codex>                la cuenta de toda la máquina (vacío: la de siempre)
+  accounts.py global-use <nombre> [prov]           elegirla para toda la máquina (el panel Cuentas, como Orca): borra
+                                                   la que había elegido cada espacio para esa IA
 """
 import json
 import os
@@ -42,6 +45,8 @@ SEED_KEYS = ("projects", "mcpServers", "theme")
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,30}$")
 # Con Herdr no hay sesión de tmux donde anotar la cuenta (bk account use): va por espacio, que es el proyecto
 SPACES = os.path.join(ROOT, ".espacios.json")
+# La cuenta de toda la máquina, por IA (bk account use --global): la usa lo que no eligió otra
+GLOBAL = os.path.join(ROOT, ".global.json")
 
 
 def die(msg):
@@ -196,10 +201,10 @@ def listing(as_json, sp=""):
         got = list(ex.map(lambda r: status(r["provider"], None if r["name"] == "default" else r["dir"]), rows))
     mine = spaces().get(sp, {}) if sp else {}
     mine = mine if isinstance(mine, dict) else {}
-    using = {p: (mine.get(p) if mine.get(p) and provider(mine.get(p)) == p else "default") for p in VAR}
+    using = {p: (mine.get(p) if mine.get(p) and provider(mine.get(p)) == p else global_of(p) or "default") for p in VAR}
     for r, (logged, who) in zip(rows, got):
         r["logged_in"], r["who"], r["email"] = logged, who, email(r["name"], r["provider"])
-        r["active"] = bool(sp) and using[r["provider"]] == r["name"]
+        r["active"] = using[r["provider"]] == r["name"]
     if as_json:
         print(json.dumps(rows, ensure_ascii=False))
         return
@@ -245,6 +250,55 @@ def space_use(sp, name, only=""):
     os.replace(tmp, SPACES)
 
 
+def save_json(f, d):
+    os.makedirs(ROOT, exist_ok=True)
+    tmp = f"{f}.{os.getpid()}"
+    with open(tmp, "w") as fh:
+        json.dump(d, fh, indent=2, ensure_ascii=False)
+    os.replace(tmp, f)
+
+
+def globals_():
+    try:
+        with open(GLOBAL) as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def global_of(prov):
+    name = globals_().get(prov, "")
+    return name if isinstance(name, str) and name and provider(name) == prov else ""
+
+
+def global_use(name, only=""):
+    """La cuenta para toda la máquina. Para que valga en todos lados, cada espacio deja de tener la suya de esa IA."""
+    if name == "default":
+        provs = [only] if only else list(VAR)
+    else:
+        prov = provider(name)
+        if not prov:
+            die(f"no existe la cuenta {name} (bk account)")
+        provs = [prov]
+    g = globals_()
+    for p in provs:
+        if name == "default":
+            g.pop(p, None)
+        else:
+            g[p] = name
+    save_json(GLOBAL, g)
+    d = spaces()
+    for sp in list(d):
+        if isinstance(d[sp], dict):
+            for p in provs:
+                d[sp].pop(p, None)
+        if not d[sp]:
+            d.pop(sp)
+    if os.path.exists(SPACES):
+        save_json(SPACES, d)
+
+
 def main(argv):
     cmd = argv[0] if argv else "list"
     if cmd == "list":
@@ -265,6 +319,10 @@ def main(argv):
         space(argv[1], argv[2])
     elif cmd == "space-use" and len(argv) in (3, 4) and (len(argv) == 3 or argv[3] in VAR):
         space_use(argv[1], argv[2], argv[3] if len(argv) == 4 else "")
+    elif cmd == "global" and len(argv) == 2 and argv[1] in VAR:
+        print(global_of(argv[1]))
+    elif cmd == "global-use" and len(argv) in (2, 3) and (len(argv) == 2 or argv[2] in VAR):
+        global_use(argv[1], argv[2] if len(argv) == 3 else "")
     else:
         print(__doc__, file=sys.stderr)
         sys.exit(2)
