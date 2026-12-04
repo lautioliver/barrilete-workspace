@@ -303,7 +303,7 @@ tap_run out 0 python3 "$TMP/st2.py" mix
 J usage.py tokens,cost_usd,unpriced_models -- --json
 [ "$out" = '600000|1.0|["claude-zzz-9"]' ]; tap_check $? "el pie con tarifa en unos modelos y en otros no suma lo que tiene y lista los que no" "got '$out'"
 tap_run out 0 python3 "$ROOT/lib/usage.py"
-[[ "$out" == *'$1.00 ≈ API'* ]]; tap_check $? "bk tokens con un día parcial muestra el parcial" "got '$out'"
+[[ "$out" == *"\$1.00 ≈ API"* ]]; tap_check $? "bk tokens con un día parcial muestra el parcial" "got '$out'"
 
 # el pie de tmux (bk _footer, jq): ? si no se puede leer el store, N/D si no hay tarifa
 mkdir -p "$TMP/fbin"
