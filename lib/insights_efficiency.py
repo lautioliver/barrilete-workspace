@@ -4,9 +4,12 @@ Los tokens y el costo ≈ API salen del store de consumo (lib/insights.py), de l
 issue (attribution_links: `pr` y `issue`); ya no se leen los transcripts. El resto es lo que mostraba `bk metrics`, con las
 mismas funciones (lib/metrics.py, lib/deviations.py):
 
-  rondas    reviews publicadas en GitHub (`gh pr list`) y sesiones de review del PR
+  rondas    reviews publicadas en GitHub (guardadas en pr_outcomes por --refresh) y sesiones de review del PR
   desvíos   eventos de `bk learn` de esas sesiones, y los `contract_*` de su issue
   lecciones PRs empezados antes y después de aceptar cada lección (vault agents/lessons)
+
+Los PRs salen de pr_outcomes, la misma tabla y la misma unidad (I.pr_unit_key) que `bk insights compare`; `--refresh` y `--repo`
+significan lo mismo en las dos (lib/insights.py). Ya no se lee ni se escribe la caché de gh de lib/metrics.py.
 
 La unidad es el PR (decisión 5): un issue con varios PRs es una sola fila, la del último PR mergeado (o, sin ninguno, el último),
 que suma las sesiones, las reviews y los desvíos de todos; los PRs cerrados sin merge del issue son retrabajo (`rework_prs`,
@@ -14,7 +17,6 @@ y `rework_cost` con lo que costaron las sesiones atadas directo a ellos). Una se
 atada a un PR, a la fila de ese PR. Lo que no llega a un PR no se pierde: sale como consumo sin atribuir (sin vínculo) o
 atribuido sin PR (un issue que todavía no tiene PR en GitHub). p50 y p90 (rango más cercano) solo con n ≥ 20 PRs mergeados.
 """
-import glob
 import json
 import os
 import re
@@ -33,15 +35,6 @@ def percentile(values, p):
     """Rango más cercano: el valor en la posición ceil(p/100 · n) de los ordenados."""
     v = sorted(values)
     return v[max(-(-p * len(v) // 100) - 1, 0)]
-
-
-def slug_for(name, cache):
-    """owner/repo de GitHub del proyecto `name` (la carpeta ~/<name> o un workspace de Orca)."""
-    memo = cache.setdefault("project_slug", {})
-    if name not in memo:
-        paths = [os.path.expanduser(f"~/{name}")] + glob.glob(os.path.expanduser(f"~/orca/workspaces/*/{name}"))
-        memo[name] = next((s for s in (M.slug_of(p, cache) for p in paths if os.path.isdir(p)) if s), None)
-    return memo[name]
 
 
 def anchor(prs):
@@ -68,17 +61,15 @@ def load_entries(conn, args, I):
     return out
 
 
-def contract_events(events, slug_of_project, cache):
-    """Bloqueantes/escaladas del contrato: los registra el orquestador, no la sesión del PR → por «issue N» del repo."""
+def contract_events(events, in_scope):
+    """Bloqueantes/escaladas del contrato: los registra el orquestador, no la sesión del PR → por «issue N» del proyecto."""
     out = defaultdict(list)
     for evs in events.values():
         for e in evs:
             m = re.match(r"issue (\d+):", e.get("detail", ""))
-            if not (e.get("type", "").startswith("contract_") and m):
-                continue
-            slug = slug_of_project(e.get("project", ""))
-            if slug:
-                out[(slug, int(m.group(1)))].append(e)
+            project = (e.get("project") or "").split("#")[0]
+            if e.get("type", "").startswith("contract_") and m and project and in_scope(project):
+                out[(project, int(m.group(1)))].append(e)
     return out
 
 
@@ -90,62 +81,51 @@ def money(xs):
     return round(float(sum(x["t"].cost for x in xs)), 2)
 
 
+def load_prs(conn, args, I, memo):
+    """Los PRs de pr_outcomes por proyecto, con --repo aplicado: la misma fuente y la misma unidad que bk insights compare."""
+    out = defaultdict(list)
+    q = "SELECT project, pr, issue, state, merged_at, title, created_at, reviews, blockers FROM pr_outcomes ORDER BY project, pr"
+    for project, n, issue, state, merged, title, created, reviews, blockers in conn.execute(q):
+        if args.repo and not I.repo_match(project, args.repo, memo):
+            continue
+        try:
+            bl = json.loads(blockers) if blockers else []
+        except ValueError:
+            bl = []
+        out[project].append({"n": n, "issue": issue, "state": state.upper(), "merged": merged, "title": title or "",
+                             "created": created or "", "reviews": reviews or 0, "blockers": bl, "has_reviews": reviews is not None})
+    return out
+
+
 def build(conn, args, I):
     """(filas por PR, efecto de las lecciones, cobertura)."""
-    cache = M.load_cache()
+    memo = {}
     entries = load_entries(conn, args, I)
     events = M.load_events()
-    memo = {}
-
-    def slug_of_project(project):
-        name = project.split("#")[0]
-        if name in ("", "?"):
-            return None
-        if name not in memo:
-            memo[name] = slug_for(name, cache)
-        return memo[name]
-
-    def in_repo(project):
-        """--repo R: R es el nombre del repo de GitHub (o su owner/repo) o el de la carpeta del proyecto."""
-        slug = slug_of_project(project)
-        return project.split("#")[0] == args.repo or (slug is not None and args.repo in (slug, slug.split("/")[1]))
-
     if args.repo:
-        entries = [x for x in entries if in_repo(x["project"])]
-    contract = contract_events(events, slug_of_project, cache)
-    by_slug = defaultdict(list)
+        entries = [x for x in entries if I.repo_match(x["project"], args.repo, memo)]
+    prs_of = load_prs(conn, args, I, memo)
+    contract = contract_events(events, lambda project: not args.repo or I.repo_match(project, args.repo, memo))
+    by_project = defaultdict(list)
     no_pr, unattributed = [], []
     for x in entries:
         if not x["attributed"]:
             unattributed.append(x)
-        elif slug_of_project(x["project"]):
-            by_slug[slug_of_project(x["project"])].append(x)
+        elif I.base_project(x["project"]) in prs_of:
+            by_project[I.base_project(x["project"])].append(x)
         else:
             no_pr.append(x)
     rows, in_rows, merged_without = [], [], 0
     first = conn.execute("SELECT MIN(occurred_at) FROM usage_events").fetchone()[0]
     lo = max(filter(None, [first, args.since and I.local_start(args.since)]), default=None)
     hi = args.until and I.local_start(args.until + timedelta(days=1))
-    for slug, xs in by_slug.items():
-        name = slug.split("/")[1]
-        prs = M.gh_prs(slug, cache)
-        if not prs:
-            no_pr.extend(xs)
-            continue
+    for project, prs in prs_of.items():
+        xs = by_project.get(project, [])
         by_n = {p["n"]: p for p in prs}
-        issue_prs = defaultdict(list)       # issue -> PRs que lo cierran o salen de su rama
-        primary = {}                        # PR -> su issue (el que cierra; sin ninguno, el de su rama)
+        members = defaultdict(list)         # la unidad (issue con todos sus PRs, o el PR solo) -> sus PRs
         for p in prs:
-            m = M.BRANCH.match(p["branch"])
-            issues = list(p["issues"]) + ([int(m.group(1))] if m else [])
-            for i in set(issues):
-                issue_prs[i].append(p)
-            if issues:
-                primary[p["n"]] = issues[0]
-        unit_of = {}                        # PR -> el PR de su fila
-        for p in prs:
-            i = primary.get(p["n"])
-            unit_of[p["n"]] = anchor(issue_prs[i] if i is not None else [p])["n"]
+            members[I.pr_unit_key(project, p["issue"], p["n"])].append(p)
+        unit_of = {p["n"]: anchor(members[I.pr_unit_key(project, p["issue"], p["n"])])["n"] for p in prs}   # PR -> el PR de su fila
         group = defaultdict(list)
         for p in prs:
             group[unit_of[p["n"]]].append(p)
@@ -154,11 +134,8 @@ def build(conn, args, I):
             u = None
             if x["pr"] in by_n:
                 u = unit_of[x["pr"]]
-            elif x["issue"] is not None:
-                if issue_prs.get(x["issue"]):
-                    u = unit_of[anchor(issue_prs[x["issue"]])["n"]]
-                elif x["issue"] in by_n:
-                    u = unit_of[x["issue"]]   # una rama «N-…» donde N es el número de un PR
+            elif x["issue"] is not None and (project, "issue", x["issue"]) in members:
+                u = unit_of[anchor(members[(project, "issue", x["issue"])])["n"]]
             if u is None:
                 no_pr.append(x)
             else:
@@ -167,14 +144,14 @@ def build(conn, args, I):
             ps, a = group[u], by_n[u]
             sids = {x["sid"] for x in ss if x["sid"]}
             ev = [e for sid in sids for e in events.get(sid[:8], []) if not e.get("type", "").startswith("contract_")]
-            issues = {i for p in ps for i in p["issues"]} | {x[k] for x in ss for k in ("issue", "pr") if x[k] is not None}
-            ev += [e for i in issues for e in contract.get((slug, i), [])]
-            closed = {p["n"] for p in ps if p["state"] == "CLOSED" and not p["merged"]}
+            issues = {p["issue"] for p in ps if p["issue"] is not None} | {x[k] for x in ss for k in ("issue", "pr") if x[k] is not None}
+            ev += [e for i in issues for e in contract.get((project, i), [])]
+            closed = {p["n"] for p in ps if p["state"] == "CLOSED"}
             review = [x for x in ss if x["role"] == "review"]
             starts = [x["start"] for x in ss if x["start"]]
             cost = money
             rows.append({
-                "repo": name, "pr": u, "prs": sorted(p["n"] for p in ps), "issue": primary.get(u),
+                "repo": project, "pr": u, "prs": sorted(p["n"] for p in ps), "issue": a["issue"],
                 "title": a["title"], "state": a["state"], "start": min(starts) if starts else a["created"], "merged": a["merged"],
                 "cost": cost(ss), "cost_review": cost(review), "cost_impl": cost([x for x in ss if x["role"] != "review"]),
                 "tokens": sum(x["t"].tokens for x in ss), "unpriced_tokens": sum(x["t"].unpriced for x in ss),
@@ -184,8 +161,9 @@ def build(conn, args, I):
                 "deviations": len(ev),
                 # bloq = TOTAL de bloqueantes de todas las reviews publicadas en GitHub de los PRs del issue (la misma fuente
                 # que «en GH»): uno que sigue abierto y se repite en la ronda siguiente cuenta de nuevo, porque costó otra ronda
-                "blockers": sum(b or 0 for p in ps for b in p.get("blockers") or []),
-                "blockers_unparsed": sum(1 for p in ps for b in p.get("blockers") or [] if b is None),
+                "blockers": sum(b or 0 for p in ps for b in p["blockers"]),
+                "blockers_unparsed": sum(1 for p in ps for b in p["blockers"] if b is None),
+                "reviews_unknown": sum(1 for p in ps if not p["has_reviews"]),   # PRs guardados antes de la migración 7: sin reviews hasta el próximo --refresh
                 "rework_prs": len(closed), "rework_cost": cost([x for x in ss if x["pr"] in closed]),
             })
             in_rows.extend(ss)
@@ -262,6 +240,12 @@ def show(rows, acc, cov, I):
 
 def run(conn, args, I):
     rows, effect, cov = build(conn, args, I)
+    hint = I.sample_hint(conn, args) if not rows else None
+    if hint:
+        print(f"bk insights: {hint}", file=sys.stderr)
+    stale = sum(r["reviews_unknown"] for r in rows)
+    if stale:
+        print(f"bk insights: {stale} PRs se guardaron sin sus reviews (antes de la migración 7): corré efficiency --refresh para traerlas", file=sys.stderr)
     acc = accepted(rows)
     if args.json:
         json.dump({"unit": "pr", "filters": I.filters_of(args), "prs": rows, "lessons": effect, "accepted": acc,

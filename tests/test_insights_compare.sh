@@ -401,7 +401,7 @@ C rc -- compare --around abc1234 --window 0 --no-ingest
 C rc -- compare "${BA[@]}" --window 5 --no-ingest
 [ "$out" = "rc=2 stdout=no uso=si traceback=no" ]; tap_check $? "compare --window sin --around: error de uso" "got '$out'"
 C rc -- compare "${BA[@]}" --repo o/r --no-ingest
-[ "$out" = "rc=2 stdout=no uso=si traceback=no" ]; tap_check $? "compare --repo sin --refresh: error de uso" "got '$out'"
+[ "$out" = "rc=0 stdout=si uso=no traceback=no" ]; tap_check $? "compare --repo sin --refresh: filtra por ese repo (como efficiency), no es un error" "got '$out'"
 C rc -- compare --no-ingest
 [ "$out" = "rc=2 stdout=no uso=si traceback=no" ]; tap_check $? "compare sin períodos: error de uso" "got '$out'"
 C rc -- compare --before 2026-11-01..2026-11-20 --after 2026-11-10..2026-11-30 --no-ingest
@@ -462,25 +462,25 @@ export FAKE_GH_JSON="$TMP/prs.json"
 tap_run out 0 python3 "$TMP/jc.py" rc -- compare "${BA[@]}" --refresh --repo o/r --project p --json
 [[ "$out" == "rc=0 "* ]]; tap_check $? "compare --refresh: trae los PRs de gh y consulta" "got '$out'"
 C ".pr_outcomes[*].pr" -- export --format json --no-ingest
-[ "$out" = "7,8" ]; tap_check $? "compare --refresh: guarda los PRs mergeados y los cerrados, no los abiertos" "got '$out'"
+[ "$out" = "7,8,9" ]; tap_check $? "compare --refresh: guarda los PRs mergeados, los cerrados y los abiertos (efficiency muestra los abiertos)" "got '$out'"
 C ".pr_outcomes[*].state" -- export --format json --no-ingest
-[ "$out" = "merged,closed" ]; tap_check $? "compare --refresh: el estado de cada PR" "got '$out'"
+[ "$out" = "merged,closed,open" ]; tap_check $? "compare --refresh: el estado de cada PR" "got '$out'"
 C ".pr_outcomes[*].issue" -- export --format json --no-ingest
-[ "$out" = "70,None" ]; tap_check $? "compare --refresh: el issue que cierra el PR; sin issue, null" "got '$out'"
+[ "$out" = "70,None,None" ]; tap_check $? "compare --refresh: el issue que cierra el PR; sin issue, null" "got '$out'"
 C ".pr_outcomes[0].merged_at" -- export --format json --no-ingest
 [ "$out" = "2026-11-20T15:00:00Z" ]; tap_check $? "compare --refresh: la fecha de merge" "got '$out'"
 tap_run ghlog 0 python3 "$TMP/cat.py" "$FAKE_GH_LOG"
 [[ "$ghlog" == *"--repo o/r"* ]]; tap_check $? "compare --refresh: pide los PRs del repo dado a gh" "got '$ghlog'"
 tap_run out 0 python3 "$TMP/jc.py" rc -- compare "${BA[@]}" --refresh --repo o/r --project p --json
 tap_run out 0 python3 "$TMP/jc.py" ".pr_outcomes[*].pr" -- export --format json --no-ingest
-[ "$out" = "7,8" ]; tap_check $? "compare --refresh dos veces no duplica los PRs" "got '$out'"
+[ "$out" = "7,8,9" ]; tap_check $? "compare --refresh dos veces no duplica los PRs" "got '$out'"
 rm -f "$FAKE_GH_JSON"
 C rc -- compare "${BA[@]}" --refresh --repo o/r --project p --json --no-ingest
 [ "$out" = "rc=0 stdout=si uso=no traceback=no" ]; tap_check $? "compare --refresh con gh caído: avisa y consulta con lo que hay" "got '$out'"
 C warn:"no pude traer" -- compare "${BA[@]}" --refresh --repo o/r --project p --json --no-ingest
 [ "$out" = "si" ]; tap_check $? "compare --refresh con gh caído: lo dice por stderr" "got '$out'"
 C ".pr_outcomes[*].pr" -- export --format json --no-ingest
-[ "$out" = "7,8" ]; tap_check $? "compare --refresh con gh caído: no borra lo que ya estaba" "got '$out'"
+[ "$out" = "7,8,9" ]; tap_check $? "compare --refresh con gh caído: no borra lo que ya estaba" "got '$out'"
 scen gh2
 cat >"$TMP/many.py" <<'PY'
 import json, os

@@ -10,7 +10,7 @@ salen del store de consumo (lib/insights.py) y ya no de los transcripts. Acá qu
   lessons_effect  PRs empezados antes y después de aceptar cada lección
   repo_of, slug_of, BRANCH  la raíz del repo de un cwd, su owner/repo de GitHub y la regla de rama <algo>/N-…
 
-Sin caché en disco (#111): cada corrida le pregunta a gh. El `cache` que se pasa es la memoria de esa corrida.
+Cache: ~/.cache/bk/metrics.json (efficiency ya no la usa, #136; borrarla va con #111)
 """
 import glob
 import json

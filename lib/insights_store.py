@@ -141,6 +141,27 @@ MIGRATIONS = [
             PRIMARY KEY (project, pr)
         )""",
     ]),
+    # 7 (#136): pr_outcomes guarda también lo que efficiency muestra de cada PR (título, inicio, rondas de review y sus
+    # bloqueantes, en JSON) y deja pasar los PRs abiertos. SQLite no cambia un CHECK: la tabla se rehace y se copia.
+    (7, [
+        """CREATE TABLE pr_outcomes_v7 (
+            project TEXT NOT NULL,
+            pr INTEGER NOT NULL,
+            issue INTEGER,
+            state TEXT NOT NULL CHECK (state IN ('merged', 'closed', 'open')),
+            merged_at TEXT,
+            fetched_at TEXT NOT NULL,
+            title TEXT,
+            created_at TEXT,
+            reviews INTEGER,
+            blockers TEXT,
+            PRIMARY KEY (project, pr)
+        )""",
+        "INSERT INTO pr_outcomes_v7 (project, pr, issue, state, merged_at, fetched_at) "
+        "SELECT project, pr, issue, state, merged_at, fetched_at FROM pr_outcomes",
+        "DROP TABLE pr_outcomes",
+        "ALTER TABLE pr_outcomes_v7 RENAME TO pr_outcomes",
+    ]),
 ]
 
 _RANK = "CASE {} WHEN 'reported' THEN 3 WHEN 'derived' THEN 2 WHEN 'backfill' THEN 1 ELSE 0 END"

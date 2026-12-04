@@ -122,6 +122,14 @@ with c:
             ev(s, f"proj#{100 + k}", (k + 1) * 250000, f"2026-11-{1 + k % 28:02d}T12:00:00.000Z")
             link(s, f"proj#{100 + k}", "implement", 100 + k, None)
             prs.append(pr(500 + k, 100 + k, "MERGED", "2026-11-30T00:00:00Z", 1))
+# los PRs en pr_outcomes (de donde los lee efficiency, #136) y el mismo JSON en el gh falso, que sirve a --refresh
+with c:
+    for p in prs:
+        state = {"MERGED": "merged", "CLOSED": "closed", "OPEN": "open"}[p["state"]]
+        issues = [i["number"] for i in p["closingIssuesReferences"]]
+        c.execute("INSERT INTO pr_outcomes (project, pr, issue, state, merged_at, fetched_at, title, created_at, reviews, blockers) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                  ("proj", p["number"], issues[0] if issues else None, state, p["mergedAt"], "2026-12-01T00:00:00Z", p["title"], p["createdAt"],
+                   len(p["reviews"]), json.dumps([None] * len(p["reviews"]))))
 open(os.environ["GH_PRS"], "w").write(json.dumps(prs))
 open(os.path.join(os.environ["BK_VAULT"], "agents", "data", "events-test.jsonl"), "w").write("".join(json.dumps(e) + "\n" for e in events))
 PY
