@@ -88,6 +88,8 @@ def load_prs(conn, args, I, memo):
     for project, n, issue, state, merged, title, created, reviews, blockers in conn.execute(q):
         if args.repo and not I.repo_match(project, args.repo, memo):
             continue
+        if args.project and I.base_project(args.project) != project:
+            continue
         try:
             bl = json.loads(blockers) if blockers else []
         except ValueError:

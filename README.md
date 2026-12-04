@@ -731,6 +731,8 @@ Dos opciones con el mismo sentido en las dos consultas:
   proyecto (en `compare` equivale a `--project` con el proyecto de ese repo; con `--refresh`, `--project` es el nombre con que se
   guardan sus PRs). El proyecto de una sesión (`repo#n` o `repo`) tiene que llamarse como el del PR guardado.
 
+Los PRs que no cierran su issue (sin `Closes #n`) son su propia unidad: ya no se unen al issue por el nombre de la rama, como hacía `efficiency` con `gh`; las sesiones atadas a ese issue quedan como atribuidas sin PR. Tras actualizar, el store tiene que traer los PRs con `--refresh` (sin él `efficiency` no usa la red y avisa por stderr si no hay).
+
 Un store anterior a la migración 7 guarda los PRs sin título ni reviews: `efficiency` avisa y los completa con `--refresh`.
 
 Migraciones del store, en orden: 1 (eventos y fuentes), 2 (un solo formato de `occurred_at`), 3 (`attribution_links`), 4

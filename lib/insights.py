@@ -990,7 +990,7 @@ def refresh_prs(conn, args):
                              p.get("mergedAt") if state == "merged" else None, S._now(),
                              str(p.get("title") or ""), p.get("createdAt"), len(reviews),
                              json.dumps([review_blockers(x.get("body")) for x in reviews])))
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as ex:
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError, subprocess.SubprocessError) as ex:
             print(f"bk insights: no pude traer los PRs de {repo} de gh ({ex}): consulto lo que ya está en el store", file=sys.stderr)
             continue
         with conn:
