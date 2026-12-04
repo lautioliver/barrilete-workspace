@@ -232,6 +232,10 @@ def summarize_rows(rows):
     }
 
 
+class NoEventsToday(Exception):
+    """El store se leyó bien y no tiene eventos de hoy: sin consumo es cero de verdad (no un KeyError escondido)."""
+
+
 def summarize_store(readonly=False):
     """El resumen de hoy desde el store de Insights (ADR-004, decisión 1): el mismo que summarize(), sin releer los
     transcripts. No ingiere: de eso se ocupa quien lo pide (main, para una persona). readonly (el pie): solo lectura,
@@ -245,7 +249,7 @@ def summarize_store(readonly=False):
     finally:
         conn.close()
     if readonly and not groups:
-        raise LookupError("el store no tiene eventos de hoy")
+        raise NoEventsToday("el store no tiene eventos de hoy")
     by = {}
     for (_day, model, proj), g in groups.items():   # un solo día: se junta por (modelo, proyecto)
         row = by.setdefault((model, proj), dict.fromkeys(("n", "in", "out", "cw5", "cw1h", "cr"), 0))
@@ -274,7 +278,7 @@ def main():
         prices.READ_TIMEOUT = 0.5   # el pie no espera un store tomado: ni para los tokens ni para las tarifas
         try:
             s = {**summarize_store(readonly=True), "error": None}
-        except LookupError:   # el store se leyó y no tiene eventos de hoy: sin consumo es cero de verdad
+        except NoEventsToday:   # el store se leyó y no tiene eventos de hoy: sin consumo es cero de verdad
             s = {**summarize_rows([]), "error": None}
         except Exception as e:   # sin store, tomado, de otro schema o roto: sin cuentas de reserva, no se sabe (N/D)
             s = {"date": date.today().isoformat(), "tokens": None, "messages": None, "breakdown": None, "cost_usd": None,
