@@ -166,7 +166,7 @@ r = subprocess.run([sys.executable, '$ROOT/lib/usage.py', '--json'], capture_out
 print(round(time.time() - t, 1), json.loads(r.stdout)['tokens'])"
 wait "$holder"
 secs=${out% *}; tokens=${out#* }
-[ "$tokens" = "0" ]; tap_check $? "el pie con el store tomado por una ingesta dice cero y no espera" "got '$tokens'"
+[ "$tokens" = "None" ]; tap_check $? "el pie con el store tomado por una ingesta dice N/D (null) y no espera" "got '$tokens'"
 [ "${secs%.*}" -lt 2 ]; tap_check $? "el pie con el store tomado responde en menos de 2 s" "tardó $secs s"
 # ---- bk tokens: un mensaje repetido, el sintético y el subagente ----
 scen t5
@@ -227,27 +227,39 @@ tap_check $r "bk stats ya no escribe stats.json"
 scen n3
 tap_run out 0 python3 "$TMP/tr.py"
 tap_run out 0 python3 -c "import sys; sys.path.insert(0, '$ROOT/lib'); import insights_store as S; S.connect().close()"
-J usage.py tokens -- --json
-[ "$out" = "0" ]; tap_check $? "el pie con el store vacío dice cero: ya no escanea los transcripts" "got '$out'"
+J usage.py tokens,error -- --json
+[ "$out" = "0|None" ]; tap_check $? "el pie con el store vacío dice cero sin error: ya no escanea los transcripts" "got '$out'"
 scen n4
 tap_run out 0 python3 "$TMP/tr.py"
-J usage.py tokens -- --json
-[ "$out" = "0" ]; tap_check $? "el pie con el store ausente dice cero" "got '$out'"
+J usage.py tokens,cost_usd -- --json
+[ "$out" = "None|None" ]; tap_check $? "el pie con el store ausente dice null, no cero" "got '$out'"
+J usage.py error -- --json
+[ "$out" != "nojson" ] && [ "$out" != "None" ]; tap_check $? "el pie con el store ausente dice por qué en error" "got '$out'"
+r=0; [ ! -e "$HOME/.cache/barrilete/usage-$TODAY.json" ] || r=1
+tap_check $r "el pie con el store ausente no escribe usage-<fecha>.json"
 r=0; [ ! -e "$XDG_STATE_HOME/bk/insights" ] || r=1
 tap_check $r "el pie con el store ausente no crea el store"
 scen n5
 tap_run out 0 python3 "$TMP/tr.py"
 mkdir -p "$XDG_STATE_HOME/bk/insights"; echo "esto no es sqlite" >"$XDG_STATE_HOME/bk/insights/usage.db"
-J usage.py tokens -- --json
-[ "$out" = "0" ]; tap_check $? "el pie con el store roto dice cero" "got '$out'"
+J usage.py tokens,cost_usd -- --json
+[ "$out" = "None|None" ]; tap_check $? "el pie con el store roto dice null, no cero" "got '$out'"
+J usage.py error -- --json
+[ "$out" != "nojson" ] && [ "$out" != "None" ]; tap_check $? "el pie con el store roto dice por qué en error" "got '$out'"
+r=0; [ ! -e "$HOME/.cache/barrilete/usage-$TODAY.json" ] || r=1
+tap_check $r "el pie con el store roto no escribe usage-<fecha>.json"
 scen n6
 tap_run out 0 python3 "$TMP/tr.py"
 tap_run out 0 python3 "$TMP/st.py"
 tap_run out 0 python3 -c "
 import os, sqlite3
 sqlite3.connect(os.path.join(os.environ['XDG_STATE_HOME'], 'bk', 'insights', 'usage.db')).execute(\"INSERT INTO schema_version VALUES (999, 'x')\").connection.commit()"
-J usage.py tokens -- --json
-[ "$out" = "0" ]; tap_check $? "el pie con un store de un schema más nuevo dice cero" "got '$out'"
+J usage.py tokens,cost_usd -- --json
+[ "$out" = "None|None" ]; tap_check $? "el pie con un store de un schema más nuevo dice null, no cero" "got '$out'"
+J usage.py error -- --json
+[ "$out" != "nojson" ] && [ "$out" != "None" ]; tap_check $? "el pie con un store de un schema más nuevo dice por qué en error" "got '$out'"
+r=0; [ ! -e "$HOME/.cache/barrilete/usage-$TODAY.json" ] || r=1
+tap_check $r "el pie con un store de un schema más nuevo no escribe usage-<fecha>.json"
 scen n7
 tap_run out 0 python3 "$TMP/tr.py"
 mkdir -p "$XDG_STATE_HOME/bk/insights"; echo "esto no es sqlite" >"$XDG_STATE_HOME/bk/insights/usage.db"
