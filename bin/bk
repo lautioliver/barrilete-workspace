@@ -96,6 +96,8 @@ uso: bk [comando] [--dry-run]
                     (c o bk monitor --clear limpian los desvíos: lo anterior no vuelve aunque relea los transcripts)
   stats             estadísticas de uso: actividad, modelos, rachas, costo (alt+u; con Herdr, alt+u abre su panel)
   chat [--rama N]   otro chat del proyecto, como un workspace más (alt+N); con --rama, en su worktree y rama chat/N
+  wa [on|off|status|test|log|key|setup <id> <número>]
+                       avisos por WhatsApp (Kapso) cuando un agente espera permiso, termina o falla
   sound [on|off|test]  sonidos de los agentes: terminó (Glass), pregunta (Ping), permiso (Purr), error (Basso)
   mode <rol>        cómo lo lanza el orquestador: main, bk (ventana propia) o sub (subagente)
   profile [nombre]  perfiles de modelos (normal, barato, a-fondo…): un provider/modelo por rol, para todos los
@@ -1734,6 +1736,46 @@ ls_agents() {
   | { printf 'VENTANA\tMÁQUINA\tPROYECTO\tREF\tROL\tMODELO\tESTADO\tHACE\n'; cat; } | column -t -s $'\t'
 }
 
+# bk wa [on|off|status|test|log|key|setup <phone_number_id> <tu número>]: avisos de los agentes por WhatsApp
+# (Kapso, lib/wa_notify.py). Corre suelto de la terminal con nohup; el PID queda en ~/.cache/bk/wa_notify.pid.
+cmd_wa() {
+  local py="$WS/lib/wa_notify.py" pidf="$HOME/.cache/bk/wa_notify.pid" logf="$HOME/.cache/bk/wa_notify.log"
+  local cfg="${WA_CONFIG:-$HOME/.config/bk/whatsapp.json}" pid=""
+  pid=$(cat "$pidf" 2>/dev/null || true)
+  # El PID es nuestro solo si ese proceso sigue siendo wa_notify.py (un PID viejo puede ser otro programa)
+  if [ -n "$pid" ] && ! ps -p "$pid" -o command= 2>/dev/null | grep -q 'wa_notify\.py run'; then pid=""; fi
+  case "${1:-status}" in
+    on)     [ -z "$pid" ] || { info "ya está corriendo (PID $pid)"; return 0; }
+            python3 "$py" check >/dev/null || { python3 "$py" check; return 1; }
+            mkdir -p "$(dirname "$pidf")"
+            nohup python3 "$py" run >>"$logf" 2>&1 &
+            echo $! >"$pidf"; disown 2>/dev/null || true
+            info "avisos por WhatsApp prendidos (PID $!, log: bk wa log)" ;;
+    off)    [ -n "$pid" ] || { info "no estaba corriendo"; rm -f "$pidf"; return 0; }
+            kill "$pid" && rm -f "$pidf" && info "avisos por WhatsApp apagados" ;;
+    status) python3 "$py" check || true
+            if [ -n "$pid" ]; then echo "corriendo (PID $pid)"; else echo "apagado"; fi ;;
+    test)   python3 "$py" test ;;
+    log)    tail -n "${2:-20}" "$logf" 2>/dev/null || echo "sin log todavía" ;;
+    key)    # security pregunta la clave dos veces (no queda en el historial ni en ps)
+            security add-generic-password -U -s bk-kapso -a "$USER" -w && info "clave guardada en el llavero (bk-kapso)" ;;
+    setup)  [ -n "${2:-}" ] && [ -n "${3:-}" ] || die "bk wa setup <phone_number_id> <tu número con código de país>"
+            mkdir -p "$(dirname "$cfg")"
+            python3 - "$cfg" "$2" "$3" <<'PY'
+import json, sys
+path, pnid, to = sys.argv[1:]
+try:
+    cfg = json.load(open(path))
+except (OSError, ValueError):
+    cfg = {}
+cfg.update(phone_number_id=pnid, to="".join(c for c in to if c.isdigit()))
+json.dump(cfg, open(path, "w"), indent=2)
+PY
+            info "guardado en $cfg" ;;
+    *) die "bk wa [on|off|status|test|log|key|setup <phone_number_id> <número>]" ;;
+  esac
+}
+
 # bk sound [on|off|test|status]: un sonido por tipo de pedido de los agentes (lo toca el hook de estado)
 cmd_sound() {
   local f="$HOME/.config/bk/sound"
@@ -2200,6 +2242,7 @@ case "${1:-}" in
   term|t)      shift; ws_term "${1:-$PWD}" ;;
   sub)         shift; exec python3 "$WS/lib/subwatch.py" "$@" ;;
   _botenv)     shift; env=(); bot_env "${1:?}" >/dev/null 2>&1; for kv in "${env[@]+"${env[@]}"}"; do [ "$kv" = -e ] || printf '%s\n' "$kv"; done ;;
+  wa|whatsapp) shift; cmd_wa "$@" ;;
   sound)       shift; cmd_sound "${1:-status}" ;;
   context)     shift; cmd_context "$@" ;;
   name)        shift; cmd_name "$@" ;;
