@@ -43,7 +43,7 @@ principal si la carpeta es un worktree. Agentes, chats y espacios salen siempre 
                            o más}: el promedio por PR mergeado de las filas de efficiency --unit pr; cost_avg es null si
                            ningún PR tiene tarifa), unwired (los harnesses en uso que no se ingieren, de doctor) y
                            unpriced (los modelos sin tarifa, N/D). state: "empty" si el store no tiene eventos (con esos
-                           filtros). errors: lo que no se pudo leer (efficiency sin gh, doctor) sin tirar la pestaña.
+                           filtros). errors: lo que no se pudo leer (efficiency, doctor) sin tirar la pestaña.
                            No ingiere: lee lo que ya está en el store; --fresh ingiere (y atribuye) antes y no mira lo
                            guardado (60 s por combinación de filtros)
   projects [--fresh]       {items: [{name, path, open}]}  los proyectos de bk new: primero los de los espacios de
@@ -653,7 +653,7 @@ def insights(args):
         t = 180 if fresh else 60
         # El primero solo (crea el store si falta, y con --fresh ingiere y atribuye); el resto, a la vez
         errors = []
-        if fresh:   # ingiere y atribuye; si efficiency falla (sin gh) la pestaña sigue, pero el store ya se ingirió o no
+        if fresh:   # ingiere y atribuye; si efficiency falla la pestaña sigue, pero el store ya se ingirió o no
             try:
                 first = ("efficiency", insights_run(["efficiency", "--unit", "pr"], flags, t, ingest=True))
             except Fail as e:

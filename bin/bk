@@ -110,7 +110,7 @@ uso: bk [comando] [--dry-run]
   models [provider] los modelos que se pueden elegir (codex sale de su CLI; claude y gemini de models.yml)
   sub [transcript]  ver en vivo un subagente (sin argumento: elegir de los vivos); clic en └ de la tira
   term [dir]        terminal rápida del proyecto, persistente (alt+x la muestra y la esconde)
-  metrics [--json] [--repo R] [--refresh]   (--refresh se acepta y no hace nada: no hay caché de PRs)
+  metrics [--json] [--repo R] [--refresh]
                     alias de insights efficiency --unit pr (mismas opciones): por PR mergeado, tokens y costo ≈ API del
                     store, rondas de review, desvíos (bk learn) y lecciones. Ingiere y atribuye lo nuevo antes (--no-ingest lo saltea).
                     --repo R: el nombre del repo de GitHub, OWNER/REPO o el de la carpeta; --refresh trae los PRs de gh al store (como compare)
