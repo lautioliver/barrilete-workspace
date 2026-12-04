@@ -99,5 +99,23 @@ check_eq "$(log | grep -c '^hc send') $(has "$out" "conversación")" "0 si" "Cod
 check_eq "$(grep -c '"--global"' "$ROOT/herdr/mods/hub/cuentas.js")" "1" "el panel Cuentas elige la cuenta para toda la máquina"
 check_eq "$(grep -c 'a.provider === "claude" && this.chat' "$ROOT/herdr/mods/hub/cuentas.js")" "0" "el panel relanza también chats de Codex"
 
+# «Agregar una cuenta…» y el login abren bk en una terminal sobre la ventana (termPopup(panel, nombre, cmd, carpeta, tamaño))
+got=$(node --input-type=module - "$ROOT" <<'JS' 2>&1
+import fs from 'node:fs';
+const src = fs.readFileSync(`${process.argv[2]}/herdr/mods/hub/cuentas.js`, 'utf8')
+  .replace(/^import .*;$/gm, '').replace('export default class', 'return class');
+const pops = [];
+const Cuentas = new Function('div', 'h_flex', 'focused', 'agents', 'notify', 'Panel', 'rank', 'bk', 'lit', 'pill', 'termPopup',
+  'bin', 'lastLine', 'clean', 'cwd', src)(
+  null, null, () => null, () => [], () => {}, class { close() { this.closed = (this.closed || 0) + 1; } }, () => [],
+  async () => ({}), null, null, (...a) => { pops.push(a); a[0]?.close(); }, () => '/repo/bin/bk', (s) => s, (s) => s, () => '/proj');
+const c = new Cuentas();
+c.add('claude'); c.login({ name: 'default', provider: 'codex' }); c.login({ name: 'trabajo', provider: 'claude' });
+console.log(JSON.stringify([pops.map((p) => [p[0] === c, ...p.slice(1)]), c.closed]));
+JS
+)
+check_eq "$got" '[[[true,"cuentas","'"'"'/repo/bin/bk'"'"' account new claude","/proj",[0.7,0.6]],[true,"cuentas","'"'"'/repo/bin/bk'"'"' account login default codex","/proj",[0.7,0.6]],[true,"cuentas","'"'"'/repo/bin/bk'"'"' account login '"'"'trabajo'"'"'","/proj",[0.7,0.6]]],3]' \
+  "panel: agregar y volver a iniciar sesión abren bk account new/login en una terminal sobre la ventana"
+
 echo "1..$N"
 [ "$FAILED" -eq 0 ]

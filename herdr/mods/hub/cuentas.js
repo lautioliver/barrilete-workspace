@@ -82,10 +82,11 @@ export default class Cuentas extends Panel {
   }
 
   popup(cmd) {
-    const dir = cwd();
-    termPopup("cuentas", cmd, dir, [0.7, 0.6])
-      .then(() => this.close())
-      .catch((err) => notify({ title: "No pude abrir el login", body: String(err?.message ?? err), level: "error" }));
+    try {
+      termPopup(this, "cuentas", cmd, cwd(), [0.7, 0.6]);   // cierra el panel y abre la terminal
+    } catch (err) {
+      notify({ title: "No pude abrir el login", body: String(err?.message ?? err), level: "error" });
+    }
   }
 
   use(cx, a) {
