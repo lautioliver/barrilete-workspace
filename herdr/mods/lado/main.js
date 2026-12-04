@@ -268,7 +268,7 @@ export default class Lado extends View {
     const u = this.usage;
     if (!u) return [];
     const usd = (x) => (x == null ? "N/D" : `$${x.toFixed(2)}`);   // sin tarifa es N/D, nunca $0.00
-    const here = d.project ? `${human(u.here_tokens)} · ${usd(u.here_cost)}` : `${human(u.tokens)} · ${usd(u.cost)}`;
+    const here = u.tokens == null ? "N/D" : d.project ? `${human(u.here_tokens)} · ${usd(u.here_cost)}` : `${human(u.tokens)} · ${usd(u.cost)}`;   // tokens null: el store no se pudo leer
     const total = d.project && u.cost != null && Math.abs(u.cost - (u.here_cost ?? 0)) >= 0.01 ? div().flex_none().text_size(11).text_color(t.dim).child(`de ${usd(u.cost)}`) : null;
     return [this.kv(t, d.project ? "Hoy acá" : "Hoy", here, total)];
   }

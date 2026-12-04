@@ -194,8 +194,9 @@ uso: bk [comando] [--dry-run]
   machines sync     (con Herdr) deja en cada máquina conectada el mismo commit de bk que esta y corre bk backend
                     herdr allá; usa un worktree propio (<repo>-wt/bk-sync), sin tocar el checkout de allá.
                     --dry-run: solo dice qué haría
-  tokens            tokens del día y costo ≈ API (precio fechado; N/D sin tarifa), por modelo y proyecto; salen del
-                    store de Insights, que ingiere antes (el pie de tmux lo lee sin ingerir)
+  tokens [--json]   tokens del día y costo ≈ API (precio fechado; N/D sin tarifa), por modelo y proyecto; salen del
+                    store de Insights, que ingiere antes (--json es el del pie de tmux: no ingiere y, si no puede leer
+                    el store, dice null y error, no cero)
   learn [--run <id>|--daily] registra desvíos de los agentes en Obsidian y propone lecciones; los de proyectos con el kit
                     (y los hallazgos de review) van también a su store (.barrilete/learning, ADR-007).
                     --run <id>: la corrida del orquestador (/orchestrate la corre al terminar; sin --run es una
@@ -1644,7 +1645,7 @@ ws_model() {
   printf '%s' "${m:-claude}"
 }
 
-# Footer: agentes activos · tokens y costo de hoy (lee lo último ingerido del store, sin esperarlo; si no puede, la caché de usage.py)
+# Footer: agentes activos · tokens y costo de hoy (lee lo último ingerido del store, sin esperarlo; si no puede leerlo, dice ? y no cero)
 ws_footer() {
   set +euo pipefail
   local act tot u top
@@ -1653,7 +1654,7 @@ ws_footer() {
   [ -n "$top" ] && sel="((.cwd // \"\") as \$c | (\$c == \"$top\" or (\$c | startswith(\"$top/\")) or (\$c | startswith(\"$top-wt/\"))))"
   act=$(jq -s "[.[] | select($sel) | select(.state==\"working\" or .state==\"background\" or .state==\"waiting\")] | length" "$STATE_DIR"/*.json 2>/dev/null)
   tot=$(jq -s "[.[] | select($sel)] | length" "$STATE_DIR"/*.json 2>/dev/null)
-  u=$(python3 "$WS/lib/usage.py" --json 2>/dev/null | jq -r '"\(.tokens/1000000*10|floor/10)M · $\(.cost_usd)"' 2>/dev/null)
+  u=$(python3 "$WS/lib/usage.py" --json 2>/dev/null | jq -r 'if .tokens == null then "?" else "\(.tokens/1000000*10|floor/10)M · $\(.cost_usd)" end' 2>/dev/null)
   local word=activos; [ "${act:-0}" = 1 ] && word=activo
   printf '∗ %s %s#[default] · %s ≈ API · usage alt+u' "${act:-0}" "$word" "${u:-—}"
 }
@@ -2193,7 +2194,7 @@ case "${1:-}" in
   machines)    shift; [ "$DRY" -eq 0 ] || set -- "$@" --dry-run; exec python3 "$WS/lib/machines.py" "$@" ;;
   mode)        shift; [ -n "${1:-}" ] || die "bk mode <rol>"
                role_mode "$1" "$(git rev-parse --show-toplevel 2>/dev/null || true)"; echo ;;
-  tokens)      exec python3 "$WS/lib/usage.py" ;;
+  tokens)      shift; exec python3 "$WS/lib/usage.py" "$@" ;;
   land)        shift; exec python3 "$WS/lib/land.py" land "$@" ;;
   claims)      shift; exec python3 "$WS/lib/land.py" claims "$@" ;;
   claim)       shift; exec python3 "$WS/lib/land.py" claim "$@" ;;

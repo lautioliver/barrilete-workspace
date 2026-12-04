@@ -40,8 +40,9 @@ principal si la carpeta es un worktree. Agentes, chats y espacios salen siempre 
                            los mismos filtros: summary (summary --json), days (trend --group-by day), models y roles
                            (breakdown --by model|role, con el no atribuido), sessions (las 10 primeras de breakdown --by
                            session), prs ({merged, tokens_avg, cost_avg, rounds_avg, cost_excluded, p50/p90 con 20 PRs
-                           o más}: el promedio por PR mergeado de las filas de efficiency --unit pr; cost_avg es null si
-                           ningún PR tiene tarifa), unwired (los harnesses en uso que no se ingieren, de doctor) y
+                           o más, y in_store: los PRs que tiene el store, de doctor; 0 es que nadie los trajo con
+                           --refresh}: el promedio por PR mergeado de las filas de efficiency --unit pr; cost_avg es null
+                           si ningún PR tiene tarifa), unwired (los harnesses en uso que no se ingieren, de doctor) y
                            unpriced (los modelos sin tarifa, N/D). state: "empty" si el store no tiene eventos (con esos
                            filtros). errors: lo que no se pudo leer (efficiency, doctor) sin tirar la pestaña.
                            No ingiere: lee lo que ya está en el store; --fresh ingiere (y atribuye) antes y no mira lo
@@ -693,7 +694,7 @@ def insights(args):
             "days": done["days"]["rows"], "marks": done["days"]["marks"],
             "models": done["models"]["rows"], "roles": done["roles"]["rows"],
             "sessions": (done.get("sessions") or {}).get("rows", [])[:SESSIONS_SHOWN],
-            "prs": insights_prs(done.get("efficiency") or {}),
+            "prs": {**insights_prs(done.get("efficiency") or {}), "in_store": doctor.get("prs_in_store")},
             "unwired": [h["harness"] for h in doctor.get("harnesses", []) if h.get("status") == "sin-ingesta"],
             "unpriced": doctor.get("unpriced_models", []),
             "errors": errors,

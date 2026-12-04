@@ -7,7 +7,9 @@ message.id (el streaming lo repite en varias líneas). El día es el local. Sin 
 --json (el pie de tmux, el riel, el hub) lee el store sin ingerir.
 
 Uso: usage.py [--json]      (sin flag: tabla para la terminal)
-Sin caché propia (#111): lo que no está en el store no existe. Si el store no se puede leer, --json dice cero.
+Sin caché propia (#111): lo que no está en el store no existe. Si el store no se puede leer (ausente, roto, tomado o de
+otro schema), --json dice tokens y cost_usd null y el motivo en "error" (N/D, ADR-004 decisión 7: nunca 0); sin consumo
+hoy con el store sano es 0 y error null.
 """
 import glob
 import json
@@ -271,9 +273,12 @@ def main():
         import prices
         prices.READ_TIMEOUT = 0.5   # el pie no espera un store tomado: ni para los tokens ni para las tarifas
         try:
-            s = summarize_store(readonly=True)
-        except Exception:   # sin store, vacío, tomado, de otro schema o roto: sin cuentas de reserva, hoy es cero
-            s = summarize_rows([])
+            s = {**summarize_store(readonly=True), "error": None}
+        except LookupError:   # el store se leyó y no tiene eventos de hoy: sin consumo es cero de verdad
+            s = {**summarize_rows([]), "error": None}
+        except Exception as e:   # sin store, tomado, de otro schema o roto: sin cuentas de reserva, no se sabe (N/D)
+            s = {"date": date.today().isoformat(), "tokens": None, "messages": None, "breakdown": None, "cost_usd": None,
+                 "by_model": {}, "by_project": {}, "unpriced_models": [], "error": str(e) or type(e).__name__}
         json.dump(s, sys.stdout)
         return
     s = summarize_store()

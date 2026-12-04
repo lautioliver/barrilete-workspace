@@ -201,7 +201,7 @@ def connect(path=None):
 def connect_ro(timeout=0.5):
     """Abre el store solo para leer (URI mode=ro): no crea la carpeta ni el archivo ni migra, y espera `timeout`
     como mucho si una ingesta lo tiene tomado. Para el pie, el riel y el hub, que no pueden quedarse esperando.
-    Si no existe, está vacío o es de otro schema que este bk, levanta: quien lo llama cae a su caché."""
+    Si no existe, está vacío o es de otro schema que este bk, levanta: quien lo llama dice N/D (no hay caché, #111)."""
     path = os.path.join(insights_dir(), "usage.db")
     if not os.path.isfile(path):
         raise FileNotFoundError(f"no hay store en {path}")
