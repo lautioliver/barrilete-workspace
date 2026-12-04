@@ -502,9 +502,8 @@ dice qué haría y solo mira.
   `gh` falso.
 
 ## Avisos por WhatsApp (`bk wa`)
-- `bk wa on|off|status`: un LaunchAgent de macOS (`~/Library/LaunchAgents/com.barrilete.bk-wa.plist`, log con
-  `bk wa log`) corre `lib/wa_notify.py`: arranca solo al entrar a tu usuario y launchd lo relanza si se cae (a lo sumo
-  una vez por minuto). `off` lo descarga y borra el plist. El plist no lleva la clave. Lee el estado del hook (`~/.cache/sketchybar/agents/`) y te manda un WhatsApp por
+- `bk wa on|off|status`: un proceso suelto de la terminal (`lib/wa_notify.py`, PID en `~/.cache/bk/wa_notify.pid`, log
+  con `bk wa log`) lee el estado del hook (`~/.cache/sketchybar/agents/`) y te manda un WhatsApp por
   [Kapso](https://kapso.com) cuando un agente espera permiso, termina o falla. Solo lee: no le manda nada a los agentes.
   Lo que ya estaba al prenderlo no se avisa.
 - Los cambios de los primeros 20 s (`batch_s`) van juntos en un mensaje, una línea por agente con su último estado y su
@@ -514,7 +513,7 @@ dice qué haría y solo mira.
   manda una prueba. `KAPSO_API_KEY`, `KAPSO_PHONE_NUMBER_ID` y `WA_TO` pisan a la configuración.
 - WhatsApp deja mandar texto libre solo en las 24 h siguientes a tu último mensaje al número: si no llegan, escribile.
   Escribirle no hace nada más (todavía no se responde desde WhatsApp). Test: `tests/test_wa_notify.sh`, en dry-run y
-  con `security` y `launchctl` falsos.
+  con un `security` falso.
 
 ## Supervisión local (`bk supervisor`)
 `bk supervisor propose` lee un `bk.supervisor-plan.v1` cerrado desde stdin. `bk supervisor approve <run_id>` presenta el plan en una terminal humana separada y reserva issues/PRs y slots bajo un lock atómico: máximo tres implementadores, una review por PR. Si no hay slots, queda en cola; los hotfix van primero y no interrumpen. `bk supervisor status` muestra el estado local, con los leases de cada plan, y `cancel` libera una propuesta o reserva con confirmación humana, solo antes de que se reclame o arranque cualquiera de sus leases. El store y el bus están bajo `~/.local/state/bk/supervisor/` (o `XDG_STATE_HOME`); los planes terminados y los eventos se retienen 30 días. Una alta del bus cortada a mitad (la última línea sin fin de línea) se descarta; cualquier otra línea inválida frena sin modificar nada.

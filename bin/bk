@@ -97,8 +97,7 @@ uso: bk [comando] [--dry-run]
   stats             estadísticas de uso: actividad, modelos, rachas, costo (alt+u; con Herdr, alt+u abre su panel)
   chat [--rama N]   otro chat del proyecto, como un workspace más (alt+N); con --rama, en su worktree y rama chat/N
   wa [on|off|status|test|log|key|setup <id> <número>]
-                       avisos por WhatsApp (Kapso) cuando un agente espera permiso, termina o falla;
-                       on lo deja en launchd: arranca solo al prender la Mac
+                       avisos por WhatsApp (Kapso) cuando un agente espera permiso, termina o falla
   sound [on|off|test]  sonidos de los agentes: terminó (Glass), pregunta (Ping), permiso (Purr), error (Basso)
   mode <rol>        cómo lo lanza el orquestador: main, bk (ventana propia) o sub (subagente)
   profile [nombre]  perfiles de modelos (normal, barato, a-fondo…): un provider/modelo por rol, para todos los
@@ -1738,51 +1737,24 @@ ls_agents() {
 }
 
 # bk wa [on|off|status|test|log|key|setup <phone_number_id> <tu número>]: avisos de los agentes por WhatsApp
-# (Kapso, lib/wa_notify.py). Lo corre launchd (LaunchAgent com.barrilete.bk-wa): arranca al entrar a tu usuario y
-# se relanza si se cae. El plist no lleva la clave: wa_notify.py la saca del llavero.
+# (Kapso, lib/wa_notify.py). Corre suelto de la terminal con nohup; el PID queda en ~/.cache/bk/wa_notify.pid.
 cmd_wa() {
-  local py="$WS/lib/wa_notify.py" logf="$HOME/.cache/bk/wa_notify.log"
-  local cfg="${WA_CONFIG:-$HOME/.config/bk/whatsapp.json}"
-  local label="com.barrilete.bk-wa" dom="gui/$(id -u)"
-  local plist="$HOME/Library/LaunchAgents/com.barrilete.bk-wa.plist"
-  local pidf="$HOME/.cache/bk/wa_notify.pid" old=""
-  # De antes de launchd (nohup + PID): se para al prender o apagar, solo si ese PID sigue siendo wa_notify.py
-  old=$(cat "$pidf" 2>/dev/null || true)
-  if [ -n "$old" ] && ! ps -p "$old" -o command= 2>/dev/null | grep -q 'wa_notify\.py run'; then old=""; fi
-  wa_pid() { launchctl print "$dom/$label" 2>/dev/null | sed -nE 's/^[[:space:]]*pid = ([0-9]+).*/\1/p' | head -1; }
+  local py="$WS/lib/wa_notify.py" pidf="$HOME/.cache/bk/wa_notify.pid" logf="$HOME/.cache/bk/wa_notify.log"
+  local cfg="${WA_CONFIG:-$HOME/.config/bk/whatsapp.json}" pid=""
+  pid=$(cat "$pidf" 2>/dev/null || true)
+  # El PID es nuestro solo si ese proceso sigue siendo wa_notify.py (un PID viejo puede ser otro programa)
+  if [ -n "$pid" ] && ! ps -p "$pid" -o command= 2>/dev/null | grep -q 'wa_notify\.py run'; then pid=""; fi
   case "${1:-status}" in
-    on)     python3 "$py" check >/dev/null || { python3 "$py" check; return 1; }
-            case "$WS" in *-wt/*) info "ojo: corre desde un worktree ($WS): cuando se borre, launchd no lo encuentra" ;; esac
-            [ -z "$old" ] || kill "$old" 2>/dev/null; rm -f "$pidf"
-            mkdir -p "$(dirname "$plist")" "$(dirname "$logf")"
-            python3 - "$plist" "$label" "$(command -v python3)" "$py" "$logf" "$HOME" <<'PY'
-import plistlib, sys
-path, label, python, script, log, home = sys.argv[1:]
-plistlib.dump({
-    "Label": label,
-    "ProgramArguments": [python, script, "run"],
-    "RunAtLoad": True,
-    "KeepAlive": True,
-    "ThrottleInterval": 60,   # si se cae (config incompleta, sin red), reintenta cada minuto, no cada 10 s
-    "StandardOutPath": log,
-    "StandardErrorPath": log,
-    # launchd arranca con un PATH mínimo: hc (Herdr) y tmux, para los nombres de las ventanas
-    "EnvironmentVariables": {"PATH": f"/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:{home}/.local/bin"},
-}, open(path, "wb"))
-PY
-            launchctl bootout "$dom/$label" 2>/dev/null || true   # si ya estaba, toma el plist nuevo
-            launchctl bootstrap "$dom" "$plist" || die "launchctl no lo pudo cargar ($plist)"
-            info "avisos por WhatsApp prendidos: arrancan solos al entrar a tu usuario (log: bk wa log)" ;;
-    off)    [ -z "$old" ] || kill "$old" 2>/dev/null; rm -f "$pidf"
-            launchctl bootout "$dom/$label" 2>/dev/null || true
-            if [ -f "$plist" ]; then rm -f "$plist"; info "avisos por WhatsApp apagados (y no arrancan al prender la Mac)"
-            else info "no estaban prendidos"; fi ;;
+    on)     [ -z "$pid" ] || { info "ya está corriendo (PID $pid)"; return 0; }
+            python3 "$py" check >/dev/null || { python3 "$py" check; return 1; }
+            mkdir -p "$(dirname "$pidf")"
+            nohup python3 "$py" run >>"$logf" 2>&1 &
+            echo $! >"$pidf"; disown 2>/dev/null || true
+            info "avisos por WhatsApp prendidos (PID $!, log: bk wa log)" ;;
+    off)    [ -n "$pid" ] || { info "no estaba corriendo"; rm -f "$pidf"; return 0; }
+            kill "$pid" && rm -f "$pidf" && info "avisos por WhatsApp apagados" ;;
     status) python3 "$py" check || true
-            local p; p=$(wa_pid || true)
-            if [ -n "$p" ]; then echo "corriendo (launchd, PID $p)"
-            elif [ -f "$plist" ]; then echo "prendido en launchd pero sin correr: mirá bk wa log"
-            elif [ -n "$old" ]; then echo "corriendo suelto (PID $old, de antes de launchd): bk wa on lo pasa a launchd"
-            else echo "apagado"; fi ;;
+            if [ -n "$pid" ]; then echo "corriendo (PID $pid)"; else echo "apagado"; fi ;;
     test)   python3 "$py" test ;;
     log)    tail -n "${2:-20}" "$logf" 2>/dev/null || echo "sin log todavía" ;;
     key)    # security pregunta la clave dos veces (no queda en el historial ni en ps)
