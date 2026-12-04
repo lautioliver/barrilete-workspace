@@ -175,6 +175,8 @@ def card_status(W, cwd, live, here_sid=None):
     if time.time() - _profile["t"] > 60:
         _profile["v"], _profile["t"] = roles_profile(PROJECT or top), time.time()
     u = usage()
+    nd = u.get("tokens", 0) is None   # el store no se pudo leer (usage.py --json: error): N/D, no cero
+    usd = lambda x: "N/D" if x is None else f"${x:.2f}"   # noqa: E731
     n = inner(W)
     rows = [f"{MUTED}Project{RST}", f" {TEXT}{path}{RST}",
             f" {MUTED}Branch{RST}  {TEXT}{BOLD}{br or '—'}{RST}" + (f" {AMBER}±{dirty}{RST}" if dirty else ""),
@@ -183,13 +185,14 @@ def card_status(W, cwd, live, here_sid=None):
     rows.append("")
     if PROJECT:
         name = os.path.basename(PROJECT)
-        pt = sum(v["tokens"] for k, v in u.get("by_project", {}).items() if k == name or k.startswith(name + "#"))
-        pc = sum(v["cost"] for k, v in u.get("by_project", {}).items() if k == name or k.startswith(name + "#"))
-        rows += [f"{MUTED}Usage{RST}", f" {MUTED}hoy acá{RST} {TEXT}{human(pt)}{RST} {MUTED}·{RST} {AMBER}${pc:.2f}{RST}"
-                 f"  {MUTED}total{RST} {TEXT}${u.get('cost_usd', 0):.2f}{RST}"]
+        mine = [v for k, v in u.get("by_project", {}).items() if k == name or k.startswith(name + "#")]
+        pt = sum(v["tokens"] for v in mine)
+        pc = None if mine and all(v["cost"] is None for v in mine) else sum((v["cost"] or 0.0) for v in mine)   # N/D si hay uso y ninguno con tarifa
+        rows += [f"{MUTED}Usage{RST}", f" {MUTED}hoy acá{RST} {TEXT}{'N/D' if nd else human(pt)}{RST} {MUTED}·{RST} "
+                 f"{AMBER}{'N/D' if nd else usd(pc)}{RST}  {MUTED}total{RST} {TEXT}{usd(u.get('cost_usd', 0))}{RST}"]
     else:
-        rows += [f"{MUTED}Usage{RST}", f" {MUTED}hoy{RST} {TEXT}{human(u.get('tokens', 0))}{RST} {MUTED}tok ·{RST} "
-                 f"{AMBER}${u.get('cost_usd', 0):.2f}{RST} {MUTED}≈API{RST}"]
+        rows += [f"{MUTED}Usage{RST}", f" {MUTED}hoy{RST} {TEXT}{'N/D' if nd else human(u.get('tokens', 0))}{RST} {MUTED}tok ·{RST} "
+                 f"{AMBER}{usd(u.get('cost_usd', 0))}{RST} {MUTED}≈ API{RST}"]
     # El contexto de este chat: cada llamada lo vuelve a leer y a pagar. Desde el ámbar, sugerir cortar.
     here_ctx = U.context_of(here_sid) if here_sid else None
     if here_ctx:

@@ -49,9 +49,11 @@ AGENT_STATE_DIR = os.path.expanduser("~/.cache/sketchybar/agents")
 FIRST_SCAN_DAYS = 30          # primera pasada: historia reciente
 PATTERN_DAYS, PATTERN_MIN = 14, 3
 # Tipos que se cuentan en patterns.md pero no se proponen como lección (ws#94): ya los cubre un guardrail o un hook
-# (guardrail_block, hook_block), son fallas esperadas del flujo (verify_fail: red.sh en rojo, verify.py avisando) o
-# no dicen nada que una regla pueda cambiar (loop). Una lección que ya existe (aceptada o retirada) no se toca.
-NO_PROPONER = {"guardrail_block", "hook_block", "verify_fail", "loop"}
+# (guardrail_block, hook_block: mergear, pushear o borrar una troncal, bk say, matar tmux; AGENTS.md ya lo dice),
+# son fallas esperadas del flujo (verify_fail: red.sh en rojo, verify.py avisando) o no dicen nada que una regla
+# pueda cambiar (loop; stale_grave, ws#98: «¿trabado?» es un estado, no un desvío con regla).
+# Una lección que ya existe (aceptada o retirada) no se toca.
+NO_PROPONER = {"guardrail_block", "hook_block", "verify_fail", "loop", "stale_grave"}
 INDEX_MAX_RULES = 40          # el índice entra en el contexto de cada sesión: corto
 
 RE_MODEL = re.compile(r'"model":"(claude-[^"]+)"')
@@ -76,8 +78,8 @@ def slug(s):
 def lesson_name(typ, sig, proj):
     """Un nombre de lección libre: que no sea de otro archivo del vault, ni de otra propuesta de esta corrida,
     que ya se escribió (ws#84). Lo decide el disco: en macOS no distingue mayúsculas ni la forma Unicode.
-    Una lección trabada se nombra por su proyecto (su firma es siempre «¿trabado?»); las demás, por su firma,
-    y si ese nombre ya está tomado, con el proyecto al final y después un número. Nunca pasa de 60 caracteres."""
+    Se nombra por su firma, y si ese nombre ya está tomado, con el proyecto al final y después un número.
+    Nunca pasa de 60 caracteres."""
     label = LABELS.get(typ, typ)
     p = slug(proj)[:30].strip("-") if re.search(r"\w", proj or "") else "sin-proyecto"
 
@@ -88,12 +90,8 @@ def lesson_name(typ, sig, proj):
     def libre(n):
         return not os.path.exists(os.path.join(AG, "lessons", f"{n}.md"))
 
-    if typ == "stale_grave":
-        raiz, candidatos = slug(label), [junto(slug(label), p)]
-    else:
-        raiz = slug(f"{label} {sig}")
-        candidatos = [raiz, junto(raiz, p)]
-    for name in candidatos:
+    raiz = slug(f"{label} {sig}")
+    for name in (raiz, junto(raiz, p)):
         if libre(name):
             return name
     i = 2
@@ -305,9 +303,6 @@ REVIEW_RULES = {   # regla sugerida por clase de hallazgo (la persona la edita o
 def suggested_rule(typ, sig):
     if typ == "review_finding":
         return REVIEW_RULES.get(sig, "")
-    if typ == "guardrail_block":
-        return (f"No intentes {sig}: es una acción humana. No busques otro camino; "
-                "pedile a la persona que la corra ella.")
     return ""
 
 

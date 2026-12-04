@@ -2,124 +2,77 @@
 """bk stats (alt+u): estadísticas de uso de Claude Code, a lo Gentle Shell 4.
 
 Overview: mapa de actividad del último año, modelo favorito, sesiones, días activos, tokens,
-costo (equivalente en API), rachas. Models: tokens y costo por modelo. Session: hoy y este proyecto.
+costo (≈ API, equivalente por API), rachas. Models: tokens y costo por modelo. Session: hoy y este proyecto.
 
-Escanea ~/.claude/projects/**/*.jsonl de forma incremental (offset por archivo) y guarda un
-mensaje por message.id en ~/.cache/barrilete/stats.json. La primera vez tarda (todo el historial).
+Los números salen del store de Insights (lib/insights_store.py, ADR-004): antes de leerlo ingiere lo nuevo. No tiene
+caché propia (#111): si el store no se puede leer, avisa por stderr y sale con 1.
 Teclas: tab / ←→ pestañas · r recargar · q/esc salir.   --json: imprime el resumen.
 """
-import curses, glob, json, os, sys, time
-from collections import Counter, defaultdict
-from datetime import date, datetime, timedelta
+import curses, json, os, sys
+from collections import defaultdict
+from datetime import date, timedelta
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
-from usage import cost, project_name  # precios y nombre de proyecto: una sola fuente
+from usage import cost  # precios: una sola fuente
 import gentle as G  # noqa: E402
 
-PROJECTS = os.path.expanduser("~/.claude/projects")
-CACHE = os.path.expanduser("~/.cache/barrilete/stats.json")
 QUIJOTE = 500_000  # tokens aproximados de Don Quijote
 
 
-def load():
+def money(x):
+    """USD con centavos; None (nada con tarifa) es N/D, nunca $0.00."""
+    return "N/D" if x is None else f"${x:,.2f}"
+
+
+def summary_store(project=None):
+    """El mismo resumen desde el store de Insights (ADR-004, decisión 1). No ingiere: de eso se ocupa main/recargar.
+    Las sesiones salen de los eventos con session_id (la caché cuenta cada archivo de transcript, subagentes
+    incluidos, y los 60 días de backfill no tienen sesión)."""
+    import insights as I
+    import insights_store as S
+    conn = S.connect()
     try:
-        return json.load(open(CACHE))
-    except (OSError, ValueError):
-        return {"offsets": {}, "msgs": {}, "sessions": {}}
+        groups = I.claude_groups(conn)
+        sessions = I.claude_sessions(conn)
+    finally:
+        conn.close()
+    rows = ((day, model, proj, g["n"], {k: g[k] for k in ("in", "out", "cw5", "cw1h", "cr")})
+            for (day, model, proj), g in groups.items())
+    return summary_rows(rows, sessions, project)
 
 
-def save(st):
-    os.makedirs(os.path.dirname(CACHE), exist_ok=True)
-    tmp = CACHE + ".tmp"
-    json.dump(st, open(tmp, "w"))
-    os.replace(tmp, CACHE)
-
-
-def scan(st, progress=None):
-    """msgs[id] = [día, modelo, proyecto, in, out, cw5, cw1h, cr]; sessions[sid] = [inicio, fin]."""
-    offsets, msgs, sess = st["offsets"], st["msgs"], st["sessions"]
-    files = glob.glob(os.path.join(PROJECTS, "**", "*.jsonl"), recursive=True)
-    for i, path in enumerate(files):
-        try:
-            size = os.path.getsize(path)
-        except OSError:
-            continue
-        off = offsets.get(path, 0)
-        if size < off:
-            off = 0
-        if size == off:
-            continue
-        if progress:
-            progress(i, len(files), path)
-        sid = os.path.basename(path)[:-6]
-        with open(path, "rb") as f:
-            f.seek(off)
-            data = f.read()
-        end = data.rfind(b"\n") + 1
-        for raw in data[:end].splitlines():
-            if b'"timestamp"' not in raw:
-                continue
-            try:
-                e = json.loads(raw)
-            except ValueError:
-                continue
-            ts = e.get("timestamp")
-            if not ts:
-                continue
-            try:
-                t = datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
-            except ValueError:
-                continue
-            if e.get("type") in ("user", "assistant"):
-                s = sess.setdefault(sid, [t, t])
-                s[0], s[1] = min(s[0], t), max(s[1], t)
-            m = e.get("message") or {}
-            u = m.get("usage")
-            mid = m.get("id")
-            if e.get("type") != "assistant" or not u or not mid:
-                continue
-            model = m.get("model") or "?"
-            if model == "<synthetic>":
-                continue
-            cc = u.get("cache_creation") or {}
-            cw1h = cc.get("ephemeral_1h_input_tokens", 0) or 0
-            cw = u.get("cache_creation_input_tokens", 0) or 0
-            day = datetime.fromtimestamp(t).date().isoformat()
-            row = [day, model, project_name(e.get("cwd")), u.get("input_tokens", 0) or 0,
-                   u.get("output_tokens", 0) or 0, max(cw - cw1h, 0), cw1h, u.get("cache_read_input_tokens", 0) or 0]
-            prev = msgs.get(mid)
-            if prev is None or row[4] >= prev[4]:
-                msgs[mid] = row
-        offsets[path] = off + end
-    return st
-
-
-def summary(st, project=None):
+def summary_rows(rows, sessions, project=None):
+    """rows: (día, modelo, proyecto, mensajes, {in, out, cw5, cw1h, cr}); sessions: [(inicio, fin)] en segundos."""
     keys = ("in", "out", "cw5", "cw1h", "cr")
-    per_day = defaultdict(lambda: {"tokens": 0, "cost": 0.0})
-    models = defaultdict(lambda: {"tokens": 0, "cost": 0.0, "msgs": 0})
+    per_day = defaultdict(lambda: {"tokens": 0, "cost": None})   # cost None = N/D: nada con tarifa
+    models = defaultdict(lambda: {"tokens": 0, "cost": None, "msgs": 0})   # cost None = N/D
     tot = dict.fromkeys(keys, 0)
-    total_cost = 0.0
+    total_cost = None
     today = date.today().isoformat()
-    today_t = {"tokens": 0, "cost": 0.0}
-    proj_t = {"tokens": 0, "cost": 0.0}
-    for day, model, proj, *vals in st["msgs"].values():
-        u = dict(zip(keys, vals))
-        c = cost(model, u) or 0.0
+    today_t = {"tokens": 0, "cost": None}
+    proj_t = {"tokens": 0, "cost": None}
+    for day, model, proj, n, u in rows:
+        c = cost(model, u, day)   # el precio vigente ese día; None (N/D) sin tarifa
         tk = u["in"] + u["out"] + u["cw5"] + u["cw1h"] + u["cr"]
         per_day[day]["tokens"] += tk
-        per_day[day]["cost"] += c
         models[model]["tokens"] += tk
-        models[model]["cost"] += c
-        models[model]["msgs"] += 1
+        models[model]["msgs"] += n
+        if c is not None:
+            per_day[day]["cost"] = (per_day[day]["cost"] or 0.0) + c
+            models[model]["cost"] = (models[model]["cost"] or 0.0) + c
         for k in keys:
             tot[k] += u[k]
-        total_cost += c
         if day == today:
-            today_t["tokens"] += tk; today_t["cost"] += c
+            today_t["tokens"] += tk
         if project and (proj == project or proj.startswith(project + "#")):
-            proj_t["tokens"] += tk; proj_t["cost"] += c
+            proj_t["tokens"] += tk
+        if c is not None:
+            total_cost = (total_cost or 0.0) + c
+            if day == today:
+                today_t["cost"] = (today_t["cost"] or 0.0) + c
+            if project and (proj == project or proj.startswith(project + "#")):
+                proj_t["cost"] = (proj_t["cost"] or 0.0) + c
     days = sorted(per_day)
     active = set(days)
     # Rachas de días seguidos con actividad
@@ -136,8 +89,8 @@ def summary(st, project=None):
     while d.isoformat() in active:
         streak += 1; d -= timedelta(days=1)
     span = (date.today() - date.fromisoformat(days[0])).days + 1 if days else 0
-    sess = st["sessions"]
-    longest_s = max((e - s for s, e in sess.values()), default=0)
+    sess = sessions
+    longest_s = max((e - s for s, e in sess), default=0)
     fav = max(models.items(), key=lambda kv: kv[1]["msgs"])[0] if models else "—"
     busiest = max(per_day.items(), key=lambda kv: kv[1]["tokens"])[0] if per_day else "—"
     return {
@@ -166,13 +119,13 @@ def model_name(m):
 MONTHS = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
 
 
-def ui(scr, st, project):
+def ui(scr, get, project):
     curses.curs_set(0)
     curses.use_default_colors()
     A = G.curses_attrs(shades=5)  # shade0..4: de "nada" a "mucho", de tint a rose
     ROSE, PETAL, MUTED, TEXT, AMBER = (A[k] for k in ("rose", "petal", "muted", "text", "amber"))
     tabs, tab = ["Overview", "Models", "Session"], 0
-    s = summary(st, project)
+    s = get()
     while True:
         H, W = scr.getmaxyx()
         scr.erase()
@@ -219,7 +172,7 @@ def ui(scr, st, project):
                     ("Días activos", f"{s['active_days']}/{s['span_days']}"), ("Día más activo", s["busiest"]),
                     ("Tokens", f"in {human(t['in'])} · out {human(t['out'])} · cache read {human(t['cr'])}"
                                f" · cache write {human(t['cw5'] + t['cw1h'])}"),
-                    ("Costo (≈API)", f"${s['cost']:,.2f}")]
+                    ("Costo (≈ API)", money(s['cost']))]
             ls = s["longest_session"]
             right = [("Tokens totales", human(s["total_tokens"])), ("Sesión más larga", f"{int(ls // 3600)}h{int(ls % 3600 // 60):02d}m"),
                      ("Racha más larga", f"{s['longest_streak']} días"), ("Racha actual", f"{s['current_streak']} días")]
@@ -237,22 +190,22 @@ def ui(scr, st, project):
                 x_ = s["total_tokens"] / QUIJOTE
                 scr.addnstr(y, 2, f"✿ Son ~{x_:,.0f} veces los tokens del Quijote.", W - 3, ROSE)
         elif tab == 1:
-            rows = sorted(s["models"].items(), key=lambda kv: -kv[1]["cost"])
+            rows = sorted(s["models"].items(), key=lambda kv: -(kv[1]["cost"] or 0.0))
             total = sum(v["tokens"] for _, v in rows) or 1
             scr.addnstr(y, 2, f"{'modelo':<16}{'tokens':>10}{'costo':>12}{'resp':>8}   uso", W - 3, MUTED)
             for i, (m, v) in enumerate(rows, 1):
                 if y + i >= H - 2:
                     break
                 bar = "█" * max(1, int(20 * v["tokens"] / total))
-                scr.addnstr(y + i, 2, f"{model_name(m):<16}{human(v['tokens']):>10}{'$' + format(v['cost'], ',.2f'):>12}"
+                scr.addnstr(y + i, 2, f"{model_name(m):<16}{human(v['tokens']):>10}{money(v['cost']):>12}"
                                       f"{v['msgs']:>8}   ", W - 3, TEXT)
                 scr.addnstr(y + i, 50, bar, max(0, W - 51), PETAL)
         else:
             rows = [("Hoy", s["today"]), (f"Proyecto {project}" if project else "Proyecto", s["project"])]
             for i, (k, v) in enumerate(rows):
                 scr.addnstr(y + i * 2, 2, f"{k:<28}", 28, MUTED)
-                scr.addnstr(y + i * 2, 30, f"{human(v['tokens'])} tokens · ${v['cost']:,.2f}", W - 31, TEXT)
-            scr.addnstr(y + 5, 2, "Precios: tabla de usage.py (equivalente en API; con suscripción no se cobra así).",
+                scr.addnstr(y + i * 2, 30, f"{human(v['tokens'])} tokens · {money(v['cost'])}", W - 31, TEXT)
+            scr.addnstr(y + 5, 2, "Precios: tabla model_prices del store, con el precio de cada día (≈ API; con suscripción no se cobra así; N/D = sin tarifa).",
                         W - 3, MUTED)
         scr.addnstr(H - 1, 1, "tab/←→ pestañas · r recargar · esc cerrar", W - 2, MUTED)
         scr.refresh()
@@ -264,30 +217,38 @@ def ui(scr, st, project):
         elif k in (curses.KEY_LEFT, ord("h"), curses.KEY_BTAB):
             tab = (tab - 1) % len(tabs)
         elif k == ord("r"):
-            scan(st); save(st); s = summary(st, project)
+            s = get(refresh=True)
 
 
 def main():
-    st = load()
-    first = not st["offsets"]
-    if first and sys.stdout.isatty():
-        print("\033[38;2;240;149;200m✿\033[0m leyendo todo tu historial de Claude Code por primera vez…")
-
-    def prog(i, n, path):
-        if first and sys.stdout.isatty():
-            sys.stdout.write(f"\r  {i + 1}/{n} transcripts\033[K"); sys.stdout.flush()
-    scan(st, prog)
-    save(st)
     proj = None
     top = os.environ.get("BK_PROJECT")
     if top:
         proj = os.path.basename(top.rstrip("/"))
+    import argparse
+    import insights as I
+    ingest = argparse.Namespace(no_ingest=False)
+    I.ingest_first(ingest)   # la ingesta corre antes de la consulta de una persona, no en el hub (2026-12-02)
+    try:
+        last = [summary_store(proj)]
+    except Exception as ex:   # sin store no hay números de reserva (#111): el aviso, y no se abre la pantalla
+        print(f"bk stats: no pude leer el store de Insights ({ex}): corré bk insights doctor", file=sys.stderr)
+        sys.exit(1)
     if "--json" in sys.argv:
-        s = summary(st, proj)
+        s = last[0]
         s.pop("per_day")
         print(json.dumps(s, indent=1, default=str))
         return
-    curses.wrapper(ui, st, proj)
+
+    def get_ui(refresh=False):
+        if refresh:
+            I.ingest_first(ingest, quiet=True)   # dentro de curses un aviso por stderr ensuciaría la pantalla
+            try:
+                last[0] = summary_store(proj)
+            except Exception:   # la pantalla sigue con lo último que pudo leer
+                pass
+        return last[0]
+    curses.wrapper(ui, get_ui, proj)
 
 
 if __name__ == "__main__":

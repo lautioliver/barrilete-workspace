@@ -185,7 +185,7 @@ pisan con los del repo (se editan acá).
   | `alt+g` | El panel derecho en la pestaña Cambios: lo sin commitear del proyecto y de los worktrees de los agentes. El clic en un archivo abre su diff en un popup (esc lo cierra). Otra vez `alt+g` vuelve a Estado | |
   | `alt+b` | Ramas de todos los proyectos, separadas por proyecto (el que mirás primero): si ya entró (PR mergeado o `bk land`), su PR, su worktree y lo sin commitear. Enter abre un chat en su worktree (o le crea uno); ctrl+x dos veces la borra, solo si no se pierde nada; ctrl+o abre su PR | `bk chat --carpeta`, `bk _hub branch-rm` |
   | `alt+v` | Agentes en vivo. A la izquierda, un árbol vertical de las sesiones con lease del supervisor (vos, supervisor, plan, implementadores, revisión; ADR-003; el revisor cuelga de la tarea que abrió el PR que revisa, aunque sea de otro plan, y si ninguna lo abrió, de su plan): cada caja de tarea lleva su modelo («claude · haiku») en una etiqueta del color del proveedor (claude naranja, codex verde, agy azul) y qué está haciendo según el hook (leyendo, editando, corriendo comandos, hace cuánto); si ya tiene un PR abierto, su número y el CI (✓ pasó, ✗ falló, ● corriendo; el de un revisor es el PR que revisa, el de un implementador el que cierra su issue), de un `gh pr list` por repo que se guarda un minuto; cada plan, los modelos de sus tareas. A la derecha, «Te espera»: lo que una sesión te pide, primero lo que más tiempo lleva (una pregunta, un permiso, un plan por aprobar, un lease sin latido). La pregunta y sus opciones, o lo que pide un permiso, se leen de la pantalla del agente (`hc read`) en el momento y no se guardan en ningún archivo (ADR-002 §5). Una pregunta de una sola respuesta se contesta con 1-9: `bk _apv --key` vuelve a leer la pantalla y aprieta la tecla solo si esa opción sigue ahí y no pide escribir; en una de varias pestañas, cada número pasa a la siguiente y la última muestra lo elegido con 1 para enviarlo y 2 para cancelar; lo que pide escribir, una pregunta de varias respuestas o un permiso se contesta en su terminal (Enter), y un plan con `bk approve` desde la tuya. Sobre un lease sin latido, `r` corre `bk supervisor reconcile`. Tab va a lo siguiente que te espera, las flechas recorren el árbol (↑ padre, ↓ hijo, ←→ mismo nivel), `d` muestra una escena de ejemplo (`--demo`, donde las teclas no mandan nada) y ctrl+r relee. Un lease cancelado no aparece; uno terminado o un plan cerrado se ven media hora más; un `state.json` roto se dice arriba y no cierra el panel | `bk _apv [--demo \| --key <terminal> <n> \| --reconcile]` |
-  | `alt+u` | Uso y costo: hoy, el mes, los últimos 30 días, por modelo y por proyecto (un chat en una subcarpeta cuenta para su repo o worktree) | |
+  | `alt+u` | Insights: el rango y la cobertura, los KPIs (tokens, costo ≈ API y rondas por PR mergeado, y los totales), la serie diaria y tres listas con el teclado —modelos, roles con lo no atribuido y las sesiones de mayor consumo—. Tab pasa de lista, ↑↓ mueven la fila, `f` cambia el rango (todo, 30 días, 7 días), ctrl+r ingiere y cuenta de nuevo. Avisa si un proveedor en uso no se ingiere o un modelo no tiene tarifa (N/D). Sale de `bk insights --json`, nunca de los transcripts | `bk _hub insights` |
   | `alt+/` | Hoja de teclas: lee el `keys.json` de Herdr y dice qué hace cada una; Enter la corre | |
   | `alt+m` | Radio | `bk song …` |
   | `alt+,` | Aspecto: tema, paneles, tamaño y fuente de la terminal | |
@@ -532,9 +532,8 @@ veces. `bk --dry-run routing dispatch|outcome` solo valida; `bk --dry-run routin
 barandas, verificaciones fallidas, contratos de subagentes (patrones automáticos) y tus correcciones, rechazos
 e interrupciones (para leer en el resumen del día). Un patrón repetido ≥3 veces en 14 días propone una lección (salvo el ruido que se cuenta más abajo),
 una por tipo, firma y proyecto, cada una en su archivo (`agents/lessons/<nombre>.md`): el nombre sale del tipo y la
-firma (el de una trabada, del proyecto: `trabado-<proyecto>`; sin proyecto, `sin-proyecto`), y si ya está tomado
-lleva el proyecto al final y después un número; no pasa de 60 caracteres y nunca pisa otra lección (tests:
-`tests/test_learn_names.sh`). Las que marcás `accepted` con su regla pasan a `agents/INDEX.md`, que Claude Code importa desde `~/.claude/CLAUDE.md`.
+firma, y si ya está tomado lleva el proyecto al final (sin proyecto, `sin-proyecto`) y después un número; no pasa
+de 60 caracteres y nunca pisa otra lección (tests: `tests/test_learn_names.sh`). Las que marcás `accepted` con su regla pasan a `agents/INDEX.md`, que Claude Code importa desde `~/.claude/CLAUDE.md`.
 `bk lessons` es la bandeja de revisión humana, por corrida: sin argumentos lista las que esperan, una tarjeta por lección (tipo, proyecto, veces y fechas, qué intentó o qué pasó, y la regla que se propone; el texto se ajusta a la pantalla) (también salen en
 `bk checkpoints` y en *Te esperan* de `bk monitor`), `show <nombre>` la explica (`--raw`, el archivo tal cual), `accept <nombre> [--rule "…"]` la acepta
 (exige la regla, deja `accepted_by` y rehace `INDEX.md`) y `retire <nombre>` la retira (`learn` no vuelve a proponerla).
@@ -551,7 +550,7 @@ comprobación bajo su lock, así que dos monitores abiertos no duplican, y solo 
 propuestas nuevas salen en *Te esperan*; para mirarlas con una recomendación cada una, pedile a un chat que revise
 `bk lessons`: aceptar o retirar sigue siendo tuyo, en una terminal aparte. No va con `--run` (la diaria es por fecha;
 la corrida del orquestador, por id). `learn` no propone como lección lo que ya cubre otra cosa (`NO_PROPONER` en
-`lib/learn.py`: baranda, hook, verificación fallida y loop); sigue contándose en `agents/patterns.md`. Tests:
+`lib/learn.py`: baranda, hook, verificación fallida, loop y «¿trabado?», ws#98); sigue contándose en `agents/patterns.md`. Tests:
 `tests/test_learn_daily.sh`.
 Además, cada desvío de una sesión de un proyecto con el kit, y cada hallazgo de las reviews de los repos de
 `~/.config/bk/retros.json`, va al store de ese proyecto como evento v1 (ADR-007 del kit, `lib/learn_store.py`). Lo
@@ -577,6 +576,171 @@ en la sección del tema. Sin tema, el chat propone uno y te lo confirma. Le escr
 (el hook tiene su estado); si no, al chat de bk de ese espacio. alt+k le pasa la terminal que mirás (`--to`). Con un
 menú abierto en el chat no escribe nada (el Enter elegiría la opción marcada). Reemplaza a la bitácora de agentes
 generada (`lib/bitacora.py` y el `scripts/agents/bitacora.py` del kit, que #343 sacó). Tests: `tests/test_bitacora.sh`.
+
+## Consumo de Claude Code y de Codex (`bk insights ingest`)
+`bk insights ingest` guarda el consumo de tokens en un store SQLite propio, `${XDG_STATE_HOME:-~/.local/state}/bk/insights/usage.db`
+(base 0600, carpeta 0700, `lib/insights_store.py`): Claude Code borra sus transcripts a los 30 días y lo que no entra acá se
+pierde. Es el contrato de [`ADR-004`](docs/decisions/ADR-004-insights-consumo-de-tokens.md): un evento por `message.id`
+(`usage_events`) y, por archivo leído, su ruta, offset, tamaño y líneas rotas (`ingestion_sources`), con `schema_version`
+y migraciones hacia adelante. **Solo metadatos**: contadores, ids, modelo, proyecto y tiempos; ninguna columna guarda el
+contenido de un mensaje. Un campo que el transcript no trae queda en `null`, nunca en 0.
+
+- Lee `~/.claude/projects/**/*.jsonl`, subagentes incluidos (cuentan en la sesión que los lanzó), de forma incremental por
+  offset. Deduplica por `message.id` en todos los archivos a la vez (una sesión retomada copia el historial) y, si un
+  mismo mensaje aparece varias veces (streaming), queda el de mayor `output_tokens`. Un archivo que se acorta se relee desde
+  cero sin duplicar; una línea sin su salto final (a medio escribir) se lee cuando se completa. Lee por bloques de 256 KiB (no
+  carga el transcript entero) y `occurred_at` es siempre `AAAA-MM-DDThh:mm:ss.mmmZ` (UTC), también en el backfill.
+  `<synthetic>` se descarta.
+- Importa la caché de `bk stats` (`~/.cache/barrilete/stats.json`, los últimos 60 días; ya no se escribe, #111: si el archivo existe se sigue importando) como `quality: backfill`: sin sesión
+  ni razonamiento. Es el mismo `message.id` que el del transcript, así que donde el transcript existe gana el `reported`.
+- Lee `$CODEX_HOME/sessions/**/rollout-*.jsonl` (`lib/insights_codex.py`, ADR-004): un evento por `token_usage_record`
+  (`codex:<response_id>`, `reported`), con el modelo del `turn_context` de ese turno (un rollout puede cambiar de modelo a
+  mitad) y el proyecto de `session_meta.cwd`. `input_tokens` de Codex incluye la caché, así que va como `input − cached` a
+  `input_tokens` y `cached` a `cache_read_tokens`; la salida ya incluye el razonamiento. Solo en el tramo anterior al primer
+  record (o en un rollout sin ninguno) hay eventos `derived`, uno por `token_count` con `last_token_usage`
+  (`codex:<sesión>:<ordinal>`); un `token_count` sin `info`, o que repite el acumulado, no cuenta. Un rollout que cambió se
+  relee entero (por bloques) y uno sin cambios no; una línea a medio escribir espera a completarse.
+  **Conciliación** (`codex_reconciliation`): la suma de los eventos, sin la llamada de compactación (entra en el record pero no
+  en `total_token_usage`), se compara con el último `total_token_usage` del rollout: `ok`, `mismatch`, `reset` (el acumulado
+  retrocedió) o `unverified` (sin acumulado). Lo que no concilia queda marcado, nunca se corrige; el resumen de `ingest` cuenta
+  los rollouts sin conciliar.
+- Corre a pedido y antes de cada consulta interactiva de `bk insights` (`summary`, `trend`, `breakdown`, `export`, `doctor`;
+  `--no-ingest` la saltea); idempotente (ingestar dos veces da los mismos totales; los de hoy coinciden con `bk tokens`) y toma un lock
+  (`usage.lock`): si ya hay otra ingesta, avisa y sale con 0. Nunca corre en un hook, ni en el pie de tmux ni en el hub. `--json` imprime el resumen.
+
+**Precios del costo «≈ API» (`model_prices`, `lib/prices.py`).** El costo es una referencia de cuánto saldría por API, nunca
+lo que se paga, y la etiqueta es siempre «≈ API». Los precios viven en la tabla `model_prices` del store (proveedor, modelo,
+categoría de token —`input`, `output`, `cache_read`, `cache_write_5m`, `cache_write_1h`—, USD por millón, `valid_from` y
+fuente; la migración 4 la crea con los precios que tenía `usage.PRICES`, vigentes desde el principio). `cost()` toma la tarifa
+vigente el día del evento: cambiar un precio es **agregar una fila** con su `valid_from`, y los tokens históricos no se
+mueven; solo cambia el costo desde esa fecha. Un modelo sin tarifa completa (por ejemplo, Codex) no cuesta 0: el costo es
+N/D (`None`) y no suma; un día, un proyecto o un total solo con modelos sin tarifa también es N/D (`bk stats`, el hub y el panel de Herdr lo muestran como «N/D», nunca `$0.00`; en el JSON de `bk _hub insights` y `bk _side` viaja como `null`). `bk tokens` y `bk stats` usan esta misma función; sin store usan la semilla.
+
+**`bk tokens` y `bk stats` leen del store** (decisión 1 del ADR-004, #129): `lib/usage.py` calcula el día de hoy y `lib/stats.py` todo el historial desde `usage_events` (solo `harness = 'claude-code'`, por la capa de `lib/insights.py`: `claude_groups` y `claude_sessions`), con las mismas cuentas de antes: `bk tokens` cuenta los tokens sin las lecturas de caché y `bk stats` con ellas. Una persona que corre `bk tokens` o `bk stats` ingiere antes de leer; el pie de tmux, el riel, `bk monitor`, la barra de Herdr (`bk _hub status`) y el panel (`bk tokens --json`, que no ingiere) muestran lo último ingerido: nada ingiere solo, así que se actualiza cuando alguien corre una consulta o `bk insights ingest` (o ctrl+r en la pestaña Insights). **Sin cachés propias** (#111): `bk tokens`, `bk stats` y `bk metrics` ya no guardan `~/.cache/barrilete/usage-<fecha>.json`, `~/.cache/barrilete/stats.json` ni `~/.cache/bk/metrics.json`, y sin store no hay números de reserva: el pie, que abre el store en solo lectura y espera 0,5 s como mucho, dice `?` si no existe, lo tiene tomado una ingesta, es de otro schema o está roto (no crea nada, ni deja una caché): `bk tokens --json` devuelve `tokens` y `cost_usd` en `null` y el motivo en `error`, nunca cero (ADR-004, decisión 7), y el riel, el panel, la barra de Herdr y `bk monitor` lo muestran como N/D (el pie de tmux, `?`); un día con consumo y todo sin tarifa también trae `cost_usd` en `null` (N/D, no `0.0`), y con alguna tarifa el parcial (`unpriced_models` dice qué falta); con el store sano y sin consumo hoy sí es cero (`error` es `null`), y `bk stats` avisa por stderr (`bk stats: no pude leer el store…`) y sale con 1 (la pantalla de curses sigue con lo último que leyó). Los archivos viejos no se tocan: se pueden borrar a mano; solo `stats.json`, si existe, lo sigue leyendo el backfill del store (arriba), que ya no se vuelve a escribir. Diferencia con lo de antes: `bk stats` cuenta una sesión por `session_id` de los eventos (las filas del backfill no tienen sesión y un subagente es de su sesión madre, no una sesión aparte).
+
+### Insights en el hub de Herdr (`bk _hub insights`, alt+u)
+La pestaña Insights (`herdr/mods/hub/stats.js`, ADR-004 decisión 6) la alimenta `bk _hub insights [--since D] [--until D] [--project P] [--provider P] [--model M] [--role R] [--fresh]` (`lib/herdr_hub.py`), que corre `bk insights --json` y arma un solo JSON: `summary` (`summary`), `days` y `marks` (`trend --group-by day`), `models` y `roles` (`breakdown --by model|role`, con el no atribuido), `sessions` (las 10 primeras de `breakdown --by session`: una fila por sesión y proyecto con su rol; lo que no tiene sesión, el backfill, sale como «(sin sesión)»), `prs` (el promedio por PR mergeado de las filas de `efficiency --unit pr`: tokens, costo y rondas; `cost_avg` es `null` si ningún PR tiene tarifa, p50 y p90 salen con 20 PRs o más, e `in_store` cuenta todos los PRs que tiene `pr_outcomes`, de `doctor`, sin los filtros de proyecto ni de fecha de la pestaña), `unwired` (los harnesses en uso que no se ingieren, de `doctor`), `unpriced` (los modelos sin tarifa), `range` (primer y último día con consumo) y `state` (`empty` si el store no tiene eventos con esos filtros). Cada número es de `bk insights` con los mismos filtros: el hub no lee transcripts ni calcula un costo. No ingiere (como el resto del hub); con `--fresh` (ctrl+r) ingiere y atribuye antes y no mira lo guardado, que dura 60 s por combinación de filtros. El hub nunca usa la red: corre `efficiency` sin `--refresh`, sobre los PRs que ya están en `pr_outcomes` (se traen con `bk insights efficiency --refresh` o `compare --refresh`). Si `efficiency` o `doctor` fallan, la pestaña sigue con lo demás y el error va en `errors`. Estados vacíos: sin datos («bk insights ingest los trae»), sin PRs en el store (`in_store` 0: «bk insights efficiency --refresh los trae», distinto de haber PRs sin consumo), un día sin tarifa en la serie (el hover dice N/D, no `$0.00`), proveedor sin instrumentar y modelos sin tarifa (N/D, nunca `$0.00`). Con 100.000 eventos la consulta entera tarda unos segundos (cada subcomando agrupa en SQL). Tests: `tests/test_hub_insights.sh` (los mismos números que `bk insights`, con el Herdr falso de `tests/herdr_fake.py`; nada toca `~/.config/herdr-app`) y `tests/test_herdr_insights_tab.sh` (la vista, en node).
+
+### Atribución (`bk insights attribute`)
+`bk insights attribute` recalcula a qué tarea, rol, issue y PR pertenece cada sesión del store (`lib/insights_attribution.py`) y lo
+guarda en `attribution_links`: `session_id`, `project`, `task_id`, `role`, `issue`, `pr`, `level`, `method`, `evidence` y `ts`.
+`level` es `inferred` o `unattributed` (`direct` queda para cuando el hook anote el `session_id`, otro issue); `evidence` dice
+qué sostiene el vínculo. Fuentes, de más a menos fuerte (`method`):
+
+- `task-window`: la carpeta de la sesión es el worktree de una tarea (`task.json`, kit/ADR-005) y la sesión cae entre su
+  `created` y su `closed`.
+- `command`: el primer `/implement-issue N` (issue N) o `/review-pr N` (PR N) de la sesión.
+- `branch`: la rama `<algo>/N-…` (issue N).
+
+La ventana solo se exige en `task-window`; comando y rama atribuyen sin mirar el horario (enmienda 2026-12-02 de ADR-004).
+Con varias tareas del mismo número: `ambiguous`. Con dos o más tareas que cubren la sesión, como dos en el mismo worktree
+con horarios solapados, también queda `unattributed` (`ambiguous`): no se elige una. El rol por comando sale del comando
+(`/review-pr` → `review`, `/implement-issue` → `implement`); por rama, de la tarea. Sin nada de eso, `none`. Nunca se reparte consumo. Los subagentes heredan: sus eventos llevan el `session_id` de la
+sesión madre y no tienen vínculo propio. Del prompt solo se guardan el número del comando y la rama.
+
+Recalcular no pierde historia: un vínculo que cambia marca el anterior con `superseded_at` y agrega el nuevo (una sola fila
+vigente por sesión), y una sesión cuyo transcript ya se borró conserva el suyo. Es a pedido, con el mismo lock que `ingest`.
+
+### Consultas (`bk insights summary|trend|breakdown|export|doctor`)
+`lib/insights.py` es la capa de consulta sobre el store (#127; `efficiency` y `bk metrics`, abajo, #128; `mark` y `compare` son de #110):
+
+- `summary`: eventos, tokens por categoría (entrada sin la caché, salida, caché leída y escrita), costo ≈ API y cobertura
+  (tokens atribuidos y sin atribuir, eventos por `quality`).
+- `trend --group-by day|week`: lo mismo por día o por semana (desde el lunes), **en hora local**. Cada fila trae las marcas de
+  su período (`marks`) y el texto las lista debajo con un ◆: así se ve dónde cayó un cambio en la serie.
+- `breakdown --by model|provider|role|project|session`: ordenado por tokens. El rol sale del vínculo vigente de `attribution_links`. Con `session` cada fila es una sesión en un proyecto (`key` es el id de la sesión y también salen `project` y `role`; lo que no tiene sesión, el backfill, va junto como «(sin sesión)»).
+- `export --format json|csv`: eventos y vínculos (con el historial de los reemplazados), marcas, desenlace de los PRs y precios; es el
+  backup del store. En json salen todas las tablas; en csv una por vez (`--table events|links|marks|pr_outcomes`, por defecto
+  eventos). Lo desconocido sale `null`/vacío, no 0.
+- `doctor`: cobertura por fuente (cuántos eventos y de qué fechas), harnesses en uso sin ingesta (hoy Gemini: se detecta por
+  `~/.gemini/tmp/*/chats`), errores de `ingestion_sources`, conciliaciones de Codex que no cierran, modelos sin tarifa, sesiones sin
+  vínculo y forks de Codex que arrancan con el acumulado del padre (decisión 9 del ADR; lo lee de los rollouts ya ingeridos).
+
+- `efficiency --unit pr [--repo R] [--refresh]`: ver *Eficiencia por PR* abajo. `compare` y `efficiency` leen los PRs de la misma tabla
+  (`pr_outcomes`), cuentan la misma unidad y comparten `--refresh` y `--repo` (ver *Los PRs en el store* abajo).
+- `mark <ref> "<nota>"` y `marks`: marcan un cambio en el store (un commit, un ADR, una lección aceptada) y las listan. `--at AAAA-MM-DD`
+  fija el día; sin él, un hash toma la fecha de su commit (en la hora local, en el repo de la carpeta; si git no lo conoce ahí, o la ref empieza con `-`, pide
+  `--at` en vez de inventar la fecha de hoy) y lo demás es de hoy. `--kind commit|adr|lesson|other` (por defecto: un hash es `commit`,
+  `ADR-<n>` es `adr`, el resto `other`). Repetir la misma marca (mismo ref y nota) no la duplica; con otro `--at` o `--kind` corrige la
+  que ya estaba. La ref llega a 200 caracteres y la nota a 500.
+- `compare --before AAAA-MM-DD..AAAA-MM-DD --after AAAA-MM-DD..AAAA-MM-DD` (o `--around <marca>`, el id o la ref de una marca: `--window N`
+  días a cada lado, 14 por defecto; el día de la marca es del «después»): para cada período, **tokens y costo ≈ API por PR mergeado**
+  con `n`, p50 y p90 (rango más cercano), la cobertura de la atribución y la mezcla de roles y modelos. La unidad es un issue con
+  todos sus PRs (un PR que no cierra un issue es su propia unidad), cuenta si tiene algún PR mergeado, cae en el período de su último
+  merge (día local) y suma el consumo de las sesiones que la atribución ata a esos PRs o al issue, también los PRs cerrados sin merge
+  (retrabajo). El consumo sin atribuir no se reparte: baja la cobertura. `n` es la cantidad de unidades con tokens; `merged_prs`, los
+  PRs mergeados del período. **Con `n < 20` de algún lado** el resultado dice «muestra insuficiente» y no da un porcentaje; el lado
+  con `n < 20` tampoco da p50 ni p90, solo `n` y totales. Con `n ≥ 20` de los dos, el cambio porcentual del p50 de tokens y de costo.
+  **Sin tarifa es N/D, nunca 0:** una unidad con tokens sin tarifa cuenta en `n` y en los tokens, pero queda fuera de los percentiles de
+  costo (que salen de las unidades con tarifa y piden 20 de ellas: `cost_priced_units`) y del total, que pasa a ser parcial
+  (`cost_usd_total_partial`, «≥ … (parcial)» en la tabla); `cost_unpriced_units` dice cuántas quedaron afuera. En la tabla, `N/D` es que
+  faltan unidades con tarifa para el percentil de costo y `—` es muestra insuficiente. Si no hay muestra porque `pr_outcomes` está vacío o
+  ningún PR es del `--project` pedido, `hint` (y una línea «por qué:») lo dice y manda a `--refresh` / `--project`. Si los períodos
+  tienen distinto largo o el «después» llega al futuro, `warnings` (y una línea «aviso:») dice que los totales no son comparables y los
+  p50 por PR sí.
+  Lleva siempre el aviso «correlación, no causalidad» y no saca conclusiones. Acepta `--project` (el proyecto sin el sufijo
+  `#<worktree>`), `--provider`, `--model` y `--role`, y `--json`. Los dos períodos no pueden solaparse y el «después» va después del
+  «antes» (si no, error de uso).
+  Los PRs viven en el store (`pr_outcomes`, ver *Los PRs en el store* abajo). **Reproducible desde un export:** `compare --from-export ARCHIVO` (el JSON de
+  `export --format json`) corre la misma comparación en un store temporal, con los precios del export, sin ingerir, sin `gh` y sin
+  tocar el store real.
+
+Filtros comunes: `--since` y `--until` (`AAAA-MM-DD`, días locales, los dos inclusivos), `--project`, `--provider`, `--model` y
+`--role` (`sin-atribuir` es lo que no tiene rol); todos aceptan `--json` (las filas de `trend` y `breakdown` salen en `rows`).
+El costo ≈ API se calcula por grupos de (día local, modelo) con el precio fechado de `model_prices`; sin tarifa, sin modelo o
+sin fecha es **N/D**, nunca 0: esos tokens salen aparte (`cost_unpriced_tokens`, «sin tarifa») y no suman. Lo no atribuido
+(`(sin atribuir)`) y el modelo nulo (`(desconocido)`) se muestran con su nombre y la cobertura. Un error de uso sale con 2.
+
+La ingesta incremental corre antes de cada consulta. Con el lock del store tomado (otra ingesta o una atribución) avisa por
+stderr y consulta igual, sin esperar; `--no-ingest` la saltea. Decidido por @lautioliver (2026-12-02): el pie de tmux y el hub
+leen el store **sin** ingerir. `bk insights attribute` no corre solo en las demás consultas: tras ingerir, las sesiones nuevas aparecen
+sin atribuir hasta correrlo (`doctor` cuenta las que no tienen vínculo). La excepción es `efficiency` (y `bk metrics`): tras la ingesta
+previa, y solo ahí (no con `--no-ingest`, ni en el pie ni en el hub), atribuye las sesiones nuevas, porque la fila de un PR sale de esos vínculos. 100.000 eventos: `summary` en menos de 1 s.
+
+### Eficiencia por PR (`bk insights efficiency --unit pr`, alias `bk metrics`)
+`lib/insights_efficiency.py` (#128, decisiones 1 y 5 del ADR): una fila por **PR mergeado** con los tokens (entrada + salida +
+caché leída y escrita, decisión 7) y el costo ≈ API de las sesiones que la atribución ata al PR (`pr`) o a su issue (`issue`).
+Los tokens salen del store, ya no de los transcripts; los PRs, de `pr_outcomes` (#136: la misma fuente y la misma unidad que `compare`; ya no hay caché de `gh` ni `gh_prs`: `lib/metrics.py` no escribe `~/.cache/bk/metrics.json`). Sin `--refresh` no usa la red; `--refresh [--repo R]` trae los PRs de `gh` a `pr_outcomes` antes, igual que `compare`. Sin PRs en el store avisa por stderr y manda a `--refresh`. Se muestra lo mismo que antes:
+
+- **rondas**: el máximo entre las reviews publicadas en GitHub y las sesiones `/review-pr`; **bloq**: los bloqueantes de esas reviews.
+- **desvíos**: los eventos de `bk learn` de las sesiones del PR y los `contract_*` de su issue.
+- **lecciones** (`--json`, `lessons`): los PRs empezados antes y después de aceptar cada lección. Si una regla funciona lo mide `bk learn effect`.
+
+Un issue con varios PRs es **una fila**, la del último PR mergeado (sin ninguno, el último): suma sesiones, reviews y desvíos de todos
+(`prs` los lista). Los PRs cerrados sin merge del issue son retrabajo: `rework_prs` y `rework_cost` (lo que costaron las sesiones
+atadas directo a ellos). Siempre se muestran `n` (PRs mergeados con consumo), la cobertura (qué parte de los tokens del store
+está en un PR), el consumo **sin atribuir** (sin vínculo, o backfill sin sesión) y el **atribuido sin PR** (un issue que todavía no tiene
+PR), cada uno con tokens y costo, y los **issues mergeados sin consumo atribuido** (n es por fila de issue, no por PR; cuenta solo los
+mergeados desde el primer evento del store y dentro de `--since`/`--until`). **p50 y p90** de costo y de tokens (rango más cercano)
+solo con `n ≥ 20`; con menos, solo `n`. Lo sin tarifa es N/D y no suma al costo: un PR sin ninguna tarifa tiene costo N/D (`null` en el JSON), no entra al p50 y p90 de costo (`cost_excluded` dice cuántos quedaron afuera) y tampoco entra al promedio de costo de `lessons` (`sin_costo` dice cuántos quedaron afuera de cada lado; si un lado no tiene ningún PR con tarifa, su `costo` es `null`, no 0). `bk metrics [--json] [--repo R] [--refresh]` es el
+alias, con las mismas opciones y filtros (`--since`, `--until`…), y como todas las consultas ingiere lo nuevo antes (`--no-ingest` lo saltea); `--json` trae `prs`, `lessons`, `accepted` y `coverage`.
+
+### Los PRs en el store (`pr_outcomes`, #136)
+Una tabla para `compare` y `efficiency`: por PR, su proyecto, el issue que cierra (el primero, si cierra varios), el estado
+(`merged`, `closed` sin merge u `open`), cuándo se mergeó, su título y cuándo se abrió, cuántas reviews publicadas tiene y los
+bloqueantes de cada una (JSON, una entrada por review; `null` si el cuerpo no habla de bloqueantes). **La unidad** es la misma en las
+dos (decisión 5 del ADR): el issue con todos sus PRs, o el PR solo si no cierra un issue; la fila va al último PR mergeado y los PRs
+cerrados sin merge del issue son retrabajo. Una sesión atada a un PR va a la unidad de ese PR; atada a un issue, a la de ese issue.
+Dos opciones con el mismo sentido en las dos consultas:
+
+- `--refresh`: antes de consultar, trae de `gh pr list` (hasta 1000 PRs; avisa si llegó al límite) los PRs del repo de `--repo`; sin
+  `--repo`, los de los proyectos del store (o el de `--project`) que tienen un repo de GitHub en `~/<proyecto>` o en un workspace de
+  Orca, y si ninguno lo tiene, el de la carpeta actual. Si `gh` falla en un repo, avisa y consulta lo que hay. Sin `--refresh` no se usa
+  la red: los PRs son los que estén en el store (nunca expiran solos).
+- `--repo R`: solo los PRs y las sesiones de ese repo. `R` es el nombre del repo de GitHub, su `owner/repo` o el de la carpeta del
+  proyecto (se resuelve igual en las dos consultas, con `resolve_repo_project`: equivale a `--project` con el proyecto de ese repo, y un
+  `owner/repo` sin carpeta local es el proyecto `repo`; con `--refresh`, `--project` es el nombre con que se guardan sus PRs; sin él,
+  `--repo` y `--project` que piden proyectos distintos son un error de uso, y un `--repo` que empieza con `-` también). El proyecto de una sesión (`repo#n` o `repo`) tiene que llamarse como el del PR guardado.
+
+Un PR sin `Closes #n` se une al issue `N` de su rama si se llama `claude/N-…`, `feat/N-…` o similar (el respaldo; `--refresh` lo guarda en `pr_outcomes.issue`, así las dos consultas leen la misma unidad); sin rama de issue es su propia unidad. La regla de la rama es la de la atribución (`metrics.BRANCH`: `<prefijo>/N-…`, cualquier prefijo, sin el segmento extra de `claude/<tipo>/N-…`), y los PRs ya guardados la toman en el próximo `--refresh`. Un `owner/repo` sin carpeta local se compara solo por el nombre del repo. Tras actualizar, el store tiene que traer los PRs con `--refresh` (sin él `efficiency` no usa la red y avisa por stderr si no hay).
+
+Un store anterior a la migración 7 guarda los PRs sin título ni reviews: `efficiency` avisa y los completa con `--refresh`.
+
+Migraciones del store, en orden: 1 (eventos y fuentes), 2 (un solo formato de `occurred_at`), 3 (`attribution_links`), 4
+(`model_prices`), 5 (`codex_reconciliation`), 6 (`insight_marks` y `pr_outcomes`, #110: solo agrega tablas) y 7 (#136: `pr_outcomes` con título, inicio, reviews y bloqueantes, y acepta PRs abiertos; la tabla se rehace y copia sus filas).
+
+Tests: `tests/test_insights_store.sh`, `tests/test_insights_attribution.sh`, `tests/test_model_prices.sh`, `tests/test_insights_codex.sh`, `tests/test_insights_query.sh`, `tests/test_insights_readers.sh`, `tests/test_insights_efficiency.sh`, `tests/test_insights_compare.sh`, `tests/test_insights_unit.sh`. Falta (otro issue
+de la épica #103): el hub (#111).
 
 ## Dotfiles
 - `dotfiles/tmux.conf` → `~/.config/tmux/tmux.conf`
@@ -685,7 +849,7 @@ en `~/.config/herdr-app/bk-accesos.json`.
 
 Un mod de Herdr solo puede correr programas y leer su salida. `bk _hub <tema>` (`lib/herdr_hub.py`) le da cada
 cosa en un JSON: `issues`, `prs`, `agents`, `sessions` (y `session-go <sid>`), `changes` (y `diff <raíz> <archivo>`),
-`stats`, `projects`, `handoffs`, `checkpoints`, `song`, `status` (lo de la barra de estado, en una llamada barata) y
+`insights`, `projects`, `handoffs`, `checkpoints`, `song`, `status` (lo de la barra de estado, en una llamada barata) y
 `palette`. Usa las mismas funciones que los comandos de la terminal (`bk ls`, `bk s`, `bk changes`, `bk tokens`…),
 así que muestran lo mismo. Si no puede, sale con 1 y una línea en stderr. Lo que le pregunta a GitHub se guarda 60 s
 en `~/.cache/bk/hub/` (`--fresh` lo saltea; sin red sale lo guardado con `"stale": true`). El contrato de cada

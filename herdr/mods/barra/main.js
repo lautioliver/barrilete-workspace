@@ -174,7 +174,7 @@ export default class Barra extends View {
       .when(done > 0, (el) => el.child(seg("b-done", "bk-next", "Terminaron y todavía no los miraste").child(mark(t, "done")).child(div().text_color(t.done).child(done + (done === 1 ? " listo" : " listos")))))
       .when(working > 0, (el) => el.child(seg("b-work", "bk-agents", "Agentes trabajando").child(mark(t, "working")).child(div().text_color(t.working).child(working + " trabajando"))))
       .when(esperan + done + working === 0, (el) => el.child(seg("b-quiet", "bk-agents", "Agentes").child(mark(t, "idle")).child(list.length + (list.length === 1 ? " agente" : " agentes"))))
-      .when(d?.cost_today != null, (el) => el.child(seg("b-cost", "bk-stats", "Uso de hoy").child(div().text_color(t.dim).child("hoy")).child(human(d?.tokens_today ?? 0) + " · $" + (d?.cost_today ?? 0).toFixed(2))))
+      .when(d?.tokens_today != null, (el) => el.child(seg("b-cost", "bk-stats", "Uso de hoy").child(div().text_color(t.dim).child("hoy")).child(human(d.tokens_today) + " · " + (d.cost_today == null ? "N/D" : "$" + d.cost_today.toFixed(2)))))   // sin tarifa es N/D, nunca $0.00
       .children(U.rows(U.targets(machines()), this.uso, Date.now()).map((u) => seg("b-uso-" + u.key, null, `${u.name}: CPU ${u.cpu}% · memoria ${u.mem}%`)
         .child(div().text_color(t.dim).child(U.short(u.name)))
         // Con nombre: «MacBook 3% · 56%» no decía qué era cada número (el tooltip solo se ve al pasar el mouse)

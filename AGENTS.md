@@ -16,7 +16,7 @@ Contexto rápido para agentes y devs que tocan este repo. Es la fuente de las re
 - Backend de terminal: tmux (`dotfiles/tmux.conf`) o Herdr (`herdr-app` y `hc`).
 - Hooks: `hooks/agent_state.sh` y `lib/context_hook.py` (Claude Code), `githooks/reference-transaction` (git: protege `main`).
 - Sin base de datos: el estado vive en archivos (`~/.cache/bk/` —`tmp/` es el `TMPDIR` de cada agente—, `~/.cache/sketchybar/agents/`, `~/.local/state/bk/`, `~/.config/bk/`).
-- Tests: bash con salida TAP en `tests/test_*.sh` (con un Herdr falso, `tests/herdr_fake.py`; algunos usan `node`). `lib/checks.sh` corre todo.
+- Tests: bash con salida TAP en `tests/test_*.sh` (con un Herdr falso, `tests/herdr_fake.py`; algunos usan `node`). `lib/checks.sh` corre todo. Los casos nuevos van con `scripts/agents/tap.sh` (ver *Convenciones que importan*).
 
 ## Comandos
 
@@ -44,6 +44,7 @@ No se corren desde un agente (o solo con un sí de la persona):
 
 - `main` no se commitea ni se edita: cada sesión trabaja en `git worktree add -b <rama> ../barrilete-workspace-wt/<rama> main` y entra con `bk land --wait` (sin PR para lo propio). El hook de git rechaza cualquier otro cambio de `main`.
 - Los tests nunca tocan lo real: apuntan rutas y config (`~/.config/bk`, `~/.cache/bk`, Herdr) a una carpeta temporal antes de escribir, y corren el `bk` del repo con su función de test, nunca a través de `env`, `command`, `exec`, `xargs` o `sh -c` (lo revisa `lib/check_test_fns.py`).
+- Un caso nuevo de `tests/test_*.sh`, o uno que cambia, se escribe con `tap_check $? "id literal"` (o `tap_ok`/`tap_fail`) de `scripts/agents/tap.sh`, en un archivo que lo carga, nunca con el `check_eq` que define cada archivo. `red.sh` reconoce un caso solo por la línea `tap_*` que lo define (kit/ADR-002 D3): un `check_eq` que falla no cuenta como rojo, y uno que imprime su TAP con `echo` ni siquiera sale en el reporte. Para comparar: `[ "$out" = "x" ]; tap_check $? "id" "got '$out'"`. Los `check_eq` que ya existen se quedan como están.
 - Un test de tmux usa su propio servidor (`-L`/`-S` o sin `TMUX`): con `TMUX` definida, `TMUX_TMPDIR` no aísla.
 - Los mods de Herdr no pueden importar de otra carpeta: las piezas de `kit.js` van copiadas en cada mod y un test falla si dejan de ser iguales. Se editan en `herdr/`, no en `~/.config/herdr-app`.
 - Los colores y los estados salen de una sola fuente: `lib/gentle.py` (`STATES`) y, en Herdr, el tema; las proporciones del workspace, de `lib/layout.conf`.

@@ -9,7 +9,7 @@ Una división posible, según cómo está agrupado el código hoy ([módulos](mo
 - **agentes**: lanzar, estado y tareas (`bin/bk`, `hooks/agent_state.sh`, `lib/agents.py`, `lib/tasks.py`).
 - **herdr**: el backend y los paneles de Herdr (`lib/herdr.sh`, `lib/herdr_*.py`, `herdr/`); usaría a agentes.
 - **land**: entrar a `main` (`lib/land.py`, `githooks/`, `lib/checks.sh`).
-- **retroalimentación**: desvíos, lecciones y métricas (`lib/learn.py`, `lib/deviations.py`, `lib/effect.py`, `lib/metrics.py`).
+- **retroalimentación**: desvíos, lecciones y métricas (`lib/learn.py`, `lib/deviations.py`, `lib/effect.py`, `lib/metrics.py`, `lib/insights_efficiency.py`).
 
 ## Cómo se relacionan
 

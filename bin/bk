@@ -94,7 +94,9 @@ uso: bk [comando] [--dry-run]
   palette | k       todos los comandos con búsqueda (alt+k; con Herdr, alt+k abre el panel Comandos)
   monitor           pantalla para el otro monitor: qué te espera, agentes, tareas, costo y desvíos en vivo (los graves suenan)
                     (c o bk monitor --clear limpian los desvíos: lo anterior no vuelve aunque relea los transcripts)
-  stats             estadísticas de uso: actividad, modelos, rachas, costo (alt+u; con Herdr, alt+u abre su panel)
+  stats             estadísticas de uso: actividad, modelos, rachas, costo (en la terminal; con Herdr, alt+u abre Insights);
+                    salen del store de Insights, que ingiere antes (con las lecturas de caché, que bk tokens no cuenta).
+                    Sin store avisa y sale con 1: no hay caché de reserva
   chat [--rama N]   otro chat del proyecto, como un workspace más (alt+N); con --rama, en su worktree y rama chat/N
   sound [on|off|test]  sonidos de los agentes: terminó (Glass), pregunta (Ping), permiso (Purr), error (Basso)
   mode <rol>        cómo lo lanza el orquestador: main, bk (ventana propia) o sub (subagente)
@@ -108,7 +110,36 @@ uso: bk [comando] [--dry-run]
   models [provider] los modelos que se pueden elegir (codex sale de su CLI; claude y gemini de models.yml)
   sub [transcript]  ver en vivo un subagente (sin argumento: elegir de los vivos); clic en └ de la tira
   term [dir]        terminal rápida del proyecto, persistente (alt+x la muestra y la esconde)
-  metrics [--repo R] por PR: costo, rondas de review, desvíos y si las lecciones los bajan
+  metrics [--json] [--repo R] [--refresh]
+                    alias de insights efficiency --unit pr (mismas opciones): por PR mergeado, tokens y costo ≈ API del
+                    store, rondas de review, desvíos (bk learn) y lecciones. Ingiere y atribuye lo nuevo antes (--no-ingest lo saltea).
+                    --repo R: el nombre del repo de GitHub, OWNER/REPO o el de la carpeta; --refresh trae los PRs de gh al store (como compare)
+  insights ingest   guarda el consumo de Claude Code y de Codex en un store SQLite propio (~/.local/state/bk/insights/usage.db):
+                    lee los transcripts de ~/.claude/projects (subagentes incluidos), los rollouts de $CODEX_HOME/sessions
+                    (con su conciliación contra total_token_usage) y la caché de bk stats (60 días, si todavía existe el archivo).
+                    A pedido y antes de cada consulta de bk insights; idempotente y con lock; nunca en un hook,
+                    ni en el pie de tmux ni en el hub (salvo ctrl+r de la pestaña Insights, que corre bk _hub insights --fresh). [--json] imprime el resumen
+  insights attribute  atribuye cada sesión a tarea, rol, issue y PR (inferred o unattributed, con su evidencia) en
+                    attribution_links; recalcular conserva el historial. [--json]
+  insights efficiency --unit pr [--json] [--repo R] [--refresh]
+                    por PR mergeado: tokens y costo ≈ API de las sesiones atadas al PR o a su issue (un issue con varios
+                    PRs suma todos; los cerrados sin merge son retrabajo), rondas, desvíos y lecciones. Siempre n, la
+                    cobertura y el consumo sin atribuir; p50 y p90 solo con n ≥ 20. Atribuye las sesiones nuevas tras
+                    ingerir (las demás consultas no)
+  insights mark <ref> "<nota>" | marks | compare --before A..B --after C..D | --around <marca>
+                    marca un cambio (un commit, un ADR, una lección aceptada; --at AAAA-MM-DD, --kind) y compara períodos:
+                    tokens y costo ≈ API por PR mergeado con n, p50 y p90 (solo n ≥ 20; con menos, «muestra insuficiente» y
+                    ningún porcentaje), cobertura y mezcla de roles y modelos. Siempre con el aviso «correlación, no causalidad».
+                    --repo R y --refresh como en efficiency (los PRs salen del store, la misma unidad); --from-export ARCHIVO lo reproduce desde un export sin tocar el store;
+                    trend muestra las marcas
+  insights summary|trend|breakdown|export|doctor
+                    consulta el store: summary (tokens, costo ≈ API y cobertura), trend --group-by day|week (hora local),
+                    breakdown --by model|provider|role|project|session, export --format json|csv [--table events|links|marks|pr_outcomes]
+                    (el backup: eventos, vínculos, marcas, PRs y precios) y doctor (cobertura por fuente, harnesses sin ingesta, errores,
+                    conciliaciones de Codex, modelos sin tarifa, forks con acumulado). Filtros --since/--until AAAA-MM-DD
+                    (días locales), --project, --provider, --model, --role (sin-atribuir); todos con --json. Ingiere lo
+                    nuevo antes de consultar (con el lock tomado avisa y consulta igual); --no-ingest lo saltea.
+                    Sin tarifa el costo es N/D, no 0
   routing {dispatch|outcome|summary|compact [--dry-run]|aggregates}
                     feedback local del ruteo: dispatch y outcome leen JSON de stdin; lo de más de 180 días se
                     compacta en agregados mensuales sin IDs (aggregates los muestra)
@@ -163,7 +194,9 @@ uso: bk [comando] [--dry-run]
   machines sync     (con Herdr) deja en cada máquina conectada el mismo commit de bk que esta y corre bk backend
                     herdr allá; usa un worktree propio (<repo>-wt/bk-sync), sin tocar el checkout de allá.
                     --dry-run: solo dice qué haría
-  tokens            tokens del día y costo equivalente en API, por modelo y proyecto
+  tokens [--json]   tokens del día y costo ≈ API (precio fechado; N/D sin tarifa), por modelo y proyecto; salen del
+                    store de Insights, que ingiere antes (--json es el del pie de tmux: no ingiere y, si no puede leer
+                    el store, dice null y error, no cero)
   learn [--run <id>|--daily] registra desvíos de los agentes en Obsidian y propone lecciones; los de proyectos con el kit
                     (y los hallazgos de review) van también a su store (.barrilete/learning, ADR-007).
                     --run <id>: la corrida del orquestador (/orchestrate la corre al terminar; sin --run es una
@@ -190,7 +223,7 @@ Con Herdr (bk backend herdr) cada chat y cada agente tiene un número fijo de ve
   alt+t el panel derecho en TODO: los pasos del issue de este chat
   alt+v agentes en vivo: el árbol de las sesiones con lease (con el CI de su PR) y lo que te espera; 1-9 contesta una pregunta (bk _apv)
   alt+a agentes: ver, escribirles, cerrar · alt+n nuevo · alt+c chat nuevo · alt+s sesiones
-  alt+h resumen y seguir en un chat nuevo · alt+g cambios · alt+u uso y costo · alt+m radio
+  alt+h resumen y seguir en un chat nuevo · alt+g cambios · alt+u insights · alt+m radio
   alt+, aspecto · alt+/ la hoja de teclas · alt+1…9 la ventana N · alt+shift+1…9 el agente N del espacio
   alt+j el próximo que te espera · alt+0 donde estabas · alt+q el chat del espacio · alt+x terminal rápida
   alt+y Piola, el ayudante del workspace (un Codex en un popup, para lo que no ande; también el botón de arriba)
@@ -1614,7 +1647,7 @@ ws_model() {
   printf '%s' "${m:-claude}"
 }
 
-# Footer: agentes activos · tokens y costo de hoy (usa el caché incremental de usage.py)
+# Footer: agentes activos · tokens y costo de hoy (lee lo último ingerido del store, sin esperarlo; si no puede leerlo, dice ? y no cero)
 ws_footer() {
   set +euo pipefail
   local act tot u top
@@ -1623,9 +1656,9 @@ ws_footer() {
   [ -n "$top" ] && sel="((.cwd // \"\") as \$c | (\$c == \"$top\" or (\$c | startswith(\"$top/\")) or (\$c | startswith(\"$top-wt/\"))))"
   act=$(jq -s "[.[] | select($sel) | select(.state==\"working\" or .state==\"background\" or .state==\"waiting\")] | length" "$STATE_DIR"/*.json 2>/dev/null)
   tot=$(jq -s "[.[] | select($sel)] | length" "$STATE_DIR"/*.json 2>/dev/null)
-  u=$(python3 "$WS/lib/usage.py" --json 2>/dev/null | jq -r '"\(.tokens/1000000*10|floor/10)M · $\(.cost_usd)"' 2>/dev/null)
+  u=$(python3 "$WS/lib/usage.py" --json 2>/dev/null | jq -r 'if .tokens == null then "?" else "\(.tokens/1000000*10|floor/10)M · \(if .cost_usd == null then "N/D" else "$\(.cost_usd)" end)" end' 2>/dev/null)
   local word=activos; [ "${act:-0}" = 1 ] && word=activo
-  printf '∗ %s %s#[default] · %s ≈API · usage alt+u' "${act:-0}" "$word" "${u:-—}"
+  printf '∗ %s %s#[default] · %s ≈ API · usage alt+u' "${act:-0}" "$word" "${u:-—}"
 }
 
 # Proporciones (lib/layout.conf): riel derecho RAIL_PCT % del ancho, mínimo RAIL_MIN columnas; tira de SIDE_W
@@ -2163,7 +2196,7 @@ case "${1:-}" in
   machines)    shift; [ "$DRY" -eq 0 ] || set -- "$@" --dry-run; exec python3 "$WS/lib/machines.py" "$@" ;;
   mode)        shift; [ -n "${1:-}" ] || die "bk mode <rol>"
                role_mode "$1" "$(git rev-parse --show-toplevel 2>/dev/null || true)"; echo ;;
-  tokens)      exec python3 "$WS/lib/usage.py" ;;
+  tokens)      shift; exec python3 "$WS/lib/usage.py" "$@" ;;
   land)        shift; exec python3 "$WS/lib/land.py" land "$@" ;;
   claims)      shift; exec python3 "$WS/lib/land.py" claims "$@" ;;
   claim)       shift; exec python3 "$WS/lib/land.py" claim "$@" ;;
@@ -2237,7 +2270,8 @@ case "${1:-}" in
   _model)      tmux_only _model "la pestaña del chat"; ws_model "${2:-}" ;;
   _style)      tmux_only _style "los temas de Herdr"; WS_SESSION="${2:?}"; ws_style ;;
   stats)       exec python3 "$WS/lib/stats.py" ;;
-  metrics)     shift; exec python3 "$WS/lib/metrics.py" "$@" ;;
+  metrics)     shift; exec python3 "$WS/lib/insights.py" efficiency --unit pr "$@" ;;
+  insights)    shift; exec python3 "$WS/lib/insights.py" "$@" ;;
   bot)         exec python3 "$WS/lib/ghapp.py" check ;;
   customize)   exec python3 "$WS/lib/customize.py" ;;
   s|sessions)  exec python3 "$WS/lib/sessions.py" ;;

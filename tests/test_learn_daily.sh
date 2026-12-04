@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # La revisión diaria de lecciones (ws#94): `bk learn --daily` corre una vez por día, `bk monitor` la lanza al abrirse
-# y el detector no propone lo que ya cubre un guardrail o una falla esperada.
+# y el detector no propone lo que ya cubre un guardrail, una falla esperada ni un «¿trabado?» (ws#98).
 # Todo en un HOME y un vault de prueba: no toca tu vault, tu caché ni tu estado.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
@@ -20,13 +20,13 @@ has() { local r=0; case "$1" in *"$2"*) ;; *) r=1 ;; esac; tap_check "$r" "$3" "
 learn() { python3 "$ROOT/lib/learn.py" "$@" 2>&1; }
 DAY=$(date +%Y-%m-%d); MONTH=${DAY%-*}
 SEED='{"offsets": {}, "model": {}, "tools": {}, "plan": {}}'   # sin estado, learn reconstruye y borra los eventos
-add_events() {  # tipo firma cantidad: n desvíos iguales hoy
-  python3 - "$AG/data/events-$MONTH.jsonl" "$1" "$2" "$3" "$DAY" <<'PY'
+add_events() {  # tipo firma cantidad [proyecto]: n desvíos iguales hoy (en «demo» si no se dice)
+  python3 - "$AG/data/events-$MONTH.jsonl" "$1" "$2" "$3" "$DAY" "${4:-demo}" <<'PY'
 import json, sys
-path, typ, sig, n, day = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5]
+path, typ, sig, n, day, proj = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5], sys.argv[6]
 with open(path, "a") as f:
     for i in range(n):
-        f.write(json.dumps({"type": typ, "sig": sig, "project": "demo", "day": day, "ts": f"{day}T10:0{i}:00Z",
+        f.write(json.dumps({"type": typ, "sig": sig, "project": proj, "day": day, "ts": f"{day}T10:0{i}:00Z",
                             "model": "claude-sonnet-5-5", "role": "implementer", "session": f"s{i}",
                             "detail": "x"}) + "\n")
 PY
@@ -43,6 +43,27 @@ check_eq "$(lecciones)" "1" "solo se propone el tipo que no es ruido (guardrail,
 check_eq "$(ls "$AG/lessons")" "escaló-se-propone.md" "la lección que queda es la del control"
 has "$(cat "$AG/patterns.md")" "firma-guardrail_block" "el ruido sigue contado en patterns.md"
 has "$(cat "$AG/patterns.md")" "firma-verify_fail" "una falla esperada sigue contada en patterns.md"
+
+# --- «trabado» y las barandas reales (ws#98): no enseñan nada; se cuentan en patterns.md pero no se proponen,
+# en ningún proyecto. Un hallazgo de review sí
+fresh
+for p in abra-12 abra-34 abra-37; do add_events stale_grave "¿trabado?" 4 "$p"; done
+# Las firmas de baranda de la bandeja del 2026-11-30, tal cual. Van en un archivo porque la de tmux, escrita en un
+# comando, la frena la baranda de tmux (lib/tmux_guard.py) cuando un agente corre o edita el test
+BARANDAS="$HERE/fixtures/learn_barandas.txt"
+while IFS= read -r sig; do add_events guardrail_block "$sig" 4 abra; done <"$BARANDAS"
+add_events review_finding "ci-claim" 3
+learn >/dev/null
+names="" pat=""   # los asigna tap_run (por nombre)
+tap_run names 0 ls "$AG/lessons"
+r=0; [ "$names" = "hallazgo-de-review-ci-claim.md" ] || r=1
+tap_check "$r" "trabado no se propone y un hallazgo de review sí" "lecciones: $names"
+tap_run pat 0 cat "$AG/patterns.md"
+r=0; case "$pat" in *"| trabado | ¿trabado? |"*) ;; *) r=1 ;; esac
+tap_check "$r" "trabado sigue contado en patterns.md" "$pat"
+n=0; while IFS= read -r sig; do case "$pat" in *"| baranda | $sig | abra |"*) n=$((n+1)) ;; esac; done <"$BARANDAS"
+r=0; [ "$n" = 5 ] || r=1
+tap_check "$r" "las cinco barandas de la bandeja siguen contadas en patterns.md" "contadas: $n de 5"
 
 # --- --daily: una vez por día, con su marca
 fresh; add_events contract_escalate "diaria" 3
