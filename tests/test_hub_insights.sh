@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2154,SC2319  # tap_run asigna por nombre las variables que se leen después (out); tap_check recibe $? de la aserción inmediata
+# shellcheck disable=SC2154,SC2319,SC2016  # tap_run asigna por nombre las variables que se leen después (out); tap_check recibe $? de la aserción inmediata
 # bk _hub insights (#111, ADR-004 decisión 6): el JSON de la pestaña Insights del hub de alt+u. Sale de bk insights --json
 # (summary, trend, breakdown, efficiency, doctor): nunca lee transcripts ni calcula costos por su cuenta, así que los
 # números tienen que ser los mismos que los de bk insights con los mismos filtros. Todo va a un HOME temporal, con un Herdr

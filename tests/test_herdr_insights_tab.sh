@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2154  # tap_run asigna por nombre las variables que se leen después (out)
+# shellcheck disable=SC2154,SC2319,SC2016  # tap_run asigna por nombre las variables que se leen después (out)
 # La pestaña Insights del hub de alt+u (herdr/mods/hub/stats.js, #111): lo que muestra sale de lo que devuelve
 # bk _hub insights, sin cuentas propias. Solo node, sin Herdr ni bk: las funciones puras del archivo (el modelo de lo que se
 # dibuja, y los pasos del teclado) se evalúan con las piezas de gpui falsas. Los casos con el Herdr falso y los números
