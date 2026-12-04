@@ -442,7 +442,8 @@ def cmd_trend(conn, args):
 
 
 # session: una fila por (sesión, proyecto) con su rol; los eventos sin sesión (el backfill) juntos como «(sin sesión)»
-SESSION_KEY = "COALESCE(e.session_id, '') || '|' || COALESCE(e.project, '') || '|' || COALESCE(l.role, '')"
+SEP = "\x1f"   # el separador de la clave: un nombre de proyecto puede llevar «|»
+SESSION_KEY = f"COALESCE(e.session_id, '') || char(31) || COALESCE(e.project, '') || char(31) || COALESCE(l.role, '')"
 KEYS = {"model": "e.model", "provider": "e.provider", "role": "l.role", "project": "e.project", "session": SESSION_KEY}
 MISSING = {"model": UNKNOWN, "provider": UNKNOWN, "role": UNATTRIBUTED, "project": UNKNOWN, "session": UNKNOWN}
 NO_SESSION = "(sin sesión)"
@@ -455,7 +456,7 @@ def cmd_breakdown(conn, args):
     for label in sorted(grouped, key=lambda k: (-grouped[k].tokens, k)):
         r = _row(label, grouped[label])
         if args.by == "session":
-            sid, project, role = label.split("|")
+            sid, project, role = label.split(SEP)
             r.update(key=sid or NO_SESSION, project=project or UNKNOWN, role=role or UNATTRIBUTED)
         r["share_pct"] = round(100 * r["tokens"] / total, 1) if total else None
         rows.append(r)

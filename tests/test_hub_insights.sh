@@ -232,6 +232,24 @@ sleep 1
 r=0; [ ! -e "$HOME/.cache/barrilete" ] || r=1
 tap_check $r "status: no escribe ninguna caché de usage en ~/.cache/barrilete"
 
+# ---- hallazgos de la autorevisión ----
+scen i
+tap_run out 0 python3 "$TMP/gen.py" few
+cat >"$TMP/pipe.py" <<'PY'
+import os, sys
+sys.path.insert(0, os.path.join(os.environ["ROOT"], "lib"))
+import insights_store as S
+c = S.connect()
+with c:
+    c.execute("INSERT INTO usage_events (event_id, occurred_at, source, provider, model, harness, session_id, project, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, quality) VALUES ('claude:pipe', '2026-11-26T12:00:00.000Z', 'x', 'anthropic', 'claude-opus-5-5', 'claude-code', 'pppppppp-P', 'a|b', 1000, 0, 0, 0, 'reported')")
+PY
+tap_run out 0 python3 "$TMP/pipe.py"
+got=$(ins breakdown --by session --json --no-ingest | jq -c '.rows | map(select(.key == "pppppppp-P")) | map([.project, .role])')
+[ "$got" = '[["a|b","(sin atribuir)"]]' ]; tap_check $? "breakdown --by session: un proyecto con | en el nombre no rompe la consulta" "got '$got'"
+printf '#!/bin/sh\nexit 1\n' >"$TMP/fake/gh"
+got=$(hub insights --fresh | jq -c '[.state, .summary.events, .prs.merged, (.errors | length)]')
+[ "$got" = "[\"ok\",8,0,0]" ]; tap_check $? "hub insights --fresh con gh caído: la pestaña sigue y no hay PRs mergeados" "got '$got'"
+
 # ---- el hub de Herdr: nada sobre la instalación real ----
 r=0; [ ! -e "$HOME/.config/herdr-app" ] || r=1
 tap_check $r "hub insights no escribe en ~/.config/herdr-app"

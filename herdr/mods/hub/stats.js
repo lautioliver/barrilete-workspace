@@ -131,15 +131,23 @@ export default class Stats extends View {
 
   // fresh: ingiere antes y no mira lo guardado (bk lo guarda 60 s)
   load(cx, fresh) {
-    if (this.loading) return;
+    if (this.loading) { this.again = { fresh: fresh || this.again?.fresh }; return; }   // se pide otra vez al terminar esta
     this.loading = true;
+    const range = this.range;
     cx.spawn(async (cx) => {
+      let data = null, error = null;
       try {
-        this.data = await bk(["_hub", "insights", ...rangeArgs(this.range), ...(fresh ? ["--fresh"] : [])], { json: true, timeout: fresh ? 200000 : 60000 });
-        this.error = null;
-        this.sel = [0, 0, 0];
-      } catch (e) { this.error = String(e?.message ?? e); }
+        data = await bk(["_hub", "insights", ...rangeArgs(range), ...(fresh ? ["--fresh"] : [])], { json: true, timeout: fresh ? 200000 : 60000 });
+      } catch (e) { error = String(e?.message ?? e); }
       this.loading = false;
+      if (range !== this.range || this.again) {   // cambió el rango (o pidieron otra): esa respuesta ya no es la que se pide
+        const again = this.again;
+        this.again = null;
+        this.load(cx, Boolean(again?.fresh));
+        return;
+      }
+      if (data) { this.data = data; this.sel = [0, 0, 0]; }
+      this.error = error;
       cx.notify();
     });
   }

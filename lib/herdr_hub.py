@@ -36,7 +36,7 @@ principal si la carpeta es un worktree. Agentes, chats y espacios salen siempre 
                            archivo nuevo va entero como "+". Hasta 600 líneas, de hasta 2000 caracteres cada una
   insights [--since AAAA-MM-DD] [--until AAAA-MM-DD] [--project P] [--provider P] [--model M] [--role R] [--fresh]
                            {state, filters, range: {first, last}, summary, days, marks, models, roles, sessions, prs,
-                           unwired, unpriced, errors}  la pestaña Insights (alt+u). Cada número es de bk insights con
+                           unwired, unpriced, errors, stale?}  la pestaña Insights (alt+u). Cada número es de bk insights con
                            los mismos filtros: summary (summary --json), days (trend --group-by day), models y roles
                            (breakdown --by model|role, con el no atribuido), sessions (las 10 primeras de breakdown --by
                            session), prs ({merged, tokens_avg, cost_avg, rounds_avg, cost_excluded, p50/p90 con 20 PRs
@@ -652,8 +652,15 @@ def insights(args):
     def build():
         t = 180 if fresh else 60
         # El primero solo (crea el store si falta, y con --fresh ingiere y atribuye); el resto, a la vez
-        first = ("efficiency", insights_run(["efficiency", "--unit", "pr"], flags, t, ingest=True)) if fresh else \
-                ("summary", insights_run(["summary"], flags, t))
+        errors = []
+        if fresh:   # ingiere y atribuye; si efficiency falla (sin gh) la pestaña sigue, pero el store ya se ingirió o no
+            try:
+                first = ("efficiency", insights_run(["efficiency", "--unit", "pr"], flags, t, ingest=True))
+            except Fail as e:
+                errors.append(str(e))
+                first = ("summary", insights_run(["summary"], flags, t, ingest=True))
+        else:
+            first = ("summary", insights_run(["summary"], flags, t))
         jobs = {"summary": lambda: insights_run(["summary"], flags, t),
                 "days": lambda: insights_run(["trend", "--group-by", "day"], flags, t),
                 "models": lambda: insights_run(["breakdown", "--by", "model"], flags, t),
@@ -662,8 +669,10 @@ def insights(args):
                 "doctor": lambda: insights_run(["doctor"], [], t),
                 "efficiency": lambda: insights_run(["efficiency", "--unit", "pr"], flags, t)}
         done = {first[0]: first[1]}
-        errors = []
-        with ThreadPoolExecutor(max_workers=6) as pool:
+        if first[0] == "summary" and fresh:
+            jobs.pop("efficiency")   # ya falló arriba: no se repite
+        pool = ThreadPoolExecutor(max_workers=6)
+        try:
             futures = {k: pool.submit(f) for k, f in jobs.items() if k not in done}
             for k, f in futures.items():
                 try:
@@ -672,6 +681,8 @@ def insights(args):
                     if k in ("summary", "days", "models", "roles"):
                         raise
                     errors.append(str(e))   # sin eso la pestaña sigue: avisa y muestra lo demás
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
         periods = [r["period"] for r in done["days"]["rows"] if re.fullmatch(r"\d{4}-\d{2}-\d{2}", r["period"])]
         doctor = done.get("doctor") or {}
         return {
@@ -688,7 +699,8 @@ def insights(args):
             "errors": errors,
         }
 
-    return cached(key, build, fresh)[0]
+    data, stale = cached(key, build, fresh)
+    return {**data, "stale": True} if stale else data   # build falló y hay algo guardado: se dice que es viejo
 
 
 def usage_today():
@@ -696,11 +708,13 @@ def usage_today():
     (None, None) si el store no existe, no tiene eventos de hoy, lo tiene tomado una ingesta o no se puede leer."""
     import prices
     import usage as U
-    prices.READ_TIMEOUT = 0.5   # la barra no espera un store tomado
+    old, prices.READ_TIMEOUT = prices.READ_TIMEOUT, 0.5   # la barra no espera un store tomado
     try:
         s = U.summarize_store(readonly=True)
     except Exception:
         return None, None
+    finally:
+        prices.READ_TIMEOUT = old
     return s["tokens"], s["cost_usd"]
 
 
