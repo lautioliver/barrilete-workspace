@@ -168,6 +168,8 @@ wait "$holder"
 secs=${out% *}; tokens=${out#* }
 [ "$tokens" = "None" ]; tap_check $? "el pie con el store tomado por una ingesta dice N/D (null) y no espera" "got '$tokens'"
 [ "${secs%.*}" -lt 2 ]; tap_check $? "el pie con el store tomado responde en menos de 2 s" "tardó $secs s"
+r=0; [ ! -e "$HOME/.cache/barrilete/usage-$TODAY.json" ] || r=1
+tap_check $r "el pie con el store tomado por una ingesta no escribe usage-<fecha>.json"
 # ---- bk tokens: un mensaje repetido, el sintético y el subagente ----
 scen t5
 tap_run out 0 python3 "$TMP/tr.py"
@@ -234,7 +236,7 @@ tap_run out 0 python3 "$TMP/tr.py"
 J usage.py tokens,cost_usd -- --json
 [ "$out" = "None|None" ]; tap_check $? "el pie con el store ausente dice null, no cero" "got '$out'"
 J usage.py error -- --json
-[ "$out" != "nojson" ] && [ "$out" != "None" ]; tap_check $? "el pie con el store ausente dice por qué en error" "got '$out'"
+[[ "$out" == *"no hay store"* ]]; tap_check $? "el pie con el store ausente dice por qué en error" "got '$out'"
 r=0; [ ! -e "$HOME/.cache/barrilete/usage-$TODAY.json" ] || r=1
 tap_check $r "el pie con el store ausente no escribe usage-<fecha>.json"
 r=0; [ ! -e "$XDG_STATE_HOME/bk/insights" ] || r=1
@@ -245,7 +247,7 @@ mkdir -p "$XDG_STATE_HOME/bk/insights"; echo "esto no es sqlite" >"$XDG_STATE_HO
 J usage.py tokens,cost_usd -- --json
 [ "$out" = "None|None" ]; tap_check $? "el pie con el store roto dice null, no cero" "got '$out'"
 J usage.py error -- --json
-[ "$out" != "nojson" ] && [ "$out" != "None" ]; tap_check $? "el pie con el store roto dice por qué en error" "got '$out'"
+[[ "$out" == *"not a database"* ]]; tap_check $? "el pie con el store roto dice por qué en error" "got '$out'"
 r=0; [ ! -e "$HOME/.cache/barrilete/usage-$TODAY.json" ] || r=1
 tap_check $r "el pie con el store roto no escribe usage-<fecha>.json"
 scen n6
@@ -257,7 +259,7 @@ sqlite3.connect(os.path.join(os.environ['XDG_STATE_HOME'], 'bk', 'insights', 'us
 J usage.py tokens,cost_usd -- --json
 [ "$out" = "None|None" ]; tap_check $? "el pie con un store de un schema más nuevo dice null, no cero" "got '$out'"
 J usage.py error -- --json
-[ "$out" != "nojson" ] && [ "$out" != "None" ]; tap_check $? "el pie con un store de un schema más nuevo dice por qué en error" "got '$out'"
+[[ "$out" == *"schema"* ]]; tap_check $? "el pie con un store de un schema más nuevo dice por qué en error" "got '$out'"
 r=0; [ ! -e "$HOME/.cache/barrilete/usage-$TODAY.json" ] || r=1
 tap_check $r "el pie con un store de un schema más nuevo no escribe usage-<fecha>.json"
 scen n7
@@ -272,6 +274,113 @@ r=0; [ ! -e "$HOME/.cache/barrilete/stats.json" ] || r=1
 tap_check $r "bk stats con el store roto tampoco deja stats.json"
 r=0; grep -q "se borraron en #111" "$ROOT/docs/decisions/ADR-004-insights-consumo-de-tokens.md" || r=1
 tap_check $r "ADR-004: las cachés propias se borraron en #111"
+
+# ---- N/D, nunca 0, en un día con consumo y sin tarifa, y en todos los lectores (#140) ----
+# st2.py <nd|mix>: hoy en el store, nd = solo un modelo sin tarifa (pjA, 100.000 in); mix = además sonnet (pjB, 500.000 in = $1.00)
+cat >"$TMP/st2.py" <<'PY'
+import os, sys
+sys.path.insert(0, os.path.join(os.environ["ROOT"], "lib"))
+import insights_store as S
+from datetime import datetime, timezone
+iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+rows = [("claude:z1", "claude-zzz-9", "sess-A", "pjA", 100000)]
+if sys.argv[1] == "mix":
+    rows.append(("claude:z2", "claude-sonnet-5-5", "sess-B", "pjB", 500000))
+c = S.connect()
+with c:
+    for eid, model, sess, proj, n in rows:
+        c.execute("INSERT INTO usage_events (event_id, occurred_at, source, provider, model, harness, session_id, project, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cache_write_1h_tokens, quality) "
+                  "VALUES (?,?,'test','anthropic',?,'claude-code',?,?,?,0,0,0,0,'reported')", (eid, iso, model, sess, proj, n))
+PY
+scen u1
+tap_run out 0 python3 "$TMP/st2.py" nd
+J usage.py tokens,cost_usd,by_project -- --json
+[ "$out" = '100000|None|{"pjA": {"cost": null, "msgs": 1, "tokens": 100000}}' ]; tap_check $? "el pie con un día solo de modelos sin tarifa dice costo null (N/D), no 0" "got '$out'"
+tap_run out 0 python3 "$ROOT/lib/usage.py"
+[[ "$out" == *"N/D ≈ API"* ]]; tap_check $? "bk tokens con un día solo de modelos sin tarifa dice N/D en la cabecera (sin romper)" "got '$out'"
+scen u2
+tap_run out 0 python3 "$TMP/st2.py" mix
+J usage.py tokens,cost_usd,unpriced_models -- --json
+[ "$out" = '600000|1.0|["claude-zzz-9"]' ]; tap_check $? "el pie con tarifa en unos modelos y en otros no suma lo que tiene y lista los que no" "got '$out'"
+tap_run out 0 python3 "$ROOT/lib/usage.py"
+[[ "$out" == *'$1.00 ≈ API'* ]]; tap_check $? "bk tokens con un día parcial muestra el parcial" "got '$out'"
+
+# el pie de tmux (bk _footer, jq): ? si no se puede leer el store, N/D si no hay tarifa
+mkdir -p "$TMP/fbin"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$TMP/fbin/tmux"; chmod +x "$TMP/fbin/tmux"
+scen f1
+tap_run out 0 env PATH="$TMP/fbin:$PATH" TMUX_PANE= TMUX= bash "$ROOT/bin/bk" _footer bk-t
+[[ "$out" == *"· ? ≈ API"* ]]; tap_check $? "el pie de tmux con el store ausente dice ?, no 0" "got '$out'"
+scen f2
+tap_run out 0 python3 "$TMP/st2.py" nd
+tap_run out 0 env PATH="$TMP/fbin:$PATH" TMUX_PANE= TMUX= bash "$ROOT/bin/bk" _footer bk-t
+[[ "$out" == *"N/D ≈ API"* ]]; tap_check $? "el pie de tmux con un día solo de modelos sin tarifa dice N/D, no \$0" "got '$out'"
+
+# un KeyError (o cualquier error) dentro de summarize_store no es «sin consumo hoy»: tokens null y el motivo en error
+scen k1
+tap_run out 0 python3 "$TMP/st.py"
+cat >"$TMP/ke.py" <<'PY'
+import contextlib, io, json, os, sys
+sys.path.insert(0, os.path.join(os.environ["ROOT"], "lib"))
+import insights, usage
+def boom(*a, **k): raise KeyError("campo-roto")
+insights.claude_groups = boom
+sys.argv = ["usage.py", "--json"]
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    usage.main()
+s = json.loads(buf.getvalue())
+print(f"{s['tokens']}|{s['error']}")
+PY
+tap_run out 0 python3 "$TMP/ke.py"
+[ "${out%%|*}" = "None" ]; tap_check $? "el pie con un KeyError dentro de summarize_store dice tokens null, no cero" "got '$out'"
+[ "${out#*|}" = "'campo-roto'" ]; tap_check $? "el pie con un KeyError dentro de summarize_store dice el motivo en error" "got '$out'"
+
+# herdr_side.usage (el panel de Herdr) manda el error del store
+scen h1
+tap_run out 0 python3 -c "
+import sys; sys.path.insert(0, '$ROOT/lib')
+import herdr_side
+r = herdr_side.usage('pjA')
+print(r['tokens'], r['error'])"
+[[ "$out" == "None no hay store"* ]]; tap_check $? "herdr_side.usage con el store ausente manda tokens null y el motivo en error" "got '$out'"
+
+# el riel de tmux (lib/rail.py card_status): N/D, nunca \$0.00, en «hoy acá» y en el total
+cat >"$TMP/rl.py" <<'PY'
+import json, os, re, sys
+sys.path.insert(0, os.path.join(os.environ["ROOT"], "lib"))
+import rail as R
+R.sh = lambda *a, **k: ""
+R.roles_profile = lambda top: "x"
+R.session_account = lambda: "acc"
+R.PROJECT = "/tmp/pj"
+R.usage = lambda: json.loads(sys.argv[1])
+txt = re.sub(r"\x1b\[[0-9;]*m", "", "\n".join(R.card_status(60, "/tmp/pj", [])))
+print(" ".join(" ".join(l for l in txt.replace("│", " ").split("\n") if "hoy" in l).split()))
+PY
+tap_run out 0 python3 "$TMP/rl.py" '{"tokens": null, "cost_usd": null, "by_project": {}, "error": "no hay store"}'
+[[ "$out" == *"hoy acá N/D · N/D"* ]]; tap_check $? "el riel con el store ilegible dice N/D en «hoy acá», no cero" "got '$out'"
+tap_run out 0 python3 "$TMP/rl.py" '{"tokens": 10, "cost_usd": null, "by_project": {"pj": {"tokens": 10, "cost": null, "msgs": 1}}, "by_model": {}, "error": null}'
+[[ "$out" == *"hoy acá 10 · N/D"* ]]; tap_check $? "el riel con un proyecto solo de modelos sin tarifa dice N/D en «hoy acá», no \$0.00" "got '$out'"
+[[ "$out" == *"total N/D"* ]]; tap_check $? "el riel con un día solo de modelos sin tarifa dice total N/D" "got '$out'"
+
+# el panel lado de Herdr (herdr/mods/lado/main.js uso()): tokens null es N/D aunque haya proyecto
+cat >"$TMP/lado.mjs" <<'JS'
+import fs from 'node:fs';
+const src = fs.readFileSync(process.argv[2], 'utf8')
+  .replace(/^import [\s\S]*?;$/gm, '').replace('export default class Lado extends View', 'class Lado extends View');
+const stub = new Proxy(function () { return stub; }, { get: () => stub, apply: () => stub });
+const Lado = new Function('View', 'div', 'svg', 'v_flex', 'h_flex', 'exec', 'focused', 'panes', 'terminals', 'theme', 'home', 'shared', 'setShared', 'openOverlay', 'ICONS', 'PROSE', 'al', 'card', 'pill',
+  src + '\nreturn Lado;')(class {}, stub, stub, stub, stub, stub, stub, stub, stub, stub, stub, stub, stub, stub, stub, stub, stub, stub, stub);
+const o = Object.create(Lado.prototype);
+o.usage = JSON.parse(process.argv[3]);
+o.kv = (t, label, value) => [label, value];
+process.stdout.write(JSON.stringify(o.uso({}, JSON.parse(process.argv[4]))));
+JS
+tap_run out 0 node "$TMP/lado.mjs" "$ROOT/herdr/mods/lado/main.js" '{"tokens": null, "error": "x", "here_tokens": 0, "here_cost": 0, "cost": null}' '{"project": "pjA"}'
+[ "$out" = '[["Hoy acá","N/D"]]' ]; tap_check $? "el panel lado con el store ilegible y un proyecto dice N/D, no 0" "got '$out'"
+tap_run out 0 node "$TMP/lado.mjs" "$ROOT/herdr/mods/lado/main.js" '{"tokens": 2000, "error": null, "here_tokens": 1000, "here_cost": null, "cost": null}' '{"project": "pjA"}'
+[ "$out" = '[["Hoy acá","1k · N/D"]]' ]; tap_check $? "el panel lado con un proyecto sin tarifa dice N/D en el costo" "got '$out'"
 
 # ---- docs ----
 r=0; grep -q "bk tokens. y .bk stats. leen del store" "$ROOT/README.md" || r=1
