@@ -142,6 +142,11 @@ I ".after.tokens_total" -- compare --before 2026-11-01..2026-11-20 --after 2026-
 [ "$out" = "2500000" ]; tap_check $? "compare suma los mismos tokens por unidad que efficiency (1.500.000 + 1.000.000)" "got '$out'"
 [ ! -e "$HOME/.cache/bk/metrics.json" ]; tap_check $? "efficiency ya no crea la caché de gh de ~/.cache/bk/metrics.json" "existe"
 
+I "prs:pr" -- "${EFF[@]}" --project otro
+[ "$out" = "" ]; tap_check $? "efficiency --project de otro proyecto no lista los PRs de los demás proyectos del store" "got '$out'"
+I ".coverage.merged_without_consumption" -- "${EFF[@]}" --project otro
+[ "$out" = "0" ]; tap_check $? "efficiency --project de otro proyecto no cuenta sus PRs mergeados sin consumo" "got '$out'"
+
 # ---- 2. --repo: el nombre del repo de GitHub, con el mismo sentido en las dos consultas ----
 I "prs:pr" -- "${EFF[@]}" --repo proj
 [ "$out" = "10;12;14" ]; tap_check $? "efficiency --repo con el nombre del repo" "got '$out'"
