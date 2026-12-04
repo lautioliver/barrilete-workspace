@@ -40,7 +40,7 @@ principal si la carpeta es un worktree. Agentes, chats y espacios salen siempre 
                            los mismos filtros: summary (summary --json), days (trend --group-by day), models y roles
                            (breakdown --by model|role, con el no atribuido), sessions (las 10 primeras de breakdown --by
                            session), prs ({merged, tokens_avg, cost_avg, rounds_avg, cost_excluded, p50/p90 con 20 PRs
-                           o más, y in_store: los PRs que tiene el store, de doctor; 0 es que nadie los trajo con
+                           o más, y in_store: todos los PRs que tiene el store (pr_outcomes, de doctor), sin los filtros de proyecto ni de fecha de la pestaña; 0 es que nadie los trajo con
                            --refresh}: el promedio por PR mergeado de las filas de efficiency --unit pr; cost_avg es null
                            si ningún PR tiene tarifa), unwired (los harnesses en uso que no se ingieren, de doctor) y
                            unpriced (los modelos sin tarifa, N/D). state: "empty" si el store no tiene eventos (con esos

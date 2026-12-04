@@ -185,10 +185,11 @@ def card_status(W, cwd, live, here_sid=None):
     rows.append("")
     if PROJECT:
         name = os.path.basename(PROJECT)
-        pt = sum(v["tokens"] for k, v in u.get("by_project", {}).items() if k == name or k.startswith(name + "#"))
-        pc = sum((v["cost"] or 0.0) for k, v in u.get("by_project", {}).items() if k == name or k.startswith(name + "#"))
+        mine = [v for k, v in u.get("by_project", {}).items() if k == name or k.startswith(name + "#")]
+        pt = sum(v["tokens"] for v in mine)
+        pc = None if mine and all(v["cost"] is None for v in mine) else sum((v["cost"] or 0.0) for v in mine)   # N/D si hay uso y ninguno con tarifa
         rows += [f"{MUTED}Usage{RST}", f" {MUTED}hoy acá{RST} {TEXT}{'N/D' if nd else human(pt)}{RST} {MUTED}·{RST} "
-                 f"{AMBER}{'N/D' if nd else f'${pc:.2f}'}{RST}  {MUTED}total{RST} {TEXT}{usd(u.get('cost_usd', 0))}{RST}"]
+                 f"{AMBER}{'N/D' if nd else usd(pc)}{RST}  {MUTED}total{RST} {TEXT}{usd(u.get('cost_usd', 0))}{RST}"]
     else:
         rows += [f"{MUTED}Usage{RST}", f" {MUTED}hoy{RST} {TEXT}{'N/D' if nd else human(u.get('tokens', 0))}{RST} {MUTED}tok ·{RST} "
                  f"{AMBER}{usd(u.get('cost_usd', 0))}{RST} {MUTED}≈ API{RST}"]

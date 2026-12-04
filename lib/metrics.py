@@ -9,7 +9,7 @@ salen del store de consumo (lib/insights.py) y ya no de los transcripts. Acá qu
   lessons_effect  PRs empezados antes y después de aceptar cada lección
   repo_of, slug_of, BRANCH  la raíz del repo de un cwd, su owner/repo de GitHub y la regla de rama <algo>/N-…
 
-Sin caché en disco (#111) y sin `gh`: los PRs salen de `pr_outcomes` (lib/insights_pr.py, #136).
+Sin caché en disco (#111) y sin `gh`: los PRs salen de `pr_outcomes`, que leen lib/insights.py y lib/insights_efficiency.py (#136).
 """
 import glob
 import json

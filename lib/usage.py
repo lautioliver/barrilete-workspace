@@ -202,7 +202,7 @@ def summarize_rows(rows):
     keys = ("in", "out", "cw5", "cw1h", "cr")
     total = dict.fromkeys(keys, 0)
     by_model, by_project = {}, {}
-    total_cost, unpriced, messages = 0.0, set(), 0
+    total_cost, priced, unpriced, messages = 0.0, 0, set(), 0
     today = datetime.now().strftime("%Y-%m-%d")   # el resumen es de hoy: todo se precia con la tarifa de hoy
     for model, proj, n, u in rows:
         c = cost(model, u, today)
@@ -210,6 +210,7 @@ def summarize_rows(rows):
             unpriced.add(model)
         else:
             total_cost += c
+            priced += 1
         messages += n
         for k in keys:
             total[k] += u[k]
@@ -225,7 +226,8 @@ def summarize_rows(rows):
         # "tokens" = lo que se procesa nuevo: input + output + escritura de cache (sin lecturas de cache)
         "tokens": total["in"] + total["out"] + total["cw5"] + total["cw1h"],
         "breakdown": total,
-        "cost_usd": round(total_cost, 2),
+        # None (N/D): hay filas y ninguna con tarifa; con alguna, el parcial (unpriced_models dice qué falta); sin filas, 0
+        "cost_usd": None if unpriced and not priced else round(total_cost, 2),
         "by_model": by_model,
         "by_project": by_project,
         "unpriced_models": sorted(unpriced),
@@ -288,7 +290,8 @@ def main():
     s = summarize_store()
 
     b = s["breakdown"]
-    print(f"Hoy ({s['date']}): {human(s['tokens'])} tokens · ${s['cost_usd']:.2f} ≈ API "
+    cost = "N/D" if s["cost_usd"] is None else f"${s['cost_usd']:.2f}"
+    print(f"Hoy ({s['date']}): {human(s['tokens'])} tokens · {cost} ≈ API "
           f"({s['messages']} respuestas)")
     print(f"  input {human(b['in'])} · output {human(b['out'])} · cache escrito "
           f"{human(b['cw5'] + b['cw1h'])} · cache leído {human(b['cr'])}")

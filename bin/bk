@@ -1654,7 +1654,7 @@ ws_footer() {
   [ -n "$top" ] && sel="((.cwd // \"\") as \$c | (\$c == \"$top\" or (\$c | startswith(\"$top/\")) or (\$c | startswith(\"$top-wt/\"))))"
   act=$(jq -s "[.[] | select($sel) | select(.state==\"working\" or .state==\"background\" or .state==\"waiting\")] | length" "$STATE_DIR"/*.json 2>/dev/null)
   tot=$(jq -s "[.[] | select($sel)] | length" "$STATE_DIR"/*.json 2>/dev/null)
-  u=$(python3 "$WS/lib/usage.py" --json 2>/dev/null | jq -r 'if .tokens == null then "?" else "\(.tokens/1000000*10|floor/10)M · $\(.cost_usd)" end' 2>/dev/null)
+  u=$(python3 "$WS/lib/usage.py" --json 2>/dev/null | jq -r 'if .tokens == null then "?" else "\(.tokens/1000000*10|floor/10)M · \(if .cost_usd == null then "N/D" else "$\(.cost_usd)" end)" end' 2>/dev/null)
   local word=activos; [ "${act:-0}" = 1 ] && word=activo
   printf '∗ %s %s#[default] · %s ≈ API · usage alt+u' "${act:-0}" "$word" "${u:-—}"
 }

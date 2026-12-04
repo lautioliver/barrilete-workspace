@@ -342,7 +342,7 @@ tap_run out 0 python3 -c "
 import sys; sys.path.insert(0, '$ROOT/lib')
 import herdr_side
 r = herdr_side.usage('pjA')
-print(r['tokens'], r['error'])"
+print(r['tokens'], r.get('error'))"
 [[ "$out" == "None no hay store"* ]]; tap_check $? "herdr_side.usage con el store ausente manda tokens null y el motivo en error" "got '$out'"
 
 # el riel de tmux (lib/rail.py card_status): N/D, nunca \$0.00, en «hoy acá» y en el total
@@ -381,6 +381,15 @@ tap_run out 0 node "$TMP/lado.mjs" "$ROOT/herdr/mods/lado/main.js" '{"tokens": n
 [ "$out" = '[["Hoy acá","N/D"]]' ]; tap_check $? "el panel lado con el store ilegible y un proyecto dice N/D, no 0" "got '$out'"
 tap_run out 0 node "$TMP/lado.mjs" "$ROOT/herdr/mods/lado/main.js" '{"tokens": 2000, "error": null, "here_tokens": 1000, "here_cost": null, "cost": null}' '{"project": "pjA"}'
 [ "$out" = '[["Hoy acá","1k · N/D"]]' ]; tap_check $? "el panel lado con un proyecto sin tarifa dice N/D en el costo" "got '$out'"
+
+# bk monitor (lib/monitor.py today_rows): un día con costo null es N/D
+tap_run out 0 python3 -c "
+import re, sys, types
+sys.path.insert(0, '$ROOT/lib')
+import monitor
+mon = types.SimpleNamespace(today={'cost_usd': None, 'by_model': {}}, events=[], agents=[], checkpoints=[], week_avg=0.0)
+print(re.sub(r'\x1b\[[0-9;]*m', '', monitor.today_rows(mon, 60)[0]))"
+[[ "$out" == *"costo de hoy"*"N/D"* ]]; tap_check $? "bk monitor con el costo del día en null dice N/D, no 0" "got '$out'"
 
 # ---- docs ----
 r=0; grep -q "bk tokens. y .bk stats. leen del store" "$ROOT/README.md" || r=1
