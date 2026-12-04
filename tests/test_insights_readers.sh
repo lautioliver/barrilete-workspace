@@ -186,6 +186,9 @@ J stats.py today,project -- --json
 [ "$out" = '{"cost": 8.6, "tokens": 4800000}|{"cost": null, "tokens": 0}' ]; tap_check $? "bk stats --json: hoy sale del store; sin proyecto el proyecto es 0" "got '$out'"
 J stats.py longest_session -- --json
 [ "$out" = "82800.0" ]; tap_check $? "bk stats --json: la sesión más larga sale de los eventos de la sesión" "got '$out'"
+tap_run out 0 bash "$ROOT/bin/bk" stats --json </dev/null
+got=$(jq -r .total_tokens <<<"$out" 2>/dev/null)
+[ "$got" = "4900000" ]; tap_check $? "bk stats --json (por bin/bk): le pasa --json a stats.py y no abre la pantalla" "got '$got'"
 BK_PROJECT="$TMP/pjA" J stats.py project -- --json
 [ "$out" = '{"cost": 8.0, "tokens": 4400000}' ]; tap_check $? "bk stats --json: el proyecto de BK_PROJECT sale del store (Codex no entra)" "got '$out'"
 tap_run out 0 python3 "$TMP/cnt.py"
