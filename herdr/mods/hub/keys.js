@@ -37,7 +37,7 @@ const NAMES = {
   "agent.prev": [IR, "Agente anterior de la lista"],
   "mod.open:bk-cambios": [VER, "Cambios del panel derecho: lo sin commitear y su diff"],
   "mod.open:bk-branches": [VER, "Ramas de todos los proyectos"],
-  "mod.open:bk-stats": [VER, "Uso y costo"],
+  "mod.open:bk-stats": [VER, "Insights"],
   "mod.open:bk-term": [VER, "Terminal rápida"],
   "mod.open:bk-ayuda": [VER, "Piola: el ayudante del workspace (Codex)"],
   "mod.open:bk-song": [VER, "Radio"],

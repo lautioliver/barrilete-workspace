@@ -24,6 +24,7 @@ import json, os, sqlite3, sys
 sys.path.insert(0, os.path.join(os.environ["ROOT"], "lib"))
 db = os.path.join(os.environ["XDG_STATE_HOME"], "bk", "insights", "usage.db")
 U = {"in": 1_000_000, "out": 1_000_000, "cw5": 1_000_000, "cw1h": 1_000_000, "cr": 1_000_000}
+F = lambda *v: dict(zip(("in", "out", "cw5", "cw1h", "cr"), v))
 def run(a):
     import usage
     if a[0] == "version":
@@ -43,29 +44,26 @@ def run(a):
         c = usage.cost(a[1], dict(U), a[2]) if len(a) > 2 else usage.cost(a[1], dict(U))
         return "None" if c is None else "%.4f" % c
     if a[0] == "nd":         # un modelo sin tarifa: el costo no es 0
-        s = usage.summarize({"m1": ["gpt-sin-tarifa", "proj", 5, 5, 5, 5, 5]})
+        s = usage.summarize_rows([("gpt-sin-tarifa", "proj", 1, dict(zip(("in", "out", "cw5", "cw1h", "cr"), (5, 5, 5, 5, 5))))])
         return "%r %r" % (s["by_model"]["gpt-sin-tarifa"]["cost"], s["by_project"]["proj"]["cost"])
-    if a[0] == "hubmoney":   # el hub manda el costo sin tarifa como null, no como 0.0
-        import herdr_hub
-        return "%r %r %r" % (herdr_hub.money(None), herdr_hub.money(1.234), herdr_hub.money(0.0))
     if a[0] == "statsnd":    # bk stats: un día y un proyecto solo con modelos sin tarifa son N/D (None), no $0.00
         import stats
         from datetime import date
         d = date.today().isoformat()
-        s = stats.summary({"msgs": {"a": [d, "gpt-sin-tarifa", "proj", 5, 5, 5, 5, 5]}, "sessions": {}}, "proj")
+        s = stats.summary_rows([(d, "gpt-sin-tarifa", "proj", 1, F(5, 5, 5, 5, 5))], [], "proj")
         return "%r %r %r %r" % (s["per_day"][d]["cost"], s["today"]["cost"], s["project"]["cost"], s["cost"])
     if a[0] == "statsmix":   # un día con un modelo con tarifa y otro sin: suma lo que tiene tarifa
         import stats
         from datetime import date
         d = date.today().isoformat()
-        s = stats.summary({"msgs": {"a": [d, "gpt-sin-tarifa", "proj", 5, 5, 5, 5, 5], "b": [d, "claude-opus-5-5", "proj", 1_000_000, 0, 0, 0, 0]}, "sessions": {}}, "proj")
+        s = stats.summary_rows([(d, "gpt-sin-tarifa", "proj", 1, F(5, 5, 5, 5, 5)), (d, "claude-opus-5-5", "proj", 1, F(1_000_000, 0, 0, 0, 0))], [], "proj")
         return "%.2f %.2f %.2f" % (s["per_day"][d]["cost"], s["today"]["cost"], s["project"]["cost"])
     if a[0] == "sinprices":
         return str(hasattr(usage, "PRICES"))
     if a[0] == "stats":      # costo de dos mensajes iguales, uno por día: stats.summary pone el precio de cada día
         import stats
-        row = lambda d: [d, "claude-opus-5-5", "proj", 1_000_000, 0, 0, 0, 0]
-        s = stats.summary({"msgs": {"a": row("2026-11-30"), "b": row("2026-12-01")}, "sessions": {}})
+        row = lambda d: (d, "claude-opus-5-5", "proj", 1, F(1_000_000, 0, 0, 0, 0))
+        s = stats.summary_rows([row("2026-11-30"), row("2026-12-01")], [])
         return "%.2f %.2f" % (s["per_day"]["2026-11-30"]["cost"], s["per_day"]["2026-12-01"]["cost"])
     return "?"
 try:
@@ -177,8 +175,6 @@ tap_run out 0 python3 "$TMP/side.py"
 r=0; [ "$out" = "10 None" ] || r=1; tap_check "$r" "sin tarifa: herdr_side.usage manda el costo del proyecto como null (N/D), no 0" "got '$out', want '10 None'"
 
 # ---- 5c. N/D, nunca $0.00: el hub, bk stats y los mods de Herdr ----
-tap_run out 0 python3 "$TMP/p.py" hubmoney
-r=0; [ "$out" = "None 1.23 0.0" ] || r=1; tap_check "$r" "N/D: herdr_hub.money manda null sin tarifa, y 0.0 solo si el costo es de verdad 0" "got '$out', want 'None 1.23 0.0'"
 tap_run out 0 python3 "$TMP/p.py" statsnd
 r=0; [ "$out" = "None None None None" ] || r=1; tap_check "$r" "N/D: bk stats, un día y un proyecto solo con modelos sin tarifa son None" "got '$out', want 'None None None None'"
 tap_run out 0 python3 "$TMP/p.py" statsmix

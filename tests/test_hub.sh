@@ -125,7 +125,6 @@ S=$(hub status "$REPO")
 check_eq "$(jq -c '[.project, .branch, .dirty, .account, .waiting, .pending, .working]' <<<"$S")" '["proj","main",12,"trabajo",1,1,3]' "status: proyecto, rama, sin commitear, cuenta del chat principal y las tareas de todos los proyectos por estado"
 check_eq "$(jq -c '[.tokens_today, .cost_today, .song]' <<<"$S")" '[null,null,null]' "status: sin estado de uso y sin música, null"
 check_eq "$(jq -c '[has("focus"), has("mode")]' <<<"$S")" '[false,false]' "status: sin el pomodoro ni el modo de Sketchybar, que ya no están"
-espera 10 test -f "$HOME/.cache/barrilete/usage-$TODAY.json"; check_eq "$?" "0" "status sin estado de uso: lo pide en segundo plano"
 check_eq "$(hub status "$WT" | jq -c '[.project, .branch, .dirty]')" '["proj","w7",1]' "status desde un worktree: el proyecto es el repo principal y la rama la del worktree"
 check_eq "$(hub status "$TMP/otro" | jq -c '[.project, .branch, .dirty]') $(hub status "$TMP/proj-wt/limpio" | jq -c '[.project, .branch, .dirty]')" '["otro","main",1] ["proj","",0]' "status de un repo sin commits (su rama) y de un worktree con el HEAD suelto (sin rama)"
 check_eq "$(hub status "$TMP/suelta" | jq -c '[.project, .branch, .dirty, .account]')" '["suelta","",0,null]' "status fuera de un repo: la carpeta, sin rama ni cuenta"
@@ -172,13 +171,7 @@ m=$(python3 "$ROOT/lib/accounts.py" email trabajo); r1=$?; python3 "$ROOT/lib/ac
 check_eq "$m $r1 $r2" \
   "trabajo@ejemplo.com 0 1" "accounts.py email: el mail, o sale con 1 si no hay"
 rm -rf "$ACC/trabajo" "$ACC/cdx"
-U="$HOME/.cache/barrilete/usage-$TODAY.json"
-echo '{"offsets": {}, "msgs": {"x1": ["claude-sonnet-5", "proj", 1000000, 100000, 0, 0, 5000000]}}' >"$U"
-check_eq "$(hub status "$REPO" | jq -c '[.tokens_today, (.cost_today * 100 | round)]')" '[1100000,400]' "status: tokens y costo de hoy del estado que deja usage.py"
-viejo "$U" 120; check_eq "$(hub status "$REPO" | jq -c '.tokens_today')" '1100000' "status con el estado de uso viejo: contesta con lo que hay"
-espera 10 reciente "$U"; check_eq "$?" "0" "status con el estado de uso viejo: lo renueva en segundo plano"
 check_eq "$(calls)" "$c0" "status: no consulta a GitHub"
-rm -f "$HOME/.cache/barrilete"/usage-*.json
 
 # ---------- issues ----------
 cat >"$TMP/gh-issues.json" <<'EOF'
@@ -398,37 +391,6 @@ check_eq "$(hubs song | jq -c '[.playing, .paused, .station, .title]')" '[false,
 echo '{"pause": false, "media-title": "Un tema de YouTube"}' >"$TMP/mpv.json"
 check_eq "$(hubs song | jq -r .title)" "Un tema de YouTube" "song: sin tema de la radio, el título de mpv"
 kill "$MPV_PID" 2>/dev/null; wait "$MPV_PID" 2>/dev/null; MPV_PID=""; rm -f "$TMP/s/song.sock" "$TMP/s/song.station"
-
-# ---------- stats ----------
-# uso <carpeta> <sid> <id del mensaje> <modelo> <cwd> <días atrás> <in> <out> <caché leído>: una respuesta de Claude
-uso() {
-  mkdir -p "$PROJ/$1"
-  python3 - "$PROJ/$1/$2.jsonl" "$3" "$4" "$5" "$6" "$7" "$8" "$9" <<'PY'
-import json, sys, time
-from datetime import datetime, timezone
-path, mid, model, cwd, days, i, o, cr = sys.argv[1:]
-ts = datetime.fromtimestamp(time.time() - 86400 * int(days), timezone.utc).isoformat().replace("+00:00", "Z")
-with open(path, "a") as f:
-    f.write(json.dumps({"type": "assistant", "timestamp": ts, "cwd": cwd, "message": {"id": mid, "model": model, "usage": {
-        "input_tokens": int(i), "output_tokens": int(o), "cache_read_input_tokens": int(cr)}}}, separators=(",", ":")) + "\n")
-PY
-}
-uso u1 hoy m1 claude-sonnet-5 "$REPO/herdr/mods" 0 1000000 100000 5000000   # desde una subcarpeta: cuenta como proj
-uso u1 hoy m2 claude-haiku-5-5 "$WT/lib" 0 2000000 1000000 0
-uso u1 ayer m3 claude-sonnet-5 "$REPO" 1 500000 0 0
-uso u1 antes m4 claude-sonnet-5 "$REPO" 3 250000 0 0
-# bk tokens y bk stats leen del store (#129): el hub lo lee sin ingerir, así que la ingesta la hace quien lo prepara
-python3 "$ROOT/lib/insights.py" ingest >/dev/null 2>&1
-T=$(hub stats); cents='(.cost * 100 | round)'
-check_eq "$(jq -c "[.today.tokens, (.today | $cents), .today.cache_read]" <<<"$T")" '[4100000,470,5000000]' "stats: hoy, como bk tokens (tokens sin las lecturas de caché, que van aparte)"
-check_eq "$(jq -c ".today.by_model | map([.model, .name, .tokens, $cents])" <<<"$T")" '[["claude-sonnet-5","sonnet 5",1100000,400],["claude-haiku-5-5","haiku 5.5",3000000,70]]' "stats: hoy por modelo, el más caro primero"
-check_eq "$(jq -c ".today.by_project | map([.project, .tokens, $cents])" <<<"$T")" '[["proj",1100000,400],["proj#7",3000000,70]]' "stats: hoy por proyecto (un chat en una subcarpeta cuenta para su repo o worktree)"
-check_eq "$(jq -c "[(.days | length), .days[-1].date, (.days[-4:] | map([.tokens, $cents]))]" <<<"$T")" "[30,\"$TODAY\",[[250000,50],[0,0],[500000,100],[9100000,470]]]" "stats: los últimos 30 días hasta hoy, con ceros donde no hubo uso (como bk stats: con las lecturas de caché)"
-check_eq "$(jq -c "[.streak, .total.tokens, (.total | $cents), .total.sessions]" <<<"$T")" '[2,9850000,620,3]' "stats: racha de días seguidos y totales"
-uso u1 hoy m5 claude-sonnet-5 "$REPO" 0 1000000 0 0
-check_eq "$(hub stats | jq -c '.today.tokens')" '4100000' "stats: se guarda un minuto"
-python3 "$ROOT/lib/insights.py" ingest >/dev/null 2>&1
-check_eq "$(hub stats --fresh | jq -c '[.today.tokens, .total.tokens]')" '[5100000,10850000]' "stats --fresh: vuelve a contar"
 
 # ---------- bk _do: correr bk suelto y avisar al terminar ----------
 navisos() { find "$AV" -maxdepth 1 -name '*.json' 2>/dev/null | wc -l | tr -d ' '; }

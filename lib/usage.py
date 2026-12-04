@@ -7,21 +7,18 @@ message.id (el streaming lo repite en varias líneas). El día es el local. Sin 
 --json (el pie de tmux, el riel, el hub) lee el store sin ingerir.
 
 Uso: usage.py [--json]      (sin flag: tabla para la terminal)
-Estado: ~/.cache/barrilete/usage-<fecha>.json: sigue escribiéndose (lo lee herdr_hub.py) hasta #111, cuando el hub
-pase al store y se borre.
+Sin caché propia (#111): lo que no está en el store no existe. Si el store no se puede leer, --json dice cero.
 """
 import glob
 import json
 import os
 import re
 import sys
-import time
 from datetime import date, datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
 PROJECTS = os.path.expanduser("~/.claude/projects")
-CACHE_DIR = os.path.expanduser("~/.cache/barrilete")
 
 from prices import cost  # noqa: E402,F401  precios fechados (tabla model_prices del store): una sola fuente
 
@@ -197,76 +194,6 @@ def project_name(cwd):
     return base
 
 
-def load_state(today):
-    path = os.path.join(CACHE_DIR, f"usage-{today}.json")
-    try:
-        with open(path) as f:
-            return path, json.load(f)
-    except (OSError, ValueError):
-        return path, {"offsets": {}, "msgs": {}}
-
-
-def scan(state, day_start):
-    """Lee lo nuevo de cada transcript tocado hoy. msgs[id] = [model, project, in, out, cw5, cw1h, cr]"""
-    offsets, msgs = state["offsets"], state["msgs"]
-    for path in glob.glob(os.path.join(PROJECTS, "**", "*.jsonl"), recursive=True):
-        try:
-            st = os.stat(path)
-        except OSError:
-            continue
-        if st.st_mtime < day_start:
-            continue
-        off = offsets.get(path, 0)
-        if st.st_size < off:  # archivo reescrito
-            off = 0
-        if st.st_size == off:
-            continue
-        with open(path, "rb") as f:
-            f.seek(off)
-            data = f.read()
-        # Solo líneas completas; la última puede estar a medio escribir
-        end = data.rfind(b"\n") + 1
-        for raw in data[:end].splitlines():
-            if b'"usage"' not in raw:
-                continue
-            try:
-                e = json.loads(raw)
-            except ValueError:
-                continue
-            m = e.get("message") or {}
-            u = m.get("usage")
-            mid = m.get("id")
-            if not u or not mid or e.get("type") != "assistant":
-                continue
-            ts = e.get("timestamp", "")
-            try:
-                t = datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
-            except ValueError:
-                continue
-            if t < day_start:
-                continue
-            model = m.get("model") or "?"
-            if model == "<synthetic>":
-                continue
-            cc = u.get("cache_creation") or {}
-            cw1h = cc.get("ephemeral_1h_input_tokens", 0) or 0
-            cw = u.get("cache_creation_input_tokens", 0) or 0
-            row = [model, project_name(e.get("cwd")), u.get("input_tokens", 0) or 0,
-                   u.get("output_tokens", 0) or 0, max(cw - cw1h, 0), cw1h,
-                   u.get("cache_read_input_tokens", 0) or 0]
-            prev = msgs.get(mid)
-            # Las líneas repetidas del mismo mensaje: quedarse con la de más output (la final)
-            if prev is None or row[3] >= prev[3]:
-                msgs[mid] = row
-        offsets[path] = off + end
-
-
-def summarize(msgs):
-    """El resumen del estado de transcripts (la caché usage-<fecha>.json, que lee herdr_hub.py hasta #111)."""
-    keys = ("in", "out", "cw5", "cw1h", "cr")
-    return summarize_rows((model, proj, 1, dict(zip(keys, vals))) for model, proj, *vals in msgs.values())
-
-
 def summarize_rows(rows):
     """El resumen del día a partir de filas (modelo, proyecto, mensajes, {in, out, cw5, cw1h, cr}): una por mensaje
     (la caché) o una por grupo (el store, lib/insights.py claude_groups)."""
@@ -274,7 +201,7 @@ def summarize_rows(rows):
     total = dict.fromkeys(keys, 0)
     by_model, by_project = {}, {}
     total_cost, unpriced, messages = 0.0, set(), 0
-    today = datetime.now().strftime("%Y-%m-%d")   # el estado es de hoy: todo se precia con la tarifa de hoy
+    today = datetime.now().strftime("%Y-%m-%d")   # el resumen es de hoy: todo se precia con la tarifa de hoy
     for model, proj, n, u in rows:
         c = cost(model, u, today)
         if c is None:
@@ -334,38 +261,6 @@ def human(n):
 
 
 def main():
-    os.makedirs(CACHE_DIR, exist_ok=True)
-    now = datetime.now()
-    today = now.strftime("%Y-%m-%d")
-    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
-
-    # Un solo escaneo a la vez (el riel, bk monitor y bk tokens pueden coincidir)
-    lock = os.path.join(CACHE_DIR, "usage.lock")
-    for _ in range(100):
-        try:
-            os.mkdir(lock)
-            break
-        except FileExistsError:
-            if time.time() - os.stat(lock).st_mtime > 120:
-                os.rmdir(lock)
-            time.sleep(0.1)
-    try:
-        path, state = load_state(today)
-        scan(state, day_start)
-        tmp = path + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump(state, f)
-        os.replace(tmp, path)
-        # Borrar estados de días anteriores
-        for old in glob.glob(os.path.join(CACHE_DIR, "usage-*.json")):
-            if old != path:
-                os.remove(old)
-    finally:
-        try:
-            os.rmdir(lock)
-        except OSError:
-            pass
-
     # Los números salen del store (decisión 1 del ADR-004). Una persona (la tabla) ingiere antes; el pie, el riel y el
     # hub piden --json y leen lo que ya está: la ingesta no corre en ellos (decidido por @lautioliver, 2026-12-02).
     if "--json" not in sys.argv:
@@ -377,13 +272,11 @@ def main():
         prices.READ_TIMEOUT = 0.5   # el pie no espera un store tomado: ni para los tokens ni para las tarifas
         try:
             s = summarize_store(readonly=True)
-        except Exception:   # sin store, vacío, tomado, de otro schema o roto: el pie no espera y sigue con la caché
-            s = summarize(state["msgs"])
-    else:
-        s = summarize_store()
-    if "--json" in sys.argv:
+        except Exception:   # sin store, vacío, tomado, de otro schema o roto: sin cuentas de reserva, hoy es cero
+            s = summarize_rows([])
         json.dump(s, sys.stdout)
         return
+    s = summarize_store()
 
     b = s["breakdown"]
     print(f"Hoy ({s['date']}): {human(s['tokens'])} tokens · ${s['cost_usd']:.2f} ≈ API "

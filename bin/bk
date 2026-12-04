@@ -94,8 +94,9 @@ uso: bk [comando] [--dry-run]
   palette | k       todos los comandos con búsqueda (alt+k; con Herdr, alt+k abre el panel Comandos)
   monitor           pantalla para el otro monitor: qué te espera, agentes, tareas, costo y desvíos en vivo (los graves suenan)
                     (c o bk monitor --clear limpian los desvíos: lo anterior no vuelve aunque relea los transcripts)
-  stats             estadísticas de uso: actividad, modelos, rachas, costo (alt+u; con Herdr, alt+u abre su panel);
-                    salen del store de Insights, que ingiere antes (con las lecturas de caché, que bk tokens no cuenta)
+  stats             estadísticas de uso: actividad, modelos, rachas, costo (en la terminal; con Herdr, alt+u abre Insights);
+                    salen del store de Insights, que ingiere antes (con las lecturas de caché, que bk tokens no cuenta).
+                    Sin store avisa y sale con 1: no hay caché de reserva
   chat [--rama N]   otro chat del proyecto, como un workspace más (alt+N); con --rama, en su worktree y rama chat/N
   sound [on|off|test]  sonidos de los agentes: terminó (Glass), pregunta (Ping), permiso (Purr), error (Basso)
   mode <rol>        cómo lo lanza el orquestador: main, bk (ventana propia) o sub (subagente)
@@ -109,15 +110,15 @@ uso: bk [comando] [--dry-run]
   models [provider] los modelos que se pueden elegir (codex sale de su CLI; claude y gemini de models.yml)
   sub [transcript]  ver en vivo un subagente (sin argumento: elegir de los vivos); clic en └ de la tira
   term [dir]        terminal rápida del proyecto, persistente (alt+x la muestra y la esconde)
-  metrics [--json] [--repo R] [--refresh]
+  metrics [--json] [--repo R] [--refresh]   (--refresh se acepta y no hace nada: no hay caché de PRs)
                     alias de insights efficiency --unit pr (mismas opciones): por PR mergeado, tokens y costo ≈ API del
                     store, rondas de review, desvíos (bk learn) y lecciones. Ingiere y atribuye lo nuevo antes (--no-ingest lo saltea).
                     --repo R: el nombre del repo de GitHub o el de la carpeta
   insights ingest   guarda el consumo de Claude Code y de Codex en un store SQLite propio (~/.local/state/bk/insights/usage.db):
                     lee los transcripts de ~/.claude/projects (subagentes incluidos), los rollouts de $CODEX_HOME/sessions
-                    (con su conciliación contra total_token_usage) y la caché de bk stats (60 días).
+                    (con su conciliación contra total_token_usage) y la caché de bk stats (60 días, si todavía existe el archivo).
                     A pedido y antes de cada consulta de bk insights; idempotente y con lock; nunca en un hook,
-                    ni en el pie de tmux ni en el hub. [--json] imprime el resumen
+                    ni en el pie de tmux ni en el hub (salvo ctrl+r de la pestaña Insights, que corre bk _hub insights --fresh). [--json] imprime el resumen
   insights attribute  atribuye cada sesión a tarea, rol, issue y PR (inferred o unattributed, con su evidencia) en
                     attribution_links; recalcular conserva el historial. [--json]
   insights efficiency --unit pr [--json] [--repo R] [--refresh]
@@ -133,7 +134,7 @@ uso: bk [comando] [--dry-run]
                     trend muestra las marcas
   insights summary|trend|breakdown|export|doctor
                     consulta el store: summary (tokens, costo ≈ API y cobertura), trend --group-by day|week (hora local),
-                    breakdown --by model|provider|role|project, export --format json|csv [--table events|links|marks|pr_outcomes]
+                    breakdown --by model|provider|role|project|session, export --format json|csv [--table events|links|marks|pr_outcomes]
                     (el backup: eventos, vínculos, marcas, PRs y precios) y doctor (cobertura por fuente, harnesses sin ingesta, errores,
                     conciliaciones de Codex, modelos sin tarifa, forks con acumulado). Filtros --since/--until AAAA-MM-DD
                     (días locales), --project, --provider, --model, --role (sin-atribuir); todos con --json. Ingiere lo
@@ -219,7 +220,7 @@ Con Herdr (bk backend herdr) cada chat y cada agente tiene un número fijo de ve
   alt+t el panel derecho en TODO: los pasos del issue de este chat
   alt+v agentes en vivo: el árbol de las sesiones con lease (con el CI de su PR) y lo que te espera; 1-9 contesta una pregunta (bk _apv)
   alt+a agentes: ver, escribirles, cerrar · alt+n nuevo · alt+c chat nuevo · alt+s sesiones
-  alt+h resumen y seguir en un chat nuevo · alt+g cambios · alt+u uso y costo · alt+m radio
+  alt+h resumen y seguir en un chat nuevo · alt+g cambios · alt+u insights · alt+m radio
   alt+, aspecto · alt+/ la hoja de teclas · alt+1…9 la ventana N · alt+shift+1…9 el agente N del espacio
   alt+j el próximo que te espera · alt+0 donde estabas · alt+q el chat del espacio · alt+x terminal rápida
   alt+y Piola, el ayudante del workspace (un Codex en un popup, para lo que no ande; también el botón de arriba)

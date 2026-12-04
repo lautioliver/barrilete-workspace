@@ -65,7 +65,7 @@ const NATIVE = [
   ["last", "Chats", "Volver a donde estabas", "", "mod.open:bk-last", "anterior atrás", view("last")],
   ["changes", "Ver", "Cambios del panel derecho: lo sin commitear y su diff", "bk changes", "mod.open:bk-cambios", "diff git", herdr("mod.open", { name: "bk-cambios" })],
   ["branches", "Ver", "Ramas de todos los proyectos", "", "mod.open:bk-branches", "ramas branch worktree limpiar borrar", view("branches")],
-  ["stats", "Ver", "Uso y costo", "bk stats · tokens", "mod.open:bk-stats", "estadísticas tokens modelos", view("stats")],
+  ["stats", "Ver", "Insights", "bk insights · tokens y costo", "mod.open:bk-stats", "insights estadísticas tokens costo modelos roles sesiones", view("stats")],
   ["term", "Ver", "Terminal rápida", "bk term", "mod.open:bk-term", "shell", view("term")],
   ["ayuda", "Ver", "Piola: el ayudante del workspace (Codex)", "", "mod.open:bk-ayuda", "piola ayudante ayuda codex problema no anda arreglar soporte", view("ayuda")],
   ["keys", "Ver", "Teclas", "", "mod.open:bk-keys", "atajos ayuda shortcuts", view("keys")],

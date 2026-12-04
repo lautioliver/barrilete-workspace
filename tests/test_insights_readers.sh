@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2154,SC2319  # tap_run asigna por nombre las variables que se leen después (out); tap_check $? sigue a un [ a propósito (AGENTS.md)
 # bk tokens y bk stats leen del store de Insights (#129, decisión 1 del ADR-004): los mismos números que antes,
-# la ingesta antes de la consulta de una persona y no en el pie, y las cachés propias que siguen escribiéndose
-# (las lee herdr_hub.py hasta #111). Todo va a HOME y XDG_STATE_HOME temporales; zona horaria fija.
+# la ingesta antes de la consulta de una persona y no en el pie, y sin cachés propias (#111): ni usage-<fecha>.json ni
+# stats.json, y sin store no hay números de reserva. Todo va a HOME y XDG_STATE_HOME temporales; zona horaria fija.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 TMP=$(cd "$(mktemp -d)" && pwd -P)
@@ -106,35 +106,6 @@ import os, subprocess, sys
 r = subprocess.run([sys.executable, os.path.join(os.environ["ROOT"], "lib", sys.argv[1])] + sys.argv[2:], capture_output=True, text=True)
 print(("fallo" if "la ingesta falló" in r.stderr else "ok") + "|" + str(r.returncode) + "|" + r.stderr.strip()[:200])
 PY
-# legacy.py: lo que daban antes del cambio las funciones que leen los transcripts (siguen en el código: las usa el hub).
-#   usage: summarize(scan) de hoy · stats: summary(scan) completo. Imprime el JSON de lo que bk usaría.
-cat >"$TMP/legacy.py" <<'PY'
-import json, os, sys
-from datetime import datetime
-sys.path.insert(0, os.path.join(os.environ["ROOT"], "lib"))
-if sys.argv[1] == "usage":
-    import usage as U
-    now = datetime.now()
-    st = {"offsets": {}, "msgs": {}}
-    U.scan(st, now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
-    print(json.dumps(U.summarize(st["msgs"]), sort_keys=True))
-else:
-    import stats as ST
-    st = ST.scan({"offsets": {}, "msgs": {}, "sessions": {}})
-    s = ST.summary(st)
-    s.pop("per_day"); s.pop("sessions"); s.pop("longest_session")
-    print(json.dumps(s, sort_keys=True, default=str))
-PY
-# same.py: lo que da el lector nuevo (--json) sacando lo que depende de la hora: debe ser igual al legacy
-cat >"$TMP/same.py" <<'PY'
-import json, os, subprocess, sys
-script = {"usage": "usage.py", "stats": "stats.py"}[sys.argv[1]]
-new = json.loads(subprocess.run([sys.executable, os.path.join(os.environ["ROOT"], "lib", script), "--json"], capture_output=True, text=True).stdout)
-old = json.loads(subprocess.run([sys.executable, sys.argv[2], sys.argv[1]], capture_output=True, text=True).stdout)
-if sys.argv[1] == "stats":
-    new.pop("sessions"); new.pop("longest_session")
-print("igual" if new == old else "distinto\nnuevo=%s\nviejo=%s" % (json.dumps(new, sort_keys=True), json.dumps(old, sort_keys=True)))
-PY
 J() { tap_run out 0 python3 "$TMP/j.py" "$@"; }
 TODAY=$(date +%Y-%m-%d)
 
@@ -157,8 +128,6 @@ tap_run out 0 python3 "$TMP/tr.py"
 tap_run out 0 python3 "$ROOT/lib/usage.py"
 tap_run out 0 python3 "$TMP/cnt.py"
 [ "$out" = "5" ]; tap_check $? "bk tokens (una persona) ingiere los transcripts antes de leer el store" "got '$out'"
-r=0; [ -f "$HOME/.cache/barrilete/usage-$TODAY.json" ] || r=1
-tap_check $r "bk tokens sigue escribiendo usage-<fecha>.json (lo lee herdr_hub.py hasta #111)"
 scen t3
 tap_run out 0 python3 "$TMP/tr.py"
 tap_run out 0 python3 "$TMP/st.py"
@@ -166,21 +135,15 @@ tap_run out 0 python3 "$TMP/cnt.py"; before=$out
 tap_run out 0 python3 "$ROOT/lib/usage.py" --json
 tap_run out 0 python3 "$TMP/cnt.py"
 [ "$out" = "$before" ]; tap_check $? "bk tokens --json (el pie de tmux) no ingiere" "got '$out' y antes '$before'"
-r=0; [ -f "$HOME/.cache/barrilete/usage-$TODAY.json" ] || r=1
-tap_check $r "el pie sigue escribiendo la caché de usage.py que lee el hub"
 scen t4
 tap_run out 0 python3 "$TMP/tr.py"
 tap_run out 0 python3 -c "import sys; sys.path.insert(0, '$ROOT/lib'); import insights_store as S; S.connect().close()"
-J usage.py tokens -- --json
-[ "$out" = "2177" ]; tap_check $? "el pie con el store vacío (sin eventos de hoy) cae a la caché de transcripts" "got '$out'"
 tap_run out 0 python3 "$TMP/cnt.py"
 [ "$out" = "0" ]; tap_check $? "el pie con el store vacío no lo ingiere" "got '$out'"
 
 # ---- bk tokens: el pie abre el store en solo lectura y sin esperar ----
 scen t7
 tap_run out 0 python3 "$TMP/tr.py"
-J usage.py tokens -- --json
-[ "$out" = "2177" ]; tap_check $? "el pie con el store ausente muestra lo de la caché de transcripts" "got '$out'"
 r=0; [ ! -e "$XDG_STATE_HOME/bk/insights" ] || r=1
 tap_check $r "el pie con el store ausente no crea la carpeta ni usage.db"
 scen t8
@@ -203,30 +166,12 @@ r = subprocess.run([sys.executable, '$ROOT/lib/usage.py', '--json'], capture_out
 print(round(time.time() - t, 1), json.loads(r.stdout)['tokens'])"
 wait "$holder"
 secs=${out% *}; tokens=${out#* }
-[ "$tokens" = "2177" ]; tap_check $? "el pie con el store tomado por una ingesta muestra lo de la caché" "got '$tokens'"
+[ "$tokens" = "0" ]; tap_check $? "el pie con el store tomado por una ingesta dice cero y no espera" "got '$tokens'"
 [ "${secs%.*}" -lt 2 ]; tap_check $? "el pie con el store tomado responde en menos de 2 s" "tardó $secs s"
-scen t9
-tap_run out 0 python3 "$TMP/tr.py"
-tap_run out 0 python3 "$TMP/st.py"
-tap_run out 0 python3 -c "
-import os, sqlite3
-sqlite3.connect(os.path.join(os.environ['XDG_STATE_HOME'], 'bk', 'insights', 'usage.db')).execute(\"INSERT INTO schema_version VALUES (999, 'x')\").connection.commit()"
-J usage.py tokens -- --json
-[ "$out" = "2177" ]; tap_check $? "el pie con un store de un schema más nuevo cae a la caché" "got '$out'"
-
-# ---- bk tokens: un store roto no apaga el pie ----
-scen t6
-tap_run out 0 python3 "$TMP/tr.py"
-mkdir -p "$XDG_STATE_HOME/bk/insights"; echo "esto no es sqlite" >"$XDG_STATE_HOME/bk/insights/usage.db"
-J usage.py tokens -- --json
-[ "$out" = "2177" ]; tap_check $? "bk tokens --json con el store roto cae a la caché de transcripts y no se cae" "got '$out'"
-
-# ---- bk tokens: lo mismo que antes ----
+# ---- bk tokens: un mensaje repetido, el sintético y el subagente ----
 scen t5
 tap_run out 0 python3 "$TMP/tr.py"
 tap_run out 0 python3 "$ROOT/lib/usage.py"
-tap_run out 0 python3 "$TMP/same.py" usage "$TMP/legacy.py"
-[ "$out" = "igual" ]; tap_check $? "bk tokens da lo mismo que el escaneo de transcripts de antes (mismo JSON)" "got '$out'"
 J usage.py tokens,messages -- --json
 [ "$out" = "2177|4" ]; tap_check $? "bk tokens: un mensaje repetido cuenta una vez, el sintético no cuenta y el subagente sí" "got '$out'"
 
@@ -244,52 +189,16 @@ BK_PROJECT="$TMP/pjA" J stats.py project -- --json
 tap_run out 0 python3 "$TMP/cnt.py"
 [ "$out" = "4" ]; tap_check $? "bk stats --json ingiere (aunque no haya transcripts) y no borra nada del store" "got '$out'"
 
-# ---- bk stats: la ingesta y las cachés ----
+# ---- bk stats: la ingesta ----
 scen s2
 tap_run out 0 python3 "$TMP/tr.py"
 tap_run out 0 python3 "$ROOT/lib/stats.py" --json
 tap_run out 0 python3 "$TMP/cnt.py"
 [ "$out" = "5" ]; tap_check $? "bk stats ingiere los transcripts antes de leer el store" "got '$out'"
-r=0; [ -f "$HOME/.cache/barrilete/stats.json" ] || r=1
-tap_check $r "bk stats sigue escribiendo stats.json (lo lee herdr_hub.py y el backfill)"
 
-# ---- bk stats: el store ilegible cae a la caché ----
-scen s4
-tap_run out 0 python3 "$TMP/tr.py"
-mkdir -p "$XDG_STATE_HOME/bk/insights"; echo "esto no es sqlite" >"$XDG_STATE_HOME/bk/insights/usage.db"
-J stats.py sessions,total_tokens -- --json
-[ "$out" = "2|10077" ]; tap_check $? "bk stats --json con el store roto cae a la caché de transcripts y no se cae" "got '$out'"
-tap_run out 0 python3 -c "
-import subprocess, sys
-r = subprocess.run([sys.executable, '$ROOT/lib/stats.py', '--json'], capture_output=True, text=True)
-print('bk stats:' in r.stderr and 'Traceback' not in r.stderr)"
-[ "$out" = "True" ]; tap_check $? "bk stats con el store roto avisa por stderr, sin traceback" "got '$out'"
-cat >"$TMP/quiet.py" <<'PY'
-import contextlib, io, os, sys
-sys.path.insert(0, os.path.join(os.environ["ROOT"], "lib"))
-import stats as ST
-st = ST.scan({"offsets": {}, "msgs": {}, "sessions": {}})
-buf = io.StringIO()
-with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-    s = ST.summary_or_cache(st, None, quiet=True)
-print(s["total_tokens"], repr(buf.getvalue()))
-PY
-tap_run out 0 python3 "$TMP/quiet.py"
-[ "$out" = "10077 ''" ]; tap_check $? "bk stats dentro de curses (r) cae a la caché sin escribir en la pantalla" "got '$out'"
-scen s5
-tap_run out 0 python3 "$TMP/tr.py"
-tap_run out 0 python3 "$TMP/st.py"
-tap_run out 0 python3 -c "
-import os, sqlite3
-sqlite3.connect(os.path.join(os.environ['XDG_STATE_HOME'], 'bk', 'insights', 'usage.db')).execute(\"INSERT INTO schema_version VALUES (999, 'x')\").connection.commit()"
-J stats.py sessions,total_tokens -- --json
-[ "$out" = "2|10077" ]; tap_check $? "bk stats --json con un store de un schema más nuevo cae a la caché" "got '$out'"
-
-# ---- bk stats: lo mismo que antes ----
+# ---- bk stats: una sesión por session_id y los tokens de todos los días ----
 scen s3
 tap_run out 0 python3 "$TMP/tr.py"
-tap_run out 0 python3 "$TMP/same.py" stats "$TMP/legacy.py"
-[ "$out" = "igual" ]; tap_check $? "bk stats da lo mismo que el escaneo de transcripts de antes (mismo JSON, sin sesiones)" "got '$out'"
 J stats.py sessions,total_tokens -- --json
 [ "$out" = "1|10077" ]; tap_check $? "bk stats: una sesión (la del subagente es de la misma) y los tokens de todos los días" "got '$out'"
 
@@ -301,9 +210,58 @@ tap_run out 0 python3 "$TMP/err.py" usage.py
 tap_run out 0 python3 "$TMP/err.py" stats.py --json
 [ "${out%%|*}" = "ok" ]; tap_check $? "bk stats --json no avisa que la ingesta falló con un store sano" "got '$out'"
 
+# ---- #111: las cachés propias ya no se escriben y sin store no hay números de reserva ----
+scen n1
+tap_run out 0 python3 "$TMP/tr.py"
+tap_run out 0 python3 "$ROOT/lib/usage.py"
+r=0; [ ! -e "$HOME/.cache/barrilete/usage-$TODAY.json" ] || r=1
+tap_check $r "bk tokens ya no escribe usage-<fecha>.json"
+tap_run out 0 python3 "$ROOT/lib/usage.py" --json
+r=0; [ ! -e "$HOME/.cache/barrilete/usage-$TODAY.json" ] || r=1
+tap_check $r "el pie (bk tokens --json) ya no escribe usage-<fecha>.json"
+scen n2
+tap_run out 0 python3 "$TMP/tr.py"
+tap_run out 0 python3 "$ROOT/lib/stats.py" --json
+r=0; [ ! -e "$HOME/.cache/barrilete/stats.json" ] || r=1
+tap_check $r "bk stats ya no escribe stats.json"
+scen n3
+tap_run out 0 python3 "$TMP/tr.py"
+tap_run out 0 python3 -c "import sys; sys.path.insert(0, '$ROOT/lib'); import insights_store as S; S.connect().close()"
+J usage.py tokens -- --json
+[ "$out" = "0" ]; tap_check $? "el pie con el store vacío dice cero: ya no escanea los transcripts" "got '$out'"
+scen n4
+tap_run out 0 python3 "$TMP/tr.py"
+J usage.py tokens -- --json
+[ "$out" = "0" ]; tap_check $? "el pie con el store ausente dice cero" "got '$out'"
+r=0; [ ! -e "$XDG_STATE_HOME/bk/insights" ] || r=1
+tap_check $r "el pie con el store ausente no crea el store"
+scen n5
+tap_run out 0 python3 "$TMP/tr.py"
+mkdir -p "$XDG_STATE_HOME/bk/insights"; echo "esto no es sqlite" >"$XDG_STATE_HOME/bk/insights/usage.db"
+J usage.py tokens -- --json
+[ "$out" = "0" ]; tap_check $? "el pie con el store roto dice cero" "got '$out'"
+scen n6
+tap_run out 0 python3 "$TMP/tr.py"
+tap_run out 0 python3 "$TMP/st.py"
+tap_run out 0 python3 -c "
+import os, sqlite3
+sqlite3.connect(os.path.join(os.environ['XDG_STATE_HOME'], 'bk', 'insights', 'usage.db')).execute(\"INSERT INTO schema_version VALUES (999, 'x')\").connection.commit()"
+J usage.py tokens -- --json
+[ "$out" = "0" ]; tap_check $? "el pie con un store de un schema más nuevo dice cero" "got '$out'"
+scen n7
+tap_run out 0 python3 "$TMP/tr.py"
+mkdir -p "$XDG_STATE_HOME/bk/insights"; echo "esto no es sqlite" >"$XDG_STATE_HOME/bk/insights/usage.db"
+tap_run out 0 python3 -c "
+import subprocess, sys
+r = subprocess.run([sys.executable, '$ROOT/lib/stats.py', '--json'], capture_output=True, text=True)
+print(r.returncode, r.stdout.strip() == '', 'bk stats:' in r.stderr, 'Traceback' not in r.stderr)"
+[ "$out" = "1 True True True" ]; tap_check $? "bk stats --json con el store roto sale con 1 y avisa por stderr, sin traceback ni números de reserva" "got '$out'"
+r=0; [ ! -e "$HOME/.cache/barrilete/stats.json" ] || r=1
+tap_check $r "bk stats con el store roto tampoco deja stats.json"
+r=0; grep -q "se borraron en #111" "$ROOT/docs/decisions/ADR-004-insights-consumo-de-tokens.md" || r=1
+tap_check $r "ADR-004: las cachés propias se borraron en #111"
+
 # ---- docs ----
-r=0; grep -q "se borran en #111" "$ROOT/docs/decisions/ADR-004-insights-consumo-de-tokens.md" || r=1
-tap_check $r "ADR-004 enmendado: las cachés propias se borran en #111"
 r=0; grep -q "bk tokens. y .bk stats. leen del store" "$ROOT/README.md" || r=1
 tap_check $r "README cuenta que bk tokens y bk stats leen el store"
 tap_done
