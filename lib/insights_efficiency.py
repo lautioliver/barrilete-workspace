@@ -128,7 +128,7 @@ def build(conn, args, I):
     hi = args.until and I.local_start(args.until + timedelta(days=1))
     for slug, xs in by_slug.items():
         name = slug.split("/")[1]
-        prs = M.gh_prs(slug, cache, args.refresh)
+        prs = M.gh_prs(slug, cache)
         if not prs:
             no_pr.extend(xs)
             continue
@@ -192,7 +192,6 @@ def build(conn, args, I):
         # solo los mergeados dentro de lo que el store cubre: desde su primer evento y dentro de --since/--until
         merged_without += sum(1 for u in {unit_of[p["n"]] for p in prs if p["merged"]} - set(mapped)
                               if (not lo or by_n[u]["merged"] >= lo) and (not hi or by_n[u]["merged"] < hi))
-    M.save_cache(cache)
     rows.sort(key=lambda r: r["start"])
 
     def part(xs_):

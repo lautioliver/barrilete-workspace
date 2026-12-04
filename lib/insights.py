@@ -3,7 +3,7 @@
 
     bk insights summary                       tokens, costo ≈ API y cobertura del período
     bk insights trend --group-by day|week     lo mismo por día o semana (lunes), en hora local
-    bk insights breakdown --by model|provider|role|project
+    bk insights breakdown --by model|provider|role|project|session
     bk insights export --format json|csv      eventos y vínculos: es el backup de la decisión 3 del ADR
     bk insights doctor                        qué tan completo y sano está el store
     bk insights mark <ref> "<nota>"           marca un cambio (un commit, un ADR, una lección aceptada) en el store
@@ -69,13 +69,13 @@ NOTICE = ("Correlación, no causalidad: que dos períodos difieran no prueba que
 USAGE = """uso: bk insights <subcomando> [opciones]
   summary                                tokens, costo ≈ API y cobertura
   trend --group-by day|week              consumo por día o semana (lunes), en hora local, con las marcas
-  breakdown --by model|provider|role|project
+  breakdown --by model|provider|role|project|session
   export --format json|csv [--table events|links|marks|pr_outcomes]   backup: eventos, vínculos, marcas, PRs y precios (csv: una tabla por vez)
   mark <ref> "<nota>" [--at AAAA-MM-DD] [--kind commit|adr|lesson|other]   marca un cambio; marks las lista
   compare --before AAAA-MM-DD..AAAA-MM-DD --after AAAA-MM-DD..AAAA-MM-DD   tokens y costo por PR mergeado en cada período
           | --around <marca> [--window N]   (14 días a cada lado; el día de la marca es del «después»)
           [--refresh [--repo OWNER/REPO]] trae de gh los PRs mergeados  [--from-export ARCHIVO] reproduce desde un export
-  efficiency --unit pr [--repo R] [--refresh]   (ingiere y atribuye antes) por PR mergeado: tokens, costo ≈ API, rondas, desvíos y lecciones (bk metrics es su alias)
+  efficiency --unit pr [--repo R] [--refresh: sin efecto, no hay caché]   (ingiere y atribuye antes) por PR mergeado: tokens, costo ≈ API, rondas, desvíos y lecciones (bk metrics es su alias)
   doctor                                 cobertura por fuente, harnesses sin ingesta, errores, conciliaciones, modelos sin tarifa
   ingest | attribute                     guardar el consumo / atribuir las sesiones (insights_store.py)
 Filtros: --since AAAA-MM-DD  --until AAAA-MM-DD (días locales, inclusivos)  --project P  --provider P  --model M
@@ -441,8 +441,11 @@ def cmd_trend(conn, args):
     return 0
 
 
-KEYS = {"model": "e.model", "provider": "e.provider", "role": "l.role", "project": "e.project", "session": "e.session_id"}
+# session: una fila por (sesión, proyecto) con su rol; los eventos sin sesión (el backfill) juntos como «(sin sesión)»
+SESSION_KEY = "COALESCE(e.session_id, '') || '|' || COALESCE(e.project, '') || '|' || COALESCE(l.role, '')"
+KEYS = {"model": "e.model", "provider": "e.provider", "role": "l.role", "project": "e.project", "session": SESSION_KEY}
 MISSING = {"model": UNKNOWN, "provider": UNKNOWN, "role": UNATTRIBUTED, "project": UNKNOWN, "session": UNKNOWN}
+NO_SESSION = "(sin sesión)"
 
 
 def cmd_breakdown(conn, args):
@@ -451,6 +454,9 @@ def cmd_breakdown(conn, args):
     rows = []
     for label in sorted(grouped, key=lambda k: (-grouped[k].tokens, k)):
         r = _row(label, grouped[label])
+        if args.by == "session":
+            sid, project, role = label.split("|")
+            r.update(key=sid or NO_SESSION, project=project or UNKNOWN, role=role or UNATTRIBUTED)
         r["share_pct"] = round(100 * r["tokens"] / total, 1) if total else None
         rows.append(r)
     if args.json:

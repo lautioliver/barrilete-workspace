@@ -20,7 +20,7 @@ const src = fs.readFileSync(process.argv[2], 'utf8')
   .replace(/^import [\s\S]*?;$/gm, '').replace('export default class Stats extends View', 'class Stats extends View');
 const stub = new Proxy(function () { return stub; }, { get: () => stub, apply: () => stub });
 const mod = new Function('View', 'div', 'v_flex', 'h_flex', 'theme', 'props', 'closeOverlay', 'bk', 'chips', 'plural',
-  src + '\nreturn { insightsModel: typeof insightsModel === "function" ? insightsModel : null, step: typeof step === "function" ? step : null, nextSection: typeof nextSection === "function" ? nextSection : null, Stats };')(
+  src + '\nreturn { insightsModel: typeof insightsModel === "function" ? insightsModel : null, step: typeof step === "function" ? step : null, nextSection: typeof nextSection === "function" ? nextSection : null, rangeArgs: typeof rangeArgs === "function" ? rangeArgs : null, Stats };')(
   class {}, stub, stub, stub, () => ({}), () => ({}), () => {}, async () => ({}), () => '', (n, a, b) => `${n} ${n === 1 ? a : b}`);
 const d = JSON.parse(process.argv[3]);
 let res;
@@ -105,5 +105,9 @@ tap_check $? "insights: j y k son abajo y arriba" "got '$out'"
 out=$(js '{}' '[m.nextSection(0, false), m.nextSection(2, false), m.nextSection(0, true), m.nextSection(1, true)]')
 [ "$out" = '[1,0,2,0]' ]
 tap_check $? "insights: tab pasa a la lista siguiente y shift-tab a la anterior, dando la vuelta" "got '$out'"
+
+out=$(js '{}' '[m.rangeArgs(0, new Date(2026, 11, 4)), m.rangeArgs(1, new Date(2026, 11, 4)), m.rangeArgs(2, new Date(2026, 11, 4)), m.rangeArgs(2, new Date(2026, 0, 3))]')
+[ "$out" = '[[],["--since","2026-11-05"],["--since","2026-11-28"],["--since","2025-12-28"]]' ]
+tap_check $? "insights: f cambia el rango; el filtro es --since, con el día local inclusivo" "got '$out'"
 
 tap_done

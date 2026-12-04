@@ -4,13 +4,13 @@
 `bk metrics` es el alias de `bk insights efficiency --unit pr` (lib/insights_efficiency.py, #128): los tokens y el costo
 salen del store de consumo (lib/insights.py) y ya no de los transcripts. Acá quedan las funciones que ese reporte reusa:
 
-  gh_prs        PRs del remoto de cada repo con sus reviews (`gh pr list`, caché de 30 min en ~/.cache/bk/metrics.json)
+  gh_prs        PRs del remoto de cada repo con sus reviews (`gh pr list`, una vez por repo y por corrida)
   load_events   eventos de `bk learn` (vault agents/data/events-*.jsonl): los desvíos
   load_lessons  lecciones aceptadas (vault agents/lessons)
   lessons_effect  PRs empezados antes y después de aceptar cada lección
   repo_of, slug_of, BRANCH  la raíz del repo de un cwd, su owner/repo de GitHub y la regla de rama <algo>/N-…
 
-Cache: ~/.cache/bk/metrics.json (borrarlo va con #111)
+Sin caché en disco (#111): cada corrida le pregunta a gh. El `cache` que se pasa es la memoria de esa corrida.
 """
 import glob
 import json
@@ -18,34 +18,16 @@ import os
 import re
 import subprocess
 import sys
-import time
 from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-CACHE = os.path.expanduser("~/.cache/bk/metrics.json")
 VAULT = os.path.expanduser(os.environ.get("BK_VAULT", "~/Documents/Obsidian Vault")) + "/agents"
 BRANCH = re.compile(r"^[^/]+/(\d+)(?:[-_]|$)")
-GH_TTL = 1800
 
 
 def load_cache():
-    try:
-        with open(CACHE) as f:
-            c = json.load(f)
-            if c.get("v") == 1:
-                return c
-    except (OSError, ValueError):
-        pass
+    """La memoria de una corrida (slug de cada carpeta, PRs de cada repo): nada se guarda en disco."""
     return {"v": 1, "gh": {}}
-
-
-def save_cache(c):
-    c.pop("files", None)   # lo que guardaba de los transcripts (#128): ya no se lee
-    os.makedirs(os.path.dirname(CACHE), exist_ok=True)
-    tmp = CACHE + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(c, f)
-    os.replace(tmp, CACHE)
 
 
 def repo_of(cwd):
@@ -82,18 +64,16 @@ def slug_of(path, cache):
 from deviations import review_blockers  # noqa: E402,F401
 
 
-def gh_prs(slug, cache, refresh=False):
-    hit = cache["gh"].get(slug)
-    fresh = hit and all("blockers" in p for p in hit["prs"])  # cache de antes de contar bloqueantes: se rehace
-    if fresh and not refresh and time.time() - hit["t"] < GH_TTL:
-        return hit["prs"]
+def gh_prs(slug, cache):
+    if slug in cache["gh"]:
+        return cache["gh"][slug]
     try:
         out = subprocess.run(["gh", "pr", "list", "--repo", slug, "--state", "all", "--limit", "200",
                               "--json", "number,title,headRefName,state,createdAt,mergedAt,closingIssuesReferences,reviews"],
                              capture_output=True, text=True, timeout=60)
         raw = json.loads(out.stdout or "[]")
     except (OSError, ValueError, subprocess.SubprocessError):
-        return hit["prs"] if hit else []
+        return []
     prs = [{"n": p["number"], "title": p["title"], "branch": p["headRefName"], "state": p["state"],
             "created": p["createdAt"], "merged": p.get("mergedAt"),
             "issues": [i["number"] for i in p.get("closingIssuesReferences") or []],
@@ -101,7 +81,7 @@ def gh_prs(slug, cache, refresh=False):
             # uno por review (ronda), en orden; None = el cuerpo no habla de bloqueantes
             "blockers": [review_blockers(r.get("body")) for r in p.get("reviews") or [] if r.get("state") != "PENDING"]}
            for p in raw]
-    cache["gh"][slug] = {"t": time.time(), "prs": prs}
+    cache["gh"][slug] = prs
     return prs
 
 

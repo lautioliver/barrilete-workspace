@@ -34,12 +34,18 @@ principal si la carpeta es un worktree. Agentes, chats y espacios salen siempre 
   diff <raíz> <archivo>    {lines: [{t, s}], truncated}  el diff contra HEAD. t: "+" "-" " " (s sin ese primer
                            carácter), "@" (el encabezado del bloque) o "h" (una nota: binario, sin cambios…). Un
                            archivo nuevo va entero como "+". Hasta 600 líneas, de hasta 2000 caracteres cada una
-  stats [--fresh]          {today: {tokens, cost, cache_read, by_model: [{model, name, tokens, cost}],
-                           by_project: [{project, tokens, cost}]}, days: [{date, tokens, cost}], streak,
-                           total: {tokens, cost, sessions}}
-                           today es lo de bk tokens (lib/usage.py): tokens SIN las lecturas de caché, que van aparte
-                           en cache_read. days (los últimos 30 días, con ceros) y total son lo de bk stats
-                           (lib/stats.py): tokens CON las lecturas de caché. Se guarda 60 s
+  insights [--since AAAA-MM-DD] [--until AAAA-MM-DD] [--project P] [--provider P] [--model M] [--role R] [--fresh]
+                           {state, filters, range: {first, last}, summary, days, marks, models, roles, sessions, prs,
+                           unwired, unpriced, errors}  la pestaña Insights (alt+u). Cada número es de bk insights con
+                           los mismos filtros: summary (summary --json), days (trend --group-by day), models y roles
+                           (breakdown --by model|role, con el no atribuido), sessions (las 10 primeras de breakdown --by
+                           session), prs ({merged, tokens_avg, cost_avg, rounds_avg, cost_excluded, p50/p90 con 20 PRs
+                           o más}: el promedio por PR mergeado de las filas de efficiency --unit pr; cost_avg es null si
+                           ningún PR tiene tarifa), unwired (los harnesses en uso que no se ingieren, de doctor) y
+                           unpriced (los modelos sin tarifa, N/D). state: "empty" si el store no tiene eventos (con esos
+                           filtros). errors: lo que no se pudo leer (efficiency sin gh, doctor) sin tirar la pestaña.
+                           No ingiere: lee lo que ya está en el store; --fresh ingiere (y atribuye) antes y no mira lo
+                           guardado (60 s por combinación de filtros)
   projects [--fresh]       {items: [{name, path, open}]}  los proyectos de bk new: primero los de los espacios de
                            Herdr y después las carpetas de tus sesiones recientes (se guardan 60 s). open: ya hay
                            un espacio con su nombre (el que abre bk o bk open)
@@ -69,9 +75,9 @@ principal si la carpeta es un worktree. Agentes, chats y espacios salen siempre 
                            cost_today, song}  una llamada barata para la barra de estado: sin gh y sin leer
                            transcripts. waiting/pending/working: las tareas del kit de todos los proyectos por estado
                            (working = in_progress). account: la cuenta de Claude de esa terminal (o del chat
-                           principal del proyecto); null es la de siempre. tokens_today y cost_today salen del estado
-                           que deja lib/usage.py (~/.cache/barrilete/usage-<fecha>.json) y se renuevan en segundo
-                           plano si tiene más de 60 s; null si todavía no hay. song: {playing, station, title} o
+                           principal del proyecto); null es la de siempre. tokens_today y cost_today salen del store de
+                           Insights, en solo lectura y sin ingerir (como bk tokens --json: los tokens sin las lecturas
+                           de caché); null si todavía no hay consumo de hoy. song: {playing, station, title} o
                            null si no suena nada
   palette                  {items: [{group, label, cmd, arg, kind}], profile: {active, profiles: [{name, summary, models}]}}
                            las ENTRIES de lib/palette.py y los perfiles de modelos (lib/profiles.py)
@@ -83,14 +89,14 @@ principal si la carpeta es un worktree. Agentes, chats y espacios salen siempre 
       esa línea es un JSON va en palabras: "ya estaba abierta: la mostré" o "retomada en un chat nuevo" si trae
       "did" (bk _do -- _hub session-go <sid>), "listo" si trae "ok": true, y si trae "error", ese texto y nivel error.
       Es para comandos que terminan solos (run, review, fix, chat, approve…), no para las vistas de pantalla
-      completa (changes, s, stats), que necesitan una terminal.
+      completa (changes, s), que necesitan una terminal.
       Con --dry-run (bk --dry-run _do …, o entre los argumentos del bk de adentro) no corre nada ni deja log ni
       aviso: imprime {ok: true, dry: true, cmd, cwd} con lo que correría.
 
 Lo que consulta a GitHub se guarda 60 s en <caché> = ${BK_CACHE_DIR:-${XDG_CACHE_HOME:-~/.cache}/bk}/hub; --fresh lo
 saltea. Si gh falla y hay algo guardado, sale eso con "stale": true.
 """
-import json, os, re, subprocess, sys, threading, time
+import hashlib, json, os, re, subprocess, sys, threading, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 BK = os.path.join(os.path.dirname(HERE), "bin", "bk")
@@ -585,81 +591,116 @@ def diff(args):
     return whole_file(full, path)
 
 
-# ---------- uso ----------
-def money(x):
-    """USD a centavos; None (sin tarifa: N/D) viaja como null, nunca como 0."""
-    return None if x is None else round(x, 2)
+# ---------- uso (bk insights) ----------
+INSIGHTS_FLAGS = ("--since", "--until", "--project", "--provider", "--model", "--role")
+SESSIONS_SHOWN = 10   # las sesiones de mayor consumo que lleva el JSON
 
 
-def today_cost(u):
-    """El costo de hoy, o None si hay uso y ningún modelo tiene tarifa."""
-    by = (u.get("by_model") or {}).values()
-    return None if by and all(v.get("cost") is None for v in by) else u.get("cost_usd")
+def insights_args(args):
+    """(filtros, fresh): los filtros de bk insights tal cual, como una lista plana, y si pidieron --fresh."""
+    fresh, flags, i = False, [], 0
+    while i < len(args):
+        if args[i] == "--fresh":
+            fresh = True
+            i += 1
+        elif args[i] in INSIGHTS_FLAGS and i + 1 < len(args) and not args[i + 1].startswith("--"):
+            flags += args[i:i + 2]
+            i += 2
+        else:
+            raise Fail("uso: bk _hub insights [--since AAAA-MM-DD] [--until AAAA-MM-DD] [--project P] [--provider P] "
+                       "[--model M] [--role R] [--fresh]")
+    return flags, fresh
 
 
-def stats(args):
-    def build():
-        import fcntl
-        from datetime import date, timedelta
-        import stats as ST
-        os.makedirs(cache_dir(), exist_ok=True)
-        with open(os.path.join(cache_dir(), "stats.lock"), "w") as lock:   # un solo escaneo a la vez: stats.py
-            fcntl.flock(lock, fcntl.LOCK_EX)                               # guarda su estado con un nombre fijo
-            st = ST.load()
-            ST.scan(st)
-            ST.save(st)
-        s = ST.summary(st)
-        rc, out, err = run(sys.executable, os.path.join(HERE, "usage.py"), "--json", timeout=20)
-        try:
-            u = json.loads(out) if rc == 0 else None
-        except ValueError:
-            u = None
-        if not isinstance(u, dict):
-            raise Fail("no pude leer el uso de hoy (lib/usage.py): " + (last(err) or "sin salida"))
+def insights_run(cmd, flags, timeout, ingest=False):
+    """El JSON de `bk insights <cmd> --json` (lib/insights.py). Sin ingerir: el hub lee lo que ya está en el store."""
+    rc, out, err = run(sys.executable, os.path.join(HERE, "insights.py"), *cmd, *flags, "--json",
+                       *([] if ingest else ["--no-ingest"]), timeout=timeout)
+    if rc != 0:
+        raise Fail(f"bk insights {cmd[0]} falló: {last(err) or 'sin salida'}")
+    try:
+        return json.loads(out)
+    except ValueError:
+        raise Fail(f"bk insights {cmd[0]} no devolvió un JSON")
 
-        def rows(bucket, field, extra=lambda k: {}):
-            return [{field: k, **extra(k), "tokens": v.get("tokens", 0), "cost": money(v.get("cost"))}
-                    for k, v in sorted(bucket.items(), key=lambda kv: -(kv[1].get("cost") or 0))]
 
-        end = date.today()
-        days = [(end - timedelta(days=n)).isoformat() for n in range(29, -1, -1)]
-        return {
-            "today": {"tokens": u.get("tokens", 0), "cost": money(today_cost(u)),
-                      "cache_read": (u.get("breakdown") or {}).get("cr", 0),
-                      "by_model": rows(u.get("by_model") or {}, "model", lambda m: {"name": ST.model_name(m)}),
-                      "by_project": rows(u.get("by_project") or {}, "project")},
-            "days": [{"date": d, "tokens": s["per_day"].get(d, {}).get("tokens", 0),
-                      "cost": money(s["per_day"][d]["cost"] if d in s["per_day"] else 0.0)} for d in days],
-            "streak": s["current_streak"],
-            "total": {"tokens": s["total_tokens"], "cost": money(s["cost"]), "sessions": s["sessions"]},
-        }
-
-    return cached("stats", build, "--fresh" in args)[0]
+def insights_prs(eff):
+    """Por PR mergeado, el promedio de tokens, de costo y de rondas de las filas de `bk insights efficiency`."""
+    rows = [r for r in eff.get("prs") or [] if r.get("state") == "MERGED"]
+    n = len(rows)
+    out = {"merged": n, "tokens_avg": None, "cost_avg": None, "rounds_avg": None, "cost_excluded": 0}
+    if not n:
+        return out
+    costs = [r["cost"] for r in rows if r.get("cost") is not None]   # sin tarifa (N/D): fuera del promedio
+    out["tokens_avg"] = round(sum(r["tokens"] for r in rows) / n)
+    out["cost_avg"] = round(sum(costs) / len(costs), 2) if costs else None
+    out["cost_excluded"] = n - len(costs)
+    out["rounds_avg"] = round(sum(max(r.get("reviews", 0), r.get("rev_sessions", 0)) for r in rows) / n, 2)
+    for k in ("p50_cost", "p90_cost", "p50_tokens", "p90_tokens"):   # solo con 20 PRs o más
+        if k in (eff.get("accepted") or {}):
+            out[k] = eff["accepted"][k]
+    return out
 
 
 def insights(args):
-    return {}   # (stub del commit en rojo)
+    """La pestaña Insights: lo que dicen bk insights summary, trend, breakdown, efficiency y doctor con esos filtros.
+    Ni lee transcripts ni calcula costos: cada número es de bk insights. --fresh ingresa antes y no mira lo guardado."""
+    from concurrent.futures import ThreadPoolExecutor
+    flags, fresh = insights_args(args)
+    key = "insights-" + hashlib.sha1("\0".join(flags).encode()).hexdigest()[:16]
+
+    def build():
+        t = 180 if fresh else 60
+        # El primero solo (crea el store si falta, y con --fresh ingiere y atribuye); el resto, a la vez
+        first = ("efficiency", insights_run(["efficiency", "--unit", "pr"], flags, t, ingest=True)) if fresh else \
+                ("summary", insights_run(["summary"], flags, t))
+        jobs = {"summary": lambda: insights_run(["summary"], flags, t),
+                "days": lambda: insights_run(["trend", "--group-by", "day"], flags, t),
+                "models": lambda: insights_run(["breakdown", "--by", "model"], flags, t),
+                "roles": lambda: insights_run(["breakdown", "--by", "role"], flags, t),
+                "sessions": lambda: insights_run(["breakdown", "--by", "session"], flags, t),
+                "doctor": lambda: insights_run(["doctor"], [], t),
+                "efficiency": lambda: insights_run(["efficiency", "--unit", "pr"], flags, t)}
+        done = {first[0]: first[1]}
+        errors = []
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            futures = {k: pool.submit(f) for k, f in jobs.items() if k not in done}
+            for k, f in futures.items():
+                try:
+                    done[k] = f.result()
+                except Fail as e:
+                    if k in ("summary", "days", "models", "roles"):
+                        raise
+                    errors.append(str(e))   # sin eso la pestaña sigue: avisa y muestra lo demás
+        periods = [r["period"] for r in done["days"]["rows"] if re.fullmatch(r"\d{4}-\d{2}-\d{2}", r["period"])]
+        doctor = done.get("doctor") or {}
+        return {
+            "state": "ok" if done["summary"]["events"] else "empty",
+            "filters": done["summary"]["filters"],
+            "range": {"first": min(periods) if periods else None, "last": max(periods) if periods else None},
+            "summary": done["summary"],
+            "days": done["days"]["rows"], "marks": done["days"]["marks"],
+            "models": done["models"]["rows"], "roles": done["roles"]["rows"],
+            "sessions": (done.get("sessions") or {}).get("rows", [])[:SESSIONS_SHOWN],
+            "prs": insights_prs(done.get("efficiency") or {}),
+            "unwired": [h["harness"] for h in doctor.get("harnesses", []) if h.get("status") == "sin-ingesta"],
+            "unpriced": doctor.get("unpriced_models", []),
+            "errors": errors,
+        }
+
+    return cached(key, build, fresh)[0]
 
 
 def usage_today():
-    """(tokens, costo) de hoy según el estado que deja lib/usage.py, sin escanear nada. Si ese estado tiene más de
-    TTL (o no está), lo renueva usage.py en segundo plano: la llamada siguiente lo encuentra."""
-    from datetime import datetime
+    """(tokens, costo) de hoy según el store de Insights, como bk tokens --json: solo lectura, sin ingerir y sin esperar.
+    (None, None) si el store no existe, no tiene eventos de hoy, lo tiene tomado una ingesta o no se puede leer."""
+    import prices
     import usage as U
-    today = datetime.now().strftime("%Y-%m-%d")
-    path = os.path.join(U.CACHE_DIR, f"usage-{today}.json")
+    prices.READ_TIMEOUT = 0.5   # la barra no espera un store tomado
     try:
-        age = time.time() - os.path.getmtime(path)
-    except OSError:
-        age = None
-    if age is None or age > TTL:
-        spawn(sys.executable, os.path.join(HERE, "usage.py"), "--json")
-    if age is None:
+        s = U.summarize_store(readonly=True)
+    except Exception:
         return None, None
-    msgs = U.load_state(today)[1].get("msgs")
-    if not isinstance(msgs, dict):
-        return None, None
-    s = U.summarize(msgs)
     return s["tokens"], s["cost_usd"]
 
 
@@ -1056,7 +1097,7 @@ def do(args):
 
 
 TOPICS = {"issues": issues, "prs": prs, "agents": agents, "sessions": sessions, "session-go": session_go,
-          "changes": changes, "diff": diff, "stats": stats, "insights": insights, "projects": projects, "handoffs": handoffs,
+          "changes": changes, "diff": diff, "insights": insights, "projects": projects, "handoffs": handoffs,
           "checkpoints": checkpoints, "song": song, "status": status, "palette": palette, "_do": do,
           "branches": branches, "branch-rm": branch_rm, "branch-open": branch_open, "branch-sweep": branch_sweep}
 

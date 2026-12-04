@@ -4,108 +4,25 @@
 Overview: mapa de actividad del último año, modelo favorito, sesiones, días activos, tokens,
 costo (≈ API, equivalente por API), rachas. Models: tokens y costo por modelo. Session: hoy y este proyecto.
 
-Los números salen del store de Insights (lib/insights_store.py, ADR-004): antes de leerlo ingiere lo nuevo. Además
-escanea ~/.claude/projects/**/*.jsonl de forma incremental (offset por archivo) y guarda un mensaje por message.id
-en ~/.cache/barrilete/stats.json, que lee herdr_hub.py y el backfill del store, hasta #111. La primera vez tarda.
+Los números salen del store de Insights (lib/insights_store.py, ADR-004): antes de leerlo ingiere lo nuevo. No tiene
+caché propia (#111): si el store no se puede leer, avisa por stderr y sale con 1.
 Teclas: tab / ←→ pestañas · r recargar · q/esc salir.   --json: imprime el resumen.
 """
-import curses, glob, json, os, sys, time
-from collections import Counter, defaultdict
-from datetime import date, datetime, timedelta
+import curses, json, os, sys
+from collections import defaultdict
+from datetime import date, timedelta
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
-from usage import cost, project_name  # precios y nombre de proyecto: una sola fuente
+from usage import cost  # precios: una sola fuente
 import gentle as G  # noqa: E402
 
-PROJECTS = os.path.expanduser("~/.claude/projects")
-CACHE = os.path.expanduser("~/.cache/barrilete/stats.json")
 QUIJOTE = 500_000  # tokens aproximados de Don Quijote
-
-
-def load():
-    try:
-        return json.load(open(CACHE))
-    except (OSError, ValueError):
-        return {"offsets": {}, "msgs": {}, "sessions": {}}
-
-
-def save(st):
-    os.makedirs(os.path.dirname(CACHE), exist_ok=True)
-    tmp = CACHE + ".tmp"
-    json.dump(st, open(tmp, "w"))
-    os.replace(tmp, CACHE)
-
-
-def scan(st, progress=None):
-    """msgs[id] = [día, modelo, proyecto, in, out, cw5, cw1h, cr]; sessions[sid] = [inicio, fin]."""
-    offsets, msgs, sess = st["offsets"], st["msgs"], st["sessions"]
-    files = glob.glob(os.path.join(PROJECTS, "**", "*.jsonl"), recursive=True)
-    for i, path in enumerate(files):
-        try:
-            size = os.path.getsize(path)
-        except OSError:
-            continue
-        off = offsets.get(path, 0)
-        if size < off:
-            off = 0
-        if size == off:
-            continue
-        if progress:
-            progress(i, len(files), path)
-        sid = os.path.basename(path)[:-6]
-        with open(path, "rb") as f:
-            f.seek(off)
-            data = f.read()
-        end = data.rfind(b"\n") + 1
-        for raw in data[:end].splitlines():
-            if b'"timestamp"' not in raw:
-                continue
-            try:
-                e = json.loads(raw)
-            except ValueError:
-                continue
-            ts = e.get("timestamp")
-            if not ts:
-                continue
-            try:
-                t = datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
-            except ValueError:
-                continue
-            if e.get("type") in ("user", "assistant"):
-                s = sess.setdefault(sid, [t, t])
-                s[0], s[1] = min(s[0], t), max(s[1], t)
-            m = e.get("message") or {}
-            u = m.get("usage")
-            mid = m.get("id")
-            if e.get("type") != "assistant" or not u or not mid:
-                continue
-            model = m.get("model") or "?"
-            if model == "<synthetic>":
-                continue
-            cc = u.get("cache_creation") or {}
-            cw1h = cc.get("ephemeral_1h_input_tokens", 0) or 0
-            cw = u.get("cache_creation_input_tokens", 0) or 0
-            day = datetime.fromtimestamp(t).date().isoformat()
-            row = [day, model, project_name(e.get("cwd")), u.get("input_tokens", 0) or 0,
-                   u.get("output_tokens", 0) or 0, max(cw - cw1h, 0), cw1h, u.get("cache_read_input_tokens", 0) or 0]
-            prev = msgs.get(mid)
-            if prev is None or row[4] >= prev[4]:
-                msgs[mid] = row
-        offsets[path] = off + end
-    return st
 
 
 def money(x):
     """USD con centavos; None (nada con tarifa) es N/D, nunca $0.00."""
     return "N/D" if x is None else f"${x:,.2f}"
-
-
-def summary(st, project=None):
-    """El resumen del estado de transcripts (la caché stats.json, que lee herdr_hub.py hasta #111)."""
-    keys = ("in", "out", "cw5", "cw1h", "cr")
-    rows = ((day, model, proj, 1, dict(zip(keys, vals))) for day, model, proj, *vals in st["msgs"].values())
-    return summary_rows(rows, list(st["sessions"].values()), project)
 
 
 def summary_store(project=None):
@@ -123,18 +40,6 @@ def summary_store(project=None):
     rows = ((day, model, proj, g["n"], {k: g[k] for k in ("in", "out", "cw5", "cw1h", "cr")})
             for (day, model, proj), g in groups.items())
     return summary_rows(rows, sessions, project)
-
-
-def summary_or_cache(st, project=None, quiet=False):
-    """summary_store(), o si el store no se puede leer (roto, de un schema más nuevo, tomado) el resumen de la caché
-    de transcripts con un aviso por stderr (quiet: sin avisar, para la pantalla de curses)."""
-    try:
-        return summary_store(project)
-    except Exception as ex:
-        if not quiet:
-            print(f"bk stats: no pude leer el store de Insights ({ex}): muestro lo de la caché de transcripts",
-                  file=sys.stderr)
-        return summary(st, project)
 
 
 def summary_rows(rows, sessions, project=None):
@@ -316,16 +221,6 @@ def ui(scr, get, project):
 
 
 def main():
-    st = load()
-    first = not st["offsets"]
-    if first and sys.stdout.isatty():
-        print("\033[38;2;240;149;200m✿\033[0m leyendo todo tu historial de Claude Code por primera vez…")
-
-    def prog(i, n, path):
-        if first and sys.stdout.isatty():
-            sys.stdout.write(f"\r  {i + 1}/{n} transcripts\033[K"); sys.stdout.flush()
-    scan(st, prog)
-    save(st)   # la caché sigue escribiéndose hasta #111 (la lee herdr_hub.py y el backfill del store)
     proj = None
     top = os.environ.get("BK_PROJECT")
     if top:
@@ -334,24 +229,25 @@ def main():
     import insights as I
     ingest = argparse.Namespace(no_ingest=False)
     I.ingest_first(ingest)   # la ingesta corre antes de la consulta de una persona, no en el hub (2026-12-02)
-
-    def get(refresh=False):
-        if refresh:
-            scan(st); save(st)
-            I.ingest_first(ingest, quiet=True)   # dentro de curses un aviso por stderr ensuciaría la pantalla
-        return summary_or_cache(st, proj, quiet=refresh)
-    first_summary = [None]
-    if "--json" not in sys.argv:
-        first_summary[0] = get()   # el aviso, si hay, sale antes de abrir curses
-
-    def get_ui(refresh=False):
-        s0, first_summary[0] = first_summary[0], None
-        return s0 if (s0 is not None and not refresh) else get(refresh)
+    try:
+        last = [summary_store(proj)]
+    except Exception as ex:   # sin store no hay números de reserva (#111): el aviso, y no se abre la pantalla
+        print(f"bk stats: no pude leer el store de Insights ({ex}): corré bk insights doctor", file=sys.stderr)
+        sys.exit(1)
     if "--json" in sys.argv:
-        s = get()
+        s = last[0]
         s.pop("per_day")
         print(json.dumps(s, indent=1, default=str))
         return
+
+    def get_ui(refresh=False):
+        if refresh:
+            I.ingest_first(ingest, quiet=True)   # dentro de curses un aviso por stderr ensuciaría la pantalla
+            try:
+                last[0] = summary_store(proj)
+            except Exception:   # la pantalla sigue con lo último que pudo leer
+                pass
+        return last[0]
     curses.wrapper(ui, get_ui, proj)
 
 

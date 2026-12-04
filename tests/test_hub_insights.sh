@@ -186,7 +186,7 @@ t0=$(date +%s)
 OUT=$(hub insights)
 secs=$(( $(date +%s) - t0 ))
 got=$(jq -c '[.summary.events, (.days | length), (.sessions | length), (.models | length)]' <<<"$OUT")
-[ "$got" = "[100000,28,10,3]" ]; tap_check $? "hub insights con 100.000 eventos: los totales, los días, diez sesiones y tres modelos" "got '$got'"
+[ "$got" = "[100000,29,10,3]" ]; tap_check $? "hub insights con 100.000 eventos: los totales, los días, diez sesiones y tres modelos" "got '$got'"
 [ "$secs" -lt 20 ]; tap_check $? "hub insights con 100.000 eventos: responde en menos de 20 s" "tardó $secs s"
 want=$(ins summary --json --no-ingest | norm .); got=$(jq -S -c .summary <<<"$OUT")
 [ "$got" = "$want" ]; tap_check $? "hub insights con 100.000 eventos: el mismo summary que bk insights" "got '$got'"
