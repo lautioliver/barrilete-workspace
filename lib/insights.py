@@ -601,7 +601,8 @@ def cmd_doctor(conn, args):
                           " WHERE e.session_id IS NOT NULL AND l.id IS NULL").fetchone()[0]
     forks = [f for f in (fork_start(p) for (p,) in one("SELECT path FROM codex_reconciliation ORDER BY path")) if f]
     res = {"sources": sources, "harnesses": harnesses, "source_errors": errors, "codex_reconciliation": recon,
-           "unpriced_models": unpriced, "sessions_without_link": nolink, "forks": forks}
+           "unpriced_models": unpriced, "sessions_without_link": nolink, "forks": forks,
+           "prs_in_store": conn.execute("SELECT COUNT(*) FROM pr_outcomes").fetchone()[0]}
     if args.json:
         print(json.dumps(res, ensure_ascii=False))
         return 0

@@ -85,6 +85,18 @@ out=$(js "$(jq -c '.prs = {"merged": 0}' <<<"$FULL")" 'm.insightsModel(d).kpis.s
 [ "$out" = '[["—","sin PRs mergeados con consumo"],["—","sin PRs mergeados con consumo"],["—","sin PRs mergeados con consumo"]]' ]
 tap_check $? "insights: sin PRs mergeados los KPIs por PR dicen que no hay" "got '$out'"
 
+out=$(js "$(jq -c '.prs = {"merged": 0, "in_store": 0}' <<<"$FULL")" 'm.insightsModel(d).kpis[0].detail')
+[ "$out" = '"sin PRs en el store: bk insights efficiency --refresh los trae"' ]
+tap_check $? "insights: con el store sin PRs la pestaña dice cómo traerlos" "got '$out'"
+
+out=$(js "$(jq -c '.prs = {"merged": 0, "in_store": 3}' <<<"$FULL")" 'm.insightsModel(d).kpis[0].detail')
+[ "$out" = '"sin PRs mergeados con consumo"' ]
+tap_check $? "insights: con PRs en el store y ninguno con consumo no manda a traerlos" "got '$out'"
+
+out=$(js "$(jq -c '.days[1].cost_usd = null' <<<"$FULL")" 'm.insightsModel(d).series.points.map((p) => p.value)')
+[ "$out" = '[8,null]' ]
+tap_check $? "insights: un día con tokens y sin tarifa queda null en la serie (el hover dice N/D), no 0" "got '$out'"
+
 out=$(js "$(jq -c '.summary.coverage.attributed_pct = null' <<<"$FULL")" 'm.insightsModel(d).header')
 [ "$out" = '"10 nov – 25 nov · sin tokens"' ]
 tap_check $? "insights: sin tokens la cobertura no inventa un porcentaje" "got '$out'"

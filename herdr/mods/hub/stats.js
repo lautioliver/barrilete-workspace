@@ -84,7 +84,8 @@ function insightsModel(d) {
     cov.attributed_pct == null ? "sin tokens" : `${cov.attributed_pct} % de los tokens atribuidos`,
     ...["project", "provider", "model", "role"].filter((k) => f[k]).map((k) => f[k]),
   ].join(" · ");
-  const noPr = "sin PRs mergeados con consumo";
+  // in_store: cuántos PRs tiene pr_outcomes; 0 es que nadie los trajo de GitHub (distinto de PRs sin consumo atribuido)
+  const noPr = prs.in_store === 0 ? "sin PRs en el store: bk insights efficiency --refresh los trae" : "sin PRs mergeados con consumo";
   const kpis = [
     { label: "Tokens por PR", value: none ? "—" : human(prs.tokens_avg), detail: none ? noPr : plural(prs.merged, "PR mergeado", "PRs mergeados") },
     { label: "Costo por PR", value: none ? "—" : money(prs.cost_avg), detail: none ? noPr : prs.cost_excluded ? `${prs.cost_excluded} sin tarifa, fuera del promedio` : "≈ API" },
@@ -94,7 +95,7 @@ function insightsModel(d) {
   ];
   const days = (Array.isArray(d.days) ? d.days : []).filter((r) => /^\d{4}-\d{2}-\d{2}$/.test(r.period));
   const metric = days.some((r) => r.cost_usd != null) ? "cost" : "tokens";
-  const series = { metric, points: days.map((r) => ({ date: r.period, value: metric === "cost" ? (r.cost_usd ?? 0) : r.tokens })) };
+  const series = { metric, points: days.map((r) => ({ date: r.period, value: metric === "cost" ? r.cost_usd : r.tokens })) };
   const table = (rows, name, detail) => {
     rows = Array.isArray(rows) ? rows : [];
     const max = Math.max(0, ...rows.map((r) => Number(r.tokens) || 0));

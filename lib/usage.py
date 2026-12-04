@@ -7,7 +7,9 @@ message.id (el streaming lo repite en varias líneas). El día es el local. Sin 
 --json (el pie de tmux, el riel, el hub) lee el store sin ingerir.
 
 Uso: usage.py [--json]      (sin flag: tabla para la terminal)
-Sin caché propia (#111): lo que no está en el store no existe. Si el store no se puede leer, --json dice cero.
+Sin caché propia (#111): lo que no está en el store no existe. Si el store no se puede leer (ausente, roto, tomado o de
+otro schema), --json dice tokens y cost_usd null y el motivo en "error" (N/D, ADR-004 decisión 7: nunca 0); sin consumo
+hoy con el store sano es 0 y error null.
 """
 import glob
 import json
@@ -200,7 +202,7 @@ def summarize_rows(rows):
     keys = ("in", "out", "cw5", "cw1h", "cr")
     total = dict.fromkeys(keys, 0)
     by_model, by_project = {}, {}
-    total_cost, unpriced, messages = 0.0, set(), 0
+    total_cost, priced, unpriced, messages = 0.0, 0, set(), 0
     today = datetime.now().strftime("%Y-%m-%d")   # el resumen es de hoy: todo se precia con la tarifa de hoy
     for model, proj, n, u in rows:
         c = cost(model, u, today)
@@ -208,6 +210,7 @@ def summarize_rows(rows):
             unpriced.add(model)
         else:
             total_cost += c
+            priced += 1
         messages += n
         for k in keys:
             total[k] += u[k]
@@ -223,11 +226,16 @@ def summarize_rows(rows):
         # "tokens" = lo que se procesa nuevo: input + output + escritura de cache (sin lecturas de cache)
         "tokens": total["in"] + total["out"] + total["cw5"] + total["cw1h"],
         "breakdown": total,
-        "cost_usd": round(total_cost, 2),
+        # None (N/D): hay filas y ninguna con tarifa; con alguna, el parcial (unpriced_models dice qué falta); sin filas, 0
+        "cost_usd": None if unpriced and not priced else round(total_cost, 2),
         "by_model": by_model,
         "by_project": by_project,
         "unpriced_models": sorted(unpriced),
     }
+
+
+class NoEventsToday(Exception):
+    """El store se leyó bien y no tiene eventos de hoy: sin consumo es cero de verdad (no un KeyError escondido)."""
 
 
 def summarize_store(readonly=False):
@@ -243,7 +251,7 @@ def summarize_store(readonly=False):
     finally:
         conn.close()
     if readonly and not groups:
-        raise LookupError("el store no tiene eventos de hoy")
+        raise NoEventsToday("el store no tiene eventos de hoy")
     by = {}
     for (_day, model, proj), g in groups.items():   # un solo día: se junta por (modelo, proyecto)
         row = by.setdefault((model, proj), dict.fromkeys(("n", "in", "out", "cw5", "cw1h", "cr"), 0))
@@ -271,15 +279,19 @@ def main():
         import prices
         prices.READ_TIMEOUT = 0.5   # el pie no espera un store tomado: ni para los tokens ni para las tarifas
         try:
-            s = summarize_store(readonly=True)
-        except Exception:   # sin store, vacío, tomado, de otro schema o roto: sin cuentas de reserva, hoy es cero
-            s = summarize_rows([])
+            s = {**summarize_store(readonly=True), "error": None}
+        except NoEventsToday:   # el store se leyó y no tiene eventos de hoy: sin consumo es cero de verdad
+            s = {**summarize_rows([]), "error": None}
+        except Exception as e:   # sin store, tomado, de otro schema o roto: sin cuentas de reserva, no se sabe (N/D)
+            s = {"date": date.today().isoformat(), "tokens": None, "messages": None, "breakdown": None, "cost_usd": None,
+                 "by_model": {}, "by_project": {}, "unpriced_models": [], "error": str(e) or type(e).__name__}
         json.dump(s, sys.stdout)
         return
     s = summarize_store()
 
     b = s["breakdown"]
-    print(f"Hoy ({s['date']}): {human(s['tokens'])} tokens · ${s['cost_usd']:.2f} ≈ API "
+    cost = "N/D" if s["cost_usd"] is None else f"${s['cost_usd']:.2f}"
+    print(f"Hoy ({s['date']}): {human(s['tokens'])} tokens · {cost} ≈ API "
           f"({s['messages']} respuestas)")
     print(f"  input {human(b['in'])} · output {human(b['out'])} · cache escrito "
           f"{human(b['cw5'] + b['cw1h'])} · cache leído {human(b['cr'])}")

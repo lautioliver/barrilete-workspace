@@ -122,6 +122,8 @@ got=$(jq -c '(.sessions // []) | map(select(.key == "uuuuuuuu-U")) | .[0] | .rol
 # ---- KPIs por PR mergeado ----
 got=$(ins efficiency --unit pr --json --no-ingest | jq -c '.accepted.n')
 [ "$got" = "2" ]; tap_check $? "efficiency: dos PRs mergeados en el store de la prueba" "got '$got'"
+got=$(jq -c '.prs.in_store' <<<"$OUT")
+[ "$got" = "2" ]; tap_check $? "hub insights: prs.in_store cuenta los PRs de pr_outcomes" "got '$got'"
 got=$(jq -c '.prs | [.merged, .tokens_avg, .cost_avg, .rounds_avg]' <<<"$OUT")
 [ "$got" = "[2,1125000,4.5,1.5]" ]; tap_check $? "hub insights: por PR mergeado, tokens, costo y rondas promedio (los de bk insights efficiency)" "got '$got'"
 want=$(ins efficiency --unit pr --json --no-ingest | jq -c '[.prs[] | select(.state == "MERGED") | .tokens] | add / length')
@@ -147,6 +149,8 @@ got=$(jq -c '[.state, .summary.events, .days, .models, .sessions, .prs.merged, .
 [ "$got" = '["empty",0,[],[],[],0,{"first":null,"last":null}]' ]; tap_check $? "hub insights sin datos: estado empty y todo vacío" "got '$got'"
 got=$(jq -c '.summary.cost_usd' <<<"$OUT")
 [ "$got" = "0.0" ] || [ "$got" = "0" ]; tap_check $? "hub insights sin datos: el costo es cero, no N/D" "got '$got'"
+got=$(jq -c '.prs.in_store' <<<"$OUT")
+[ "$got" = "0" ]; tap_check $? "hub insights sin PRs en el store: prs.in_store es 0" "got '$got'"
 
 # ---- se guarda 60 s y --fresh vuelve a contar ----
 scen c
