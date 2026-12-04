@@ -2269,7 +2269,7 @@ case "${1:-}" in
   _footer)     tmux_only _footer "bk tokens"; ws_footer "${2:-}" ;;
   _model)      tmux_only _model "la pestaña del chat"; ws_model "${2:-}" ;;
   _style)      tmux_only _style "los temas de Herdr"; WS_SESSION="${2:?}"; ws_style ;;
-  stats)       exec python3 "$WS/lib/stats.py" ;;
+  stats)       shift; exec python3 "$WS/lib/stats.py" "$@" ;;
   metrics)     shift; exec python3 "$WS/lib/insights.py" efficiency --unit pr "$@" ;;
   insights)    shift; exec python3 "$WS/lib/insights.py" "$@" ;;
   bot)         exec python3 "$WS/lib/ghapp.py" check ;;
