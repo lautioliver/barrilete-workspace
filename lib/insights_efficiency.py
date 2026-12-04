@@ -9,7 +9,8 @@ mismas funciones (lib/metrics.py, lib/deviations.py):
   lecciones PRs empezados antes y después de aceptar cada lección (vault agents/lessons)
 
 Los PRs salen de pr_outcomes, la misma tabla y la misma unidad (I.pr_unit_key) que `bk insights compare`; `--refresh` y `--repo`
-significan lo mismo en las dos (lib/insights.py). Ya no se lee ni se escribe la caché de gh de lib/metrics.py.
+significan lo mismo en las dos (lib/insights.py: I.resolve_repo_project). Un PR sin `Closes #N` se une al issue N de su rama
+(metrics.BRANCH): lo resuelve `--refresh` al guardarlo en pr_outcomes.issue. Ya no se lee ni se escribe la caché de gh de lib/metrics.py.
 
 La unidad es el PR (decisión 5): un issue con varios PRs es una sola fila, la del último PR mergeado (o, sin ninguno, el último),
 que suma las sesiones, las reviews y los desvíos de todos; los PRs cerrados sin merge del issue son retrabajo (`rework_prs`,
@@ -81,12 +82,12 @@ def money(xs):
     return round(float(sum(x["t"].cost for x in xs)), 2)
 
 
-def load_prs(conn, args, I, memo):
+def load_prs(conn, args, I, repo_project):
     """Los PRs de pr_outcomes por proyecto, con --repo aplicado: la misma fuente y la misma unidad que bk insights compare."""
     out = defaultdict(list)
     q = "SELECT project, pr, issue, state, merged_at, title, created_at, reviews, blockers FROM pr_outcomes ORDER BY project, pr"
     for project, n, issue, state, merged, title, created, reviews, blockers in conn.execute(q):
-        if args.repo and not I.repo_match(project, args.repo, memo):
+        if repo_project and project != repo_project:
             continue
         if args.project and I.base_project(args.project) != project:
             continue
@@ -101,13 +102,13 @@ def load_prs(conn, args, I, memo):
 
 def build(conn, args, I):
     """(filas por PR, efecto de las lecciones, cobertura)."""
-    memo = {}
-    entries = load_entries(conn, args, I)
+    # --repo se resuelve a un proyecto con la misma función que compare (error de uso si choca con --project, o si es ambiguo)
+    repo_project = I.resolve_repo_project(conn, args) if args.repo else None
+    in_repo = lambda project: repo_project is None or I.base_project(project) == repo_project   # noqa: E731
+    entries = [x for x in load_entries(conn, args, I) if in_repo(x["project"])]
     events = M.load_events()
-    if args.repo:
-        entries = [x for x in entries if I.repo_match(x["project"], args.repo, memo)]
-    prs_of = load_prs(conn, args, I, memo)
-    contract = contract_events(events, lambda project: not args.repo or I.repo_match(project, args.repo, memo))
+    prs_of = load_prs(conn, args, I, repo_project)
+    contract = contract_events(events, in_repo)
     by_project = defaultdict(list)
     no_pr, unattributed = [], []
     for x in entries:

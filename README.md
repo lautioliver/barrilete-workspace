@@ -728,10 +728,11 @@ Dos opciones con el mismo sentido en las dos consultas:
   Orca, y si ninguno lo tiene, el de la carpeta actual. Si `gh` falla en un repo, avisa y consulta lo que hay. Sin `--refresh` no se usa
   la red: los PRs son los que estén en el store (nunca expiran solos).
 - `--repo R`: solo los PRs y las sesiones de ese repo. `R` es el nombre del repo de GitHub, su `owner/repo` o el de la carpeta del
-  proyecto (en `compare` equivale a `--project` con el proyecto de ese repo; con `--refresh`, `--project` es el nombre con que se
-  guardan sus PRs). El proyecto de una sesión (`repo#n` o `repo`) tiene que llamarse como el del PR guardado.
+  proyecto (se resuelve igual en las dos consultas, con `resolve_repo_project`: equivale a `--project` con el proyecto de ese repo, y un
+  `owner/repo` sin carpeta local es el proyecto `repo`; con `--refresh`, `--project` es el nombre con que se guardan sus PRs; sin él,
+  `--repo` y `--project` que piden proyectos distintos son un error de uso, y un `--repo` que empieza con `-` también). El proyecto de una sesión (`repo#n` o `repo`) tiene que llamarse como el del PR guardado.
 
-Los PRs que no cierran su issue (sin `Closes #n`) son su propia unidad: ya no se unen al issue por el nombre de la rama, como hacía `efficiency` con `gh`; las sesiones atadas a ese issue quedan como atribuidas sin PR. Tras actualizar, el store tiene que traer los PRs con `--refresh` (sin él `efficiency` no usa la red y avisa por stderr si no hay).
+Un PR sin `Closes #n` se une al issue `N` de su rama si se llama `claude/N-…`, `feat/N-…` o similar (el respaldo; `--refresh` lo guarda en `pr_outcomes.issue`, así las dos consultas leen la misma unidad); sin rama de issue es su propia unidad. Tras actualizar, el store tiene que traer los PRs con `--refresh` (sin él `efficiency` no usa la red y avisa por stderr si no hay).
 
 Un store anterior a la migración 7 guarda los PRs sin título ni reviews: `efficiency` avisa y los completa con `--refresh`.
 

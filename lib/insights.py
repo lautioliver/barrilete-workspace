@@ -917,7 +917,9 @@ def repo_match(project, repo, memo):
     if bp == repo:
         return True
     slug = slug_for_project(bp, memo)
-    return slug is not None and repo in (slug, slug.split("/")[1])
+    if slug is None:   # sin carpeta local: un OWNER/REPO se guarda como el proyecto REPO (lo mismo que hace --refresh)
+        return "/" in repo and bp == repo.split("/")[-1]
+    return repo in (slug, slug.split("/")[1])
 
 
 def store_projects(conn):
@@ -967,11 +969,12 @@ def refresh_targets(conn, args):
 def refresh_prs(conn, args):
     """Trae de gh los PRs (mergeados, cerrados sin merge y abiertos) de cada repo y los guarda en pr_outcomes con su título,
     sus reviews y los bloqueantes de cada una. Si gh falla en un repo, avisa y sigue con lo que ya está en el store."""
+    import metrics
     from deviations import review_blockers
     for project, repo in refresh_targets(conn, args):
         try:
             r = subprocess.run(["gh", "pr", "list", "--repo", repo, "--state", "all", "--limit", "1000",
-                                "--json", "number,title,state,createdAt,mergedAt,closingIssuesReferences,reviews"],
+                                "--json", "number,title,state,createdAt,mergedAt,closingIssuesReferences,headRefName,reviews"],
                                capture_output=True, text=True, timeout=120)
             if r.returncode:
                 raise RuntimeError(f"gh salió con {r.returncode}")
@@ -984,6 +987,9 @@ def refresh_prs(conn, args):
                 if not state or (state == "merged" and not p.get("mergedAt")):
                     continue
                 refs = [i["number"] for i in p.get("closingIssuesReferences") or [] if isinstance(i, dict) and isinstance(i.get("number"), int)]
+                if not refs:   # sin Closes #N: el issue es el N de su rama (claude/N-…, feat/N-…), así compare y efficiency leen la misma unidad
+                    m = metrics.BRANCH.match(str(p.get("headRefName") or ""))
+                    refs = [int(m.group(1))] if m else []
                 # una entrada por review publicada (ronda), en orden; null = el cuerpo no habla de bloqueantes
                 reviews = [x for x in p.get("reviews") or [] if x.get("state") != "PENDING"]
                 rows.append((project, int(p["number"]), refs[0] if refs else None, state,
@@ -1072,6 +1078,8 @@ def main(argv):
     args = build_parser().parse_args(argv)
     if args.cmd not in ("doctor", "mark", "marks", "compare") and args.since and args.until and args.since > args.until:
         Parser().error("--since es posterior a --until")
+    if args.cmd in ("compare", "efficiency") and args.repo is not None and (args.repo.startswith("-") or not args.repo):
+        Parser().error("--repo es el nombre de un repo (o OWNER/REPO) y no empieza con «-»")   # llega a `gh --repo`: nunca una opción
     if args.cmd == "compare":
         check_compare(args)
         if args.from_export:
