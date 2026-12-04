@@ -17,7 +17,7 @@ for b in app hc; do
   n=$([ $b = app ] && echo herdr-app || echo hc)
   printf '#!/bin/sh\nexec python3 "%s/herdr_fake.py" %s "$@"\n' "$HERE" "$b" >"$TMP/fake/$n"
 done
-for b in tmux gh open; do printf '#!/bin/sh\nexit 1\n' >"$TMP/fake/$b"; done
+for b in tmux gh open security; do printf '#!/bin/sh\nexit 1\n' >"$TMP/fake/$b"; done
 # claude y codex falsos: auth status dice el mail según la carpeta de la cuenta
 printf '#!/bin/sh\n[ "$1 $2" = "auth status" ] || exit 0\nd=${CLAUDE_CONFIG_DIR:-$HOME/.claude}\n[ -f "$d/logged" ] && echo "{\\"loggedIn\\": true, \\"email\\": \\"$(cat "$d/logged")\\"}" || echo "{\\"loggedIn\\": false}"\n' >"$TMP/fake/claude"
 printf '#!/bin/sh\n[ "$1 $2" = "login status" ] && { echo "Not logged in"; exit 1; }\nexit 0\n' >"$TMP/fake/codex"

@@ -480,6 +480,18 @@ las mismas (`/resume` y `alt+s` ven todas).
 - **La de toda la máquina** queda en `~/.local/state/bk/accounts/.global.json`, por IA. Gana la más específica:
   `--account X` > la del pane > la de la sesión de tmux o del espacio (`bk account use` sin `--global`) > la global > la
   de siempre. Con tmux, `--global` también borra la de cada sesión.
+- **Claude cambia al instante** (macOS, con el llavero): Claude Code lee sus credenciales del llavero cada vez que las
+  necesita, así que `--global` no le da a Claude una carpeta aparte: pone el token de la cuenta elegida en la entrada de
+  `~/.claude` («Claude Code-credentials») y su `oauthAccount` en `~/.claude.json` (el resto de ese archivo no se toca).
+  Los Claude abiertos con `~/.claude` siguen con la cuenta nueva sin relanzarse, en la misma conversación; los chats
+  nuevos salen con `~/.claude`, y `--account` con la cuenta que está ahí también. Antes de sacar la que estaba, guarda
+  de vuelta su token (Claude lo renueva mientras corre) en su entrada del llavero; la de siempre, en
+  `bk-cuenta-default-claude` y `~/.local/state/bk/accounts/.default-claude.json`. Cuál está en `~/.claude` queda en
+  `.live.json` (`bk account`/`accounts.py live claude`). Una cuenta sin sesión no se pone (falla sin tocar nada); si en
+  `~/.claude` hay otra cuenta que la anotada (un `/login` a mano), no la guarda encima y avisa. Desde el panel, un chat
+  que se lanzó antes con carpeta propia se relanza una vez hacia `~/.claude`; desde ahí cambia solo. `bk account login
+  default` vuelve antes a la de siempre; el login de la que está en `~/.claude` la recarga ahí. Codex sigue relanzando,
+  y sin llavero (`security` no anda) todo queda como antes, una carpeta por cuenta.
 
 ## La misma versión en cada máquina (`bk machines sync`)
 Con Herdr y más de una máquina (`hc machine ls`), `bk machines sync` deja en cada máquina conectada el mismo commit

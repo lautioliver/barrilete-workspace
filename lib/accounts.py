@@ -17,8 +17,15 @@ La cuenta "default" es la de siempre (~/.claude, ~/.codex) y no tiene carpeta.
   accounts.py space-use <espacio> <nombre> [prov]  en Herdr: elegirla para ese espacio (default: volver a la de siempre)
   accounts.py global <claude|codex>                la cuenta de toda la máquina (vacío: la de siempre)
   accounts.py global-use <nombre> [prov]           elegirla para toda la máquina (el panel Cuentas, como Orca): borra
-                                                   la que había elegido cada espacio para esa IA
+                                                   la que había elegido cada espacio para esa IA. Claude, con el llavero
+                                                   de macOS: pone sus credenciales en ~/.claude y los Claude abiertos
+                                                   cambian al instante (ver swap_claude)
+  accounts.py live <claude|codex>                  la cuenta que está hoy en ~/.claude (default: la de siempre)
+  accounts.py live-reload                          vuelve a poner en ~/.claude el token de la que está ahí (después
+                                                   de rehacer su login)
 """
+import getpass
+import hashlib
 import json
 import os
 import re
@@ -47,6 +54,13 @@ NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,30}$")
 SPACES = os.path.join(ROOT, ".espacios.json")
 # La cuenta de toda la máquina, por IA (bk account use --global): la usa lo que no eligió otra
 GLOBAL = os.path.join(ROOT, ".global.json")
+# Cambio al instante (Claude, como Orca): cuál cuenta está hoy en ~/.claude, y dónde queda guardada la de siempre
+# mientras otra ocupa su lugar (su token en el llavero, su oauthAccount en un JSON)
+LIVE = os.path.join(ROOT, ".live.json")
+DEFAULT_SLOT = "bk-cuenta-default-claude"
+DEFAULT_JSON = os.path.join(ROOT, ".default-claude.json")
+# La entrada del llavero de Claude Code: sin CLAUDE_CONFIG_DIR, esta; con una carpeta, con sufijo sha256(carpeta)[:8]
+KC_SERVICE = "Claude Code-credentials"
 
 
 def die(msg):
@@ -78,7 +92,8 @@ def email(name, prov=None):
         return codex_email(os.path.join(d or MAIN["codex"], "auth.json"))
     if prov != "claude":
         return None
-    f = os.path.join(d, ".claude.json") if d else (os.environ.get("BK_CLAUDE_JSON") or os.path.join(HOME, ".claude.json"))
+    # Si otra cuenta ocupa ~/.claude (cambio al instante), la de siempre quedó guardada aparte
+    f = os.path.join(d, ".claude.json") if d else (DEFAULT_JSON if live_of("claude") != "default" else main_claude_json())
     try:
         with open(f, encoding="utf-8") as fh:
             acct = json.load(fh).get("oauthAccount") or {}
@@ -199,6 +214,10 @@ def listing(as_json, sp=""):
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=8) as ex:
         got = list(ex.map(lambda r: status(r["provider"], None if r["name"] == "default" else r["dir"]), rows))
+    if live_of("claude") != "default":
+        # ~/.claude tiene otra cuenta: la de siempre está guardada aparte (su sesión, la que se guardó)
+        e = json_email(read_json(DEFAULT_JSON))
+        got[0] = (bool(e), e or "")
     mine = spaces().get(sp, {}) if sp else {}
     mine = mine if isinstance(mine, dict) else {}
     using = {p: (mine.get(p) if mine.get(p) and provider(mine.get(p)) == p else global_of(p) or "default") for p in VAR}
@@ -281,6 +300,8 @@ def global_use(name, only=""):
         if not prov:
             die(f"no existe la cuenta {name} (bk account)")
         provs = [prov]
+    if "claude" in provs and kc_ok():
+        swap_claude(name)
     g = globals_()
     for p in provs:
         if name == "default":
@@ -297,6 +318,148 @@ def global_use(name, only=""):
             d.pop(sp)
     if os.path.exists(SPACES):
         save_json(SPACES, d)
+
+
+# ---------- cambio al instante (Claude) ----------
+# Claude Code lee sus credenciales del llavero cada vez que las necesita: si cambia la entrada de ~/.claude, un Claude
+# abierto sigue con la cuenta nueva sin relanzarse (misma conversación). Por eso la cuenta global de Claude no es una
+# carpeta aparte: se copian su token y su oauthAccount a ~/.claude, y la que estaba se guarda de vuelta en su lugar
+# (Claude renueva el token mientras corre: el guardado es el bueno). Sin llavero (otra máquina), como antes.
+
+def kc_user():
+    return os.environ.get("USER") or getpass.getuser()
+
+
+def kc_ok():
+    try:
+        return subprocess.run(["security", "list-keychains"], capture_output=True, timeout=10).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def kc_get(svc):
+    try:
+        r = subprocess.run(["security", "find-generic-password", "-a", kc_user(), "-s", svc, "-w"],
+                           capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    v = r.stdout.rstrip("\n")
+    return v if r.returncode == 0 and v else None
+
+
+def kc_set(svc, value):
+    try:
+        r = subprocess.run(["security", "add-generic-password", "-U", "-a", kc_user(), "-s", svc, "-w", value],
+                           capture_output=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        r = None
+    if r is None or r.returncode != 0:
+        die(f"no pude escribir en el llavero ({svc})")
+
+
+def kc_slot(name):
+    """La entrada del llavero donde vive el token de esa cuenta cuando no está en ~/.claude."""
+    if name == "default":
+        return DEFAULT_SLOT
+    return f"{KC_SERVICE}-{hashlib.sha256(path(name).encode()).hexdigest()[:8]}"
+
+
+def main_claude_json():
+    return os.environ.get("BK_CLAUDE_JSON") or os.path.join(HOME, ".claude.json")
+
+
+def acct_json(name):
+    """El JSON donde vive el oauthAccount de esa cuenta cuando no está en ~/.claude."""
+    return DEFAULT_JSON if name == "default" else os.path.join(path(name), ".claude.json")
+
+
+def read_json(f):
+    try:
+        with open(f, encoding="utf-8") as fh:
+            d = json.load(fh)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_json(f, d):
+    """Como save_json, pero en cualquier carpeta y sin abrirle permisos (~/.claude.json, el de una cuenta: 0600)."""
+    tmp = f"{f}.bk{os.getpid()}"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump(d, fh, indent=2, ensure_ascii=False)
+    os.replace(tmp, f)
+
+
+def json_email(d):
+    a = d.get("oauthAccount")
+    e = a.get("emailAddress") if isinstance(a, dict) else None
+    return e.strip() if isinstance(e, str) and "@" in e else None
+
+
+def live_of(prov):
+    name = read_json(LIVE).get(prov, "")
+    return name if isinstance(name, str) and name and (name == "default" or provider(name) == prov) else "default"
+
+
+def set_live(prov, name):
+    d = read_json(LIVE)
+    if name == "default":
+        d.pop(prov, None)
+    else:
+        d[prov] = name
+    save_json(LIVE, d)
+
+
+def swap_claude(new):
+    """Pone la cuenta new en ~/.claude (llavero + oauthAccount de ~/.claude.json), guardando antes la que estaba."""
+    cur = live_of("claude")
+    if new == cur:
+        return
+    # Primero lo nuevo: sin sesión, falla sin tocar nada
+    tok = kc_get(kc_slot(new))
+    if not tok:
+        die(f"la cuenta {new} no tiene sesión iniciada: bk account login {new}" + (" claude" if new == "default" else ""))
+    new_acct = read_json(acct_json(new)).get("oauthAccount")
+    main_json = main_claude_json()
+    live = read_json(main_json)
+    # Guardar la que sale, salvo que en ~/.claude haya otra (un /login a mano): no se pisa la guardada
+    want, got = json_email(read_json(acct_json(cur))), json_email(live)
+    if want and got and want != got:
+        print(f"bk account: en ~/.claude había {got}, no {want} (la cuenta {cur}): no la guardo en {cur}", file=sys.stderr)
+    else:
+        old = kc_get(KC_SERVICE)
+        if old:
+            kc_set(kc_slot(cur), old)
+        if isinstance(live.get("oauthAccount"), dict):
+            saved = read_json(acct_json(cur))
+            saved["oauthAccount"] = live["oauthAccount"]
+            if cur == "default":
+                os.makedirs(ROOT, exist_ok=True)
+            write_json(acct_json(cur), saved)
+    kc_set(KC_SERVICE, tok)
+    if isinstance(new_acct, dict):
+        live["oauthAccount"] = new_acct
+    else:
+        live.pop("oauthAccount", None)
+    write_json(main_json, live)
+    set_live("claude", new)
+
+
+def live_reload():
+    """Después de rehacer el login de la cuenta que está en ~/.claude (lo escribe en su carpeta): traerlo."""
+    cur = live_of("claude")
+    if cur == "default" or not kc_ok():
+        return
+    tok = kc_get(kc_slot(cur))
+    if not tok:
+        die(f"la cuenta {cur} no tiene sesión iniciada")
+    kc_set(KC_SERVICE, tok)
+    acct = read_json(acct_json(cur)).get("oauthAccount")
+    if isinstance(acct, dict):
+        live = read_json(main_claude_json())
+        live["oauthAccount"] = acct
+        write_json(main_claude_json(), live)
 
 
 def main(argv):
@@ -321,6 +484,10 @@ def main(argv):
         space_use(argv[1], argv[2], argv[3] if len(argv) == 4 else "")
     elif cmd == "global" and len(argv) == 2 and argv[1] in VAR:
         print(global_of(argv[1]))
+    elif cmd == "live" and len(argv) == 2 and argv[1] in VAR:
+        print(live_of(argv[1]))
+    elif cmd == "live-reload" and len(argv) == 1:
+        live_reload()
     elif cmd == "global-use" and len(argv) in (2, 3) and (len(argv) == 2 or argv[2] in VAR):
         global_use(argv[1], argv[2] if len(argv) == 3 else "")
     else:

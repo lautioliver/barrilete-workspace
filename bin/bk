@@ -314,9 +314,9 @@ account_of() {
   local prov="$1" v="" s
   if [ -n "${BK_ACCOUNT:-}" ]; then
     [ "$BK_ACCOUNT" = default ] && return 0
-    [ "$(python3 "$ACCOUNTS" provider "$BK_ACCOUNT")" = "$prov" ] && { printf '%s' "$BK_ACCOUNT"; return; }
+    [ "$(python3 "$ACCOUNTS" provider "$BK_ACCOUNT")" = "$prov" ] && v="$BK_ACCOUNT"
   fi
-  eval "v=\${BK_ACCOUNT_$(upper "$prov"):-}"
+  [ -n "$v" ] || eval "v=\${BK_ACCOUNT_$(upper "$prov"):-}"
   if [ -z "$v" ] && [ "$BACKEND" = herdr ]; then
     v=$(python3 "$ACCOUNTS" space "$(project_of "$PWD")" "$prov")
   elif [ -z "$v" ]; then
@@ -324,6 +324,8 @@ account_of() {
     [ -z "$s" ] || v=$(tmux show-options -qv -t "$s" "@bk_account_$prov" 2>/dev/null || true)
   fi
   [ -n "$v" ] || v=$(python3 "$ACCOUNTS" global "$prov")
+  # La que está en ~/.claude (cambio al instante, bk account use --global): va sin carpeta propia, así cambia sola
+  [ "$prov" != claude ] || [ -z "$v" ] || [ "$v" = default ] || [ "$(python3 "$ACCOUNTS" live claude)" != "$v" ] || v=""
   [ "$v" = default ] || printf '%s' "$v"
 }
 
@@ -393,7 +395,9 @@ uso: bk account [--json]              las cuentas (● con sesión iniciada) y l
                                        --relaunch --terminal tX (Herdr): ese chat de Claude, en su lugar
      bk account use <nombre> --global [--relaunch --terminal tX]   para toda la máquina, en cualquier
                                        espacio (como Orca; es lo que hace un clic en el panel Cuentas).
-                                       Con --terminal relanza ese chat si es de esa IA (Claude o Codex)
+                                       Claude (macOS) cambia al instante: su login pasa a ~/.claude y
+                                       los Claude abiertos siguen con ella sin relanzarse. Con --terminal
+                                       relanza ese chat si es de Codex (o un Claude con carpeta propia)
      bk account use default [claude|codex]   volver a la de siempre
      bk run|fix|review|plan|orchestrate … --account <nombre>   solo para ese lanzamiento
 EOF
@@ -408,7 +412,10 @@ account_login() {
   # otra cuenta (bk account use) deja en el entorno de las shells nuevas y haría el login de esa otra.
   if [ "$name" = default ]; then
     case "${2:-claude}" in
-      claude) env -u CLAUDE_CONFIG_DIR -u BK_ACCOUNT_CLAUDE claude auth login ;;
+      # Si otra cuenta ocupa ~/.claude (cambio al instante), primero vuelve la de siempre: el login escribe ahí
+      claude) [ "$(python3 "$ACCOUNTS" live claude)" = default ] || python3 "$ACCOUNTS" global-use default claude 2>/dev/null \
+                || info "no pude volver a la de siempre: el login va igual a ~/.claude"
+              env -u CLAUDE_CONFIG_DIR -u BK_ACCOUNT_CLAUDE claude auth login ;;
       codex)  command -v codex >/dev/null || die "Codex CLI no está instalado"
               env -u CODEX_HOME -u BK_ACCOUNT_CODEX codex login ;;
       *)      die "bk account login default [claude|codex]" ;;
@@ -419,7 +426,9 @@ account_login() {
   [ -n "$prov" ] || die "no existe la cuenta $name (bk account)"
   kv=$(python3 "$ACCOUNTS" env "$name")
   case "$prov" in
-    claude) env "$kv" claude auth login ;;
+    # Si es la que está en ~/.claude (cambio al instante), el login nuevo se lleva ahí
+    claude) env "$kv" claude auth login || exit 1
+            [ "$(python3 "$ACCOUNTS" live claude)" != "$name" ] || python3 "$ACCOUNTS" live-reload ;;
     codex)  command -v codex >/dev/null || die "Codex CLI no está instalado"
             env "$kv" codex login ;;
   esac
@@ -462,13 +471,29 @@ account_use() {
       done < <(tmux list-sessions -F '#S' 2>/dev/null || true)
     fi
     info "toda la máquina usa la cuenta $name ($(IFS=,; echo "${provs[*]}")): los chats y agentes que lances corren con ella"
+    # Claude con el llavero: la cuenta quedó en ~/.claude y los chats que van con ~/.claude ya cambiaron
+    local instant=0
+    [[ " ${provs[*]} " == *" claude "* ]] && [ "$(python3 "$ACCOUNTS" live claude)" = "$name" ] && instant=1
+    [ "$instant" = 0 ] || info "los chats de Claude que van con ~/.claude cambiaron al instante, sin relanzarse"
     if [ "$relaunch" = 1 ] && [ -n "$term" ] && [ "$BACKEND" = herdr ]; then
-      for p in "${provs[@]}"; do hd_relaunch "$term" "$name" "$p" || true; done
+      for p in "${provs[@]}"; do
+        if [ "$p" = claude ] && [ "$instant" = 1 ]; then
+          # Uno con carpeta propia (lanzado antes con otra cuenta): se relanza una vez hacia ~/.claude
+          if [ -n "$(hd_hc get "$term" --json 2>/dev/null | jq -r '.labels["bk.account"] // ""')" ]; then
+            hd_relaunch "$term" default claude || true
+          else
+            info "el chat de $term cambió al instante"
+          fi
+        else
+          hd_relaunch "$term" "$name" "$p" || true
+        fi
+      done
     elif [ "$relaunch" = 1 ] && [ "$BACKEND" = tmux ]; then
       s=$(caller_session)
       [[ -z "$s" || " ${provs[*]} " != *" claude "* ]] || relaunch_chat "$s"
-    else
-      info "los chats abiertos siguen con la anterior hasta relanzarlos"
+    elif [ "$instant" = 0 ] || [ "${#provs[@]}" -gt 1 ]; then
+      if [ "$instant" = 1 ]; then info "los chats de Claude con carpeta propia y los de Codex siguen con la anterior hasta relanzarlos"
+      else info "los chats abiertos siguen con la anterior hasta relanzarlos"; fi
     fi
     return 0
   fi

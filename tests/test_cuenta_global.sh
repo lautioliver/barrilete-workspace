@@ -16,7 +16,7 @@ for b in app hc; do
   n=$([ $b = app ] && echo herdr-app || echo hc)
   printf '#!/bin/sh\nexec python3 "%s/herdr_fake.py" %s "$@"\n' "$HERE" "$b" >"$TMP/fake/$n"
 done
-for b in tmux gh open pgrep; do printf '#!/bin/sh\nexit 1\n' >"$TMP/fake/$b"; done
+for b in tmux gh open pgrep security; do printf '#!/bin/sh\nexit 1\n' >"$TMP/fake/$b"; done
 printf '#!/bin/sh\n[ "$1 $2" = "auth status" ] && echo "{\\"loggedIn\\": true}"\nexit 0\n' >"$TMP/fake/claude"
 printf '#!/bin/sh\n[ "$1 $2" = "login status" ] && { echo "Logged in"; exit 0; }\nexit 0\n' >"$TMP/fake/codex"
 # lsof falso: el Codex de pid 4242 tiene abierto el registro de su sesión
