@@ -38,6 +38,11 @@ function day(date) {
   return m && d ? `${d} ${MES[m - 1] ?? ""}` : String(date ?? "");
 }
 
+// (stubs del commit en rojo)
+function insightsModel() { return {}; }
+function step(sel) { return sel; }
+function nextSection(i) { return i; }
+
 const sum = (list, field) => list.reduce((n, x) => n + (Number(x[field]) || 0), 0);
 // null si ninguno tiene costo (N/D)
 const sumCost = (list) => (list.every((x) => x.cost == null) ? null : sum(list, "cost"));

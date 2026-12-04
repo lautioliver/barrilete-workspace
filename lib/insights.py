@@ -125,7 +125,7 @@ def build_parser():
     t = sub.add_parser("trend", parents=[common, filt], add_help=False)
     t.add_argument("--group-by", choices=("day", "week"), default="day", dest="group_by")
     b = sub.add_parser("breakdown", parents=[common, filt], add_help=False)
-    b.add_argument("--by", choices=("model", "provider", "role", "project"), required=True)
+    b.add_argument("--by", choices=("model", "provider", "role", "project", "session"), required=True)
     x = sub.add_parser("export", parents=[common, filt], add_help=False)
     x.add_argument("--format", choices=("json", "csv"), default="json")
     x.add_argument("--table", choices=("events", "links", "marks", "pr_outcomes"))
@@ -441,8 +441,8 @@ def cmd_trend(conn, args):
     return 0
 
 
-KEYS = {"model": "e.model", "provider": "e.provider", "role": "l.role", "project": "e.project"}
-MISSING = {"model": UNKNOWN, "provider": UNKNOWN, "role": UNATTRIBUTED, "project": UNKNOWN}
+KEYS = {"model": "e.model", "provider": "e.provider", "role": "l.role", "project": "e.project", "session": "e.session_id"}
+MISSING = {"model": UNKNOWN, "provider": UNKNOWN, "role": UNATTRIBUTED, "project": UNKNOWN, "session": UNKNOWN}
 
 
 def cmd_breakdown(conn, args):

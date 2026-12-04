@@ -301,6 +301,57 @@ tap_run out 0 python3 "$TMP/err.py" usage.py
 tap_run out 0 python3 "$TMP/err.py" stats.py --json
 [ "${out%%|*}" = "ok" ]; tap_check $? "bk stats --json no avisa que la ingesta falló con un store sano" "got '$out'"
 
+# ---- #111: las cachés propias ya no se escriben y sin store no hay números de reserva ----
+scen n1
+tap_run out 0 python3 "$TMP/tr.py"
+tap_run out 0 python3 "$ROOT/lib/usage.py"
+r=0; [ ! -e "$HOME/.cache/barrilete/usage-$TODAY.json" ] || r=1
+tap_check $r "bk tokens ya no escribe usage-<fecha>.json"
+tap_run out 0 python3 "$ROOT/lib/usage.py" --json
+r=0; [ ! -e "$HOME/.cache/barrilete/usage-$TODAY.json" ] || r=1
+tap_check $r "el pie (bk tokens --json) ya no escribe usage-<fecha>.json"
+scen n2
+tap_run out 0 python3 "$TMP/tr.py"
+tap_run out 0 python3 "$ROOT/lib/stats.py" --json
+r=0; [ ! -e "$HOME/.cache/barrilete/stats.json" ] || r=1
+tap_check $r "bk stats ya no escribe stats.json"
+scen n3
+tap_run out 0 python3 "$TMP/tr.py"
+tap_run out 0 python3 -c "import sys; sys.path.insert(0, '$ROOT/lib'); import insights_store as S; S.connect().close()"
+J usage.py tokens -- --json
+[ "$out" = "0" ]; tap_check $? "el pie con el store vacío dice cero: ya no escanea los transcripts" "got '$out'"
+scen n4
+tap_run out 0 python3 "$TMP/tr.py"
+J usage.py tokens -- --json
+[ "$out" = "0" ]; tap_check $? "el pie con el store ausente dice cero" "got '$out'"
+r=0; [ ! -e "$XDG_STATE_HOME/bk/insights" ] || r=1
+tap_check $r "el pie con el store ausente no crea el store"
+scen n5
+tap_run out 0 python3 "$TMP/tr.py"
+mkdir -p "$XDG_STATE_HOME/bk/insights"; echo "esto no es sqlite" >"$XDG_STATE_HOME/bk/insights/usage.db"
+J usage.py tokens -- --json
+[ "$out" = "0" ]; tap_check $? "el pie con el store roto dice cero" "got '$out'"
+scen n6
+tap_run out 0 python3 "$TMP/tr.py"
+tap_run out 0 python3 "$TMP/st.py"
+tap_run out 0 python3 -c "
+import os, sqlite3
+sqlite3.connect(os.path.join(os.environ['XDG_STATE_HOME'], 'bk', 'insights', 'usage.db')).execute(\"INSERT INTO schema_version VALUES (999, 'x')\").connection.commit()"
+J usage.py tokens -- --json
+[ "$out" = "0" ]; tap_check $? "el pie con un store de un schema más nuevo dice cero" "got '$out'"
+scen n7
+tap_run out 0 python3 "$TMP/tr.py"
+mkdir -p "$XDG_STATE_HOME/bk/insights"; echo "esto no es sqlite" >"$XDG_STATE_HOME/bk/insights/usage.db"
+tap_run out 0 python3 -c "
+import subprocess, sys
+r = subprocess.run([sys.executable, '$ROOT/lib/stats.py', '--json'], capture_output=True, text=True)
+print(r.returncode, r.stdout.strip() == '', 'bk stats:' in r.stderr, 'Traceback' not in r.stderr)"
+[ "$out" = "1 True True True" ]; tap_check $? "bk stats --json con el store roto sale con 1 y avisa por stderr, sin traceback ni números de reserva" "got '$out'"
+r=0; [ ! -e "$HOME/.cache/barrilete/stats.json" ] || r=1
+tap_check $r "bk stats con el store roto tampoco deja stats.json"
+r=0; grep -q "se borraron en #111" "$ROOT/docs/decisions/ADR-004-insights-consumo-de-tokens.md" || r=1
+tap_check $r "ADR-004: las cachés propias se borraron en #111"
+
 # ---- docs ----
 r=0; grep -q "se borran en #111" "$ROOT/docs/decisions/ADR-004-insights-consumo-de-tokens.md" || r=1
 tap_check $r "ADR-004 enmendado: las cachés propias se borran en #111"

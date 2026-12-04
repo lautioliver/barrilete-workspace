@@ -637,6 +637,10 @@ def stats(args):
     return cached("stats", build, "--fresh" in args)[0]
 
 
+def insights(args):
+    return {}   # (stub del commit en rojo)
+
+
 def usage_today():
     """(tokens, costo) de hoy según el estado que deja lib/usage.py, sin escanear nada. Si ese estado tiene más de
     TTL (o no está), lo renueva usage.py en segundo plano: la llamada siguiente lo encuentra."""
@@ -1052,7 +1056,7 @@ def do(args):
 
 
 TOPICS = {"issues": issues, "prs": prs, "agents": agents, "sessions": sessions, "session-go": session_go,
-          "changes": changes, "diff": diff, "stats": stats, "projects": projects, "handoffs": handoffs,
+          "changes": changes, "diff": diff, "stats": stats, "insights": insights, "projects": projects, "handoffs": handoffs,
           "checkpoints": checkpoints, "song": song, "status": status, "palette": palette, "_do": do,
           "branches": branches, "branch-rm": branch_rm, "branch-open": branch_open, "branch-sweep": branch_sweep}
 
