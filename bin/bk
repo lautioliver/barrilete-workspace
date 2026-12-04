@@ -110,10 +110,10 @@ uso: bk [comando] [--dry-run]
   models [provider] los modelos que se pueden elegir (codex sale de su CLI; claude y gemini de models.yml)
   sub [transcript]  ver en vivo un subagente (sin argumento: elegir de los vivos); clic en └ de la tira
   term [dir]        terminal rápida del proyecto, persistente (alt+x la muestra y la esconde)
-  metrics [--json] [--repo R] [--refresh]   (--refresh se acepta y no hace nada: no hay caché de PRs)
+  metrics [--json] [--repo R] [--refresh]
                     alias de insights efficiency --unit pr (mismas opciones): por PR mergeado, tokens y costo ≈ API del
                     store, rondas de review, desvíos (bk learn) y lecciones. Ingiere y atribuye lo nuevo antes (--no-ingest lo saltea).
-                    --repo R: el nombre del repo de GitHub o el de la carpeta
+                    --repo R: el nombre del repo de GitHub, OWNER/REPO o el de la carpeta; --refresh trae los PRs de gh al store (como compare)
   insights ingest   guarda el consumo de Claude Code y de Codex en un store SQLite propio (~/.local/state/bk/insights/usage.db):
                     lee los transcripts de ~/.claude/projects (subagentes incluidos), los rollouts de $CODEX_HOME/sessions
                     (con su conciliación contra total_token_usage) y la caché de bk stats (60 días, si todavía existe el archivo).
@@ -130,7 +130,7 @@ uso: bk [comando] [--dry-run]
                     marca un cambio (un commit, un ADR, una lección aceptada; --at AAAA-MM-DD, --kind) y compara períodos:
                     tokens y costo ≈ API por PR mergeado con n, p50 y p90 (solo n ≥ 20; con menos, «muestra insuficiente» y
                     ningún porcentaje), cobertura y mezcla de roles y modelos. Siempre con el aviso «correlación, no causalidad».
-                    --refresh trae los PRs de gh (--repo); --from-export ARCHIVO lo reproduce desde un export sin tocar el store;
+                    --repo R y --refresh como en efficiency (los PRs salen del store, la misma unidad); --from-export ARCHIVO lo reproduce desde un export sin tocar el store;
                     trend muestra las marcas
   insights summary|trend|breakdown|export|doctor
                     consulta el store: summary (tokens, costo ≈ API y cobertura), trend --group-by day|week (hora local),

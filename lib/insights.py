@@ -58,7 +58,7 @@ BUCKET = "substr(e.occurred_at, 1, 14) || (CAST(substr(e.occurred_at, 15, 2) AS 
 JOIN = "FROM usage_events e LEFT JOIN attribution_links l ON l.session_id = e.session_id AND l.superseded_at IS NULL"
 
 MARK_COLUMNS = ("id", "ref", "kind", "note", "day", "created_at")
-PR_COLUMNS = ("project", "pr", "issue", "state", "merged_at", "fetched_at")
+PR_COLUMNS = ("project", "pr", "issue", "state", "merged_at", "fetched_at", "title", "created_at", "reviews", "blockers")
 PRICE_COLUMNS = ("provider", "model", "category", "usd_per_million", "valid_from", "source")
 MIN_N = 20            # con menos PRs por lado no se da p50, p90 ni un porcentaje
 DEFAULT_WINDOW = 14   # los días de cada lado de --around
@@ -74,8 +74,11 @@ USAGE = """uso: bk insights <subcomando> [opciones]
   mark <ref> "<nota>" [--at AAAA-MM-DD] [--kind commit|adr|lesson|other]   marca un cambio; marks las lista
   compare --before AAAA-MM-DD..AAAA-MM-DD --after AAAA-MM-DD..AAAA-MM-DD   tokens y costo por PR mergeado en cada período
           | --around <marca> [--window N]   (14 días a cada lado; el día de la marca es del «después»)
-          [--refresh [--repo OWNER/REPO]] trae de gh los PRs mergeados  [--from-export ARCHIVO] reproduce desde un export
-  efficiency --unit pr [--repo R] [--refresh: sin efecto, no hay caché]   (ingiere y atribuye antes) por PR mergeado: tokens, costo ≈ API, rondas, desvíos y lecciones (bk metrics es su alias)
+          [--from-export ARCHIVO] reproduce desde un export
+  efficiency --unit pr   (ingiere y atribuye antes) por PR mergeado: tokens, costo ≈ API, rondas, desvíos y lecciones (bk metrics es su alias)
+  compare y efficiency leen los PRs de pr_outcomes (misma unidad: el issue con todos sus PRs) y comparten:
+          --repo R       solo los PRs y las sesiones de ese repo (R: el nombre del repo de GitHub, OWNER/REPO o la carpeta del proyecto)
+          --refresh      trae de gh los PRs a pr_outcomes antes (los de --repo; sin él, los de los proyectos del store)
   doctor                                 cobertura por fuente, harnesses sin ingesta, errores, conciliaciones, modelos sin tarifa
   ingest | attribute                     guardar el consumo / atribuir las sesiones (insights_store.py)
 Filtros: --since AAAA-MM-DD  --until AAAA-MM-DD (días locales, inclusivos)  --project P  --provider P  --model M
@@ -130,24 +133,23 @@ def build_parser():
     x.add_argument("--format", choices=("json", "csv"), default="json")
     x.add_argument("--table", choices=("events", "links", "marks", "pr_outcomes"))
     sub.add_parser("doctor", parents=[common], add_help=False)
-    e = sub.add_parser("efficiency", parents=[common, filt], add_help=False)
+    prs_src = Parser(add_help=False)   # compare y efficiency leen los PRs de pr_outcomes: los mismos flags
+    prs_src.add_argument("--repo")
+    prs_src.add_argument("--refresh", action="store_true")
+    e = sub.add_parser("efficiency", parents=[common, filt, prs_src], add_help=False)
     e.add_argument("--unit", choices=("pr",), required=True)
-    e.add_argument("--repo")
-    e.add_argument("--refresh", action="store_true")
     m = sub.add_parser("mark", parents=[common], add_help=False)
     m.add_argument("ref")
     m.add_argument("note")
     m.add_argument("--at", type=_day)
     m.add_argument("--kind", choices=("commit", "adr", "lesson", "other"))
     sub.add_parser("marks", parents=[common], add_help=False)
-    c = sub.add_parser("compare", parents=[common, dims], add_help=False)
+    c = sub.add_parser("compare", parents=[common, dims, prs_src], add_help=False)
     c.add_argument("--before", type=_range)
     c.add_argument("--after", type=_range)
     c.add_argument("--around")
     c.add_argument("--window", type=int)
     c.add_argument("--from-export", dest="from_export")
-    c.add_argument("--refresh", action="store_true")
-    c.add_argument("--repo")
     return p
 
 
@@ -715,12 +717,18 @@ def percentile(values, p):
     return v[max(math.ceil(p / 100 * len(v)), 1) - 1] if v else None
 
 
+def pr_unit_key(project, issue, pr):
+    """La unidad de trabajo de un PR (ADR-004 decisión 5): el issue que cierra, con todos sus PRs; sin issue, el PR solo.
+    La usan compare y efficiency, así cuentan la misma unidad."""
+    return (project, "issue", issue) if issue is not None else (project, "pr", pr)
+
+
 def build_units(conn):
     """Las unidades de trabajo: un issue con todos sus PRs (o el PR suelto si no cierra un issue). Una unidad cuenta cuando
     tiene algún PR mergeado y su día es el del último merge. Devuelve ({unidad: {prs, merged: [días]}}, {sesión: unidad})."""
     units, pr_unit = {}, {}
     for project, pr, issue, state, merged_at in conn.execute("SELECT project, pr, issue, state, merged_at FROM pr_outcomes"):
-        key = (project, "issue", issue) if issue is not None else (project, "pr", pr)
+        key = pr_unit_key(project, issue, pr)
         pr_unit[(project, pr)] = key
         u = units.setdefault(key, {"project": project, "merged": []})
         day = merge_day(merged_at) if state == "merged" else None
@@ -810,7 +818,7 @@ def sample_hint(conn, args):
     """Por qué no hay muestra cuando el store no tiene PRs, o ninguno es del proyecto pedido; None si hay PRs que mirar."""
     projects = sorted({base_project(r[0]) for r in conn.execute("SELECT project FROM pr_outcomes")})
     if not projects:
-        return "pr_outcomes está vacío: no hay PRs mergeados en el store; traelos con bk insights compare --refresh [--repo OWNER/REPO]"
+        return "pr_outcomes está vacío: no hay PRs mergeados en el store; traelos con --refresh [--repo OWNER/REPO] (bk insights compare o efficiency)"
     bp = base_project(args.project)
     if bp is not None and bp not in projects:
         return (f"ningún PR coincide con --project {bp}: el store tiene PRs de {', '.join(projects)}; "
@@ -829,6 +837,8 @@ def period_warnings(before, after):
 
 
 def cmd_compare(conn, args):
+    if args.repo:
+        args.project = resolve_repo_project(conn, args)
     if args.around:
         mark, before, after = resolve_around(conn, args.around, args.window or DEFAULT_WINDOW)
     else:
@@ -890,38 +900,111 @@ def cmd_compare(conn, args):
     return 0
 
 
+def slug_for_project(name, memo):
+    """owner/repo de GitHub del proyecto `name` (la carpeta ~/<name> o un workspace de Orca); None si no se encuentra."""
+    import metrics
+    if name not in memo:
+        paths = [os.path.expanduser(f"~/{name}")] + glob.glob(os.path.expanduser(f"~/orca/workspaces/*/{name}"))
+        memo[name] = next((s_ for s_ in (metrics.slug_of(p, {}) for p in paths if os.path.isdir(p)) if s_), None)
+    return memo[name]
+
+
+def repo_match(project, repo, memo):
+    """--repo R: el proyecto es del repo R (el nombre del repo de GitHub, su OWNER/REPO o el nombre de la carpeta del proyecto)."""
+    bp = base_project(project)
+    if bp in (None, "", "?"):
+        return False
+    if bp == repo:
+        return True
+    slug = slug_for_project(bp, memo)
+    if slug is None:   # sin carpeta local: un OWNER/REPO se guarda como el proyecto REPO (lo mismo que hace --refresh)
+        return "/" in repo and bp == repo.split("/")[-1]
+    return repo in (slug, slug.split("/")[1])
+
+
+def store_projects(conn):
+    """Los proyectos (sin sufijo de worktree) que el store conoce, por su consumo o por sus PRs."""
+    found = set()
+    for table in ("usage_events", "pr_outcomes"):
+        found |= {base_project(r[0]) for r in conn.execute(f"SELECT DISTINCT project FROM {table}")}
+    return sorted(p for p in found if p not in (None, "", "?"))
+
+
+def resolve_repo_project(conn, args):
+    """El proyecto que pide --repo: el único del store que es de ese repo; si ninguno, el nombre del repo (no trae nada)."""
+    memo = {}
+    found = [p for p in store_projects(conn) if repo_match(p, args.repo, memo)]
+    if len(found) > 1:
+        Parser().error(f"--repo {args.repo} es ambiguo: lo son los proyectos {', '.join(found)}; usá --project")
+    project = found[0] if found else args.repo.split("/")[-1]
+    if args.project and args.refresh:
+        return base_project(args.project)
+    if args.project and base_project(args.project) != project and not args.refresh:   # con --refresh, --project es el nombre con que se guardan los PRs de --repo
+        Parser().error(f"--repo {args.repo} (el proyecto {project}) y --project {args.project} piden proyectos distintos")
+    return project
+
+
+def refresh_targets(conn, args):
+    """[(proyecto, owner/repo)] que trae --refresh: el de --repo; sin él, los proyectos del store (o --project) con su repo
+    de GitHub, y si ninguno tiene, el de esta carpeta."""
+    import metrics
+    memo = {}
+    if args.repo:
+        slug = args.repo if "/" in args.repo else slug_for_project(args.repo, memo)
+        if not slug:
+            Parser().error(f"--refresh no encuentra el repo de «{args.repo}» en esta máquina: usá --repo OWNER/REPO")
+        project = base_project(args.project) or next((p for p in store_projects(conn) if repo_match(p, slug, memo)), slug.split("/")[-1])
+        return [(project, slug)]
+    names = [base_project(args.project)] if args.project else store_projects(conn)
+    targets = [(p, slug_for_project(p, memo)) for p in names]
+    targets = [(p, slug) for p, slug in targets if slug]
+    if not targets:
+        slug = metrics.slug_of(os.getcwd(), {})
+        if not slug:
+            Parser().error("--refresh necesita --repo OWNER/REPO (esta carpeta no tiene un remoto de GitHub)")
+        targets = [(base_project(args.project) or slug.split("/")[-1], slug)]
+    return targets
+
+
 def refresh_prs(conn, args):
-    """Trae de gh los PRs mergeados y los cerrados sin merge del repo, y los guarda en pr_outcomes. Si gh falla, avisa y sigue."""
-    repo = args.repo
-    if not repo:
-        import metrics
-        repo = metrics.slug_of(os.getcwd(), {})
-    if not repo:
-        Parser().error("--refresh necesita --repo OWNER/REPO (esta carpeta no tiene un remoto de GitHub)")
-    project = base_project(args.project) or (repo.split("/")[-1])
-    try:
-        r = subprocess.run(["gh", "pr", "list", "--repo", repo, "--state", "all", "--limit", "1000",
-                            "--json", "number,state,mergedAt,closingIssuesReferences"],
-                           capture_output=True, text=True, timeout=120)
-        if r.returncode:
-            raise RuntimeError(f"gh salió con {r.returncode}")
-        raw = json.loads(r.stdout or "[]")
-        if len(raw) >= 1000:
-            print("bk insights: gh devolvió el límite de 1000 PRs: puede faltar historia en el período más viejo", file=sys.stderr)
-        rows = []
-        for p in raw:
-            state = {"MERGED": "merged", "CLOSED": "closed"}.get(p.get("state"))
-            if not state or (state == "merged" and not p.get("mergedAt")):
-                continue
-            refs = [i["number"] for i in p.get("closingIssuesReferences") or [] if isinstance(i, dict) and isinstance(i.get("number"), int)]
-            rows.append((project, int(p["number"]), refs[0] if refs else None, state, p.get("mergedAt") if state == "merged" else None, S._now()))
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as ex:
-        print(f"bk insights: no pude traer los PRs de gh ({ex}): consulto lo que ya está en el store", file=sys.stderr)
-        return
-    with conn:
-        conn.executemany("INSERT INTO pr_outcomes (project, pr, issue, state, merged_at, fetched_at) VALUES (?, ?, ?, ?, ?, ?) "
-                         "ON CONFLICT(project, pr) DO UPDATE SET issue = excluded.issue, state = excluded.state, "
-                         "merged_at = excluded.merged_at, fetched_at = excluded.fetched_at", rows)
+    """Trae de gh los PRs (mergeados, cerrados sin merge y abiertos) de cada repo y los guarda en pr_outcomes con su título,
+    sus reviews y los bloqueantes de cada una. Si gh falla en un repo, avisa y sigue con lo que ya está en el store."""
+    import metrics
+    from deviations import review_blockers
+    for project, repo in refresh_targets(conn, args):
+        try:
+            r = subprocess.run(["gh", "pr", "list", "--repo", repo, "--state", "all", "--limit", "1000",
+                                "--json", "number,title,state,createdAt,mergedAt,closingIssuesReferences,headRefName,reviews"],
+                               capture_output=True, text=True, timeout=120)
+            if r.returncode:
+                raise RuntimeError(f"gh salió con {r.returncode}")
+            raw = json.loads(r.stdout or "[]")
+            if len(raw) >= 1000:
+                print(f"bk insights: gh devolvió el límite de 1000 PRs de {repo}: puede faltar historia en el período más viejo", file=sys.stderr)
+            rows = []
+            for p in raw:
+                state = {"MERGED": "merged", "CLOSED": "closed", "OPEN": "open"}.get(p.get("state"))
+                if not state or (state == "merged" and not p.get("mergedAt")):
+                    continue
+                refs = [i["number"] for i in p.get("closingIssuesReferences") or [] if isinstance(i, dict) and isinstance(i.get("number"), int)]
+                if not refs:   # sin Closes #N: el issue es el N de su rama (claude/N-…, feat/N-…), así compare y efficiency leen la misma unidad
+                    m = metrics.BRANCH.match(str(p.get("headRefName") or ""))
+                    refs = [int(m.group(1))] if m else []
+                # una entrada por review publicada (ronda), en orden; null = el cuerpo no habla de bloqueantes
+                reviews = [x for x in p.get("reviews") or [] if x.get("state") != "PENDING"]
+                rows.append((project, int(p["number"]), refs[0] if refs else None, state,
+                             p.get("mergedAt") if state == "merged" else None, S._now(),
+                             str(p.get("title") or ""), p.get("createdAt"), len(reviews),
+                             json.dumps([review_blockers(x.get("body")) for x in reviews])))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError, subprocess.SubprocessError) as ex:
+            print(f"bk insights: no pude traer los PRs de {repo} de gh ({ex}): consulto lo que ya está en el store", file=sys.stderr)
+            continue
+        with conn:
+            conn.executemany("INSERT INTO pr_outcomes (project, pr, issue, state, merged_at, fetched_at, title, created_at, reviews, blockers) "
+                             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                             "ON CONFLICT(project, pr) DO UPDATE SET issue = excluded.issue, state = excluded.state, "
+                             "merged_at = excluded.merged_at, fetched_at = excluded.fetched_at, title = excluded.title, "
+                             "created_at = excluded.created_at, reviews = excluded.reviews, blockers = excluded.blockers", rows)
 
 
 def load_export(conn, path):
@@ -940,7 +1023,7 @@ def load_export(conn, path):
                 raise ValueError(f"«{key}» no es una lista")
             verb = "INSERT OR REPLACE" if table == "model_prices" else "INSERT OR IGNORE"   # el precio del export gana a la semilla
             conn.executemany(f"{verb} INTO {table} ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
-                             [tuple(r[c] for c in cols) for r in rows])
+                             [tuple(r.get(c) if table == "pr_outcomes" else r[c] for c in cols) for r in rows])   # un export de antes de la migración 7 no trae las columnas nuevas de los PRs
 
 
 def compare_from_export(args):
@@ -981,8 +1064,6 @@ def check_compare(args):
         Parser().error("--before tiene que terminar antes de que empiece --after (los períodos no se solapan ni se invierten)")
     if args.refresh and args.from_export:
         Parser().error("--refresh no se mezcla con --from-export (un export no vuelve a preguntarle a gh)")
-    if args.repo and not args.refresh:
-        Parser().error("--repo solo va con --refresh")
 
 
 def main(argv):
@@ -997,6 +1078,8 @@ def main(argv):
     args = build_parser().parse_args(argv)
     if args.cmd not in ("doctor", "mark", "marks", "compare") and args.since and args.until and args.since > args.until:
         Parser().error("--since es posterior a --until")
+    if args.cmd in ("compare", "efficiency") and args.repo is not None and (args.repo.startswith("-") or not args.repo):
+        Parser().error("--repo es el nombre de un repo (o OWNER/REPO) y no empieza con «-»")   # llega a `gh --repo`: nunca una opción
     if args.cmd == "compare":
         check_compare(args)
         if args.from_export:
@@ -1005,7 +1088,7 @@ def main(argv):
         args.no_ingest = True   # una marca no necesita el consumo nuevo
     ingest_first(args)
     conn = S.connect()
-    if args.cmd == "compare" and args.refresh:
+    if args.cmd in ("compare", "efficiency") and args.refresh:
         refresh_prs(conn, args)
     try:
         return COMMANDS[args.cmd](conn, args)

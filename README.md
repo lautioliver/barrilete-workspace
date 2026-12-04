@@ -619,7 +619,7 @@ N/D (`None`) y no suma; un día, un proyecto o un total solo con modelos sin tar
 **`bk tokens` y `bk stats` leen del store** (decisión 1 del ADR-004, #129): `lib/usage.py` calcula el día de hoy y `lib/stats.py` todo el historial desde `usage_events` (solo `harness = 'claude-code'`, por la capa de `lib/insights.py`: `claude_groups` y `claude_sessions`), con las mismas cuentas de antes: `bk tokens` cuenta los tokens sin las lecturas de caché y `bk stats` con ellas. Una persona que corre `bk tokens` o `bk stats` ingiere antes de leer; el pie de tmux, el riel, `bk monitor`, la barra de Herdr (`bk _hub status`) y el panel (`bk tokens --json`, que no ingiere) muestran lo último ingerido: nada ingiere solo, así que se actualiza cuando alguien corre una consulta o `bk insights ingest` (o ctrl+r en la pestaña Insights). **Sin cachés propias** (#111): `bk tokens`, `bk stats` y `bk metrics` ya no guardan `~/.cache/barrilete/usage-<fecha>.json`, `~/.cache/barrilete/stats.json` ni `~/.cache/bk/metrics.json`, y sin store no hay números de reserva: el pie, que abre el store en solo lectura y espera 0,5 s como mucho, dice cero si no existe, no tiene eventos de hoy, lo tiene tomado una ingesta, es de otro schema o está roto (no crea nada), y `bk stats` avisa por stderr (`bk stats: no pude leer el store…`) y sale con 1 (la pantalla de curses sigue con lo último que leyó). Los archivos viejos no se tocan: se pueden borrar a mano; solo `stats.json`, si existe, lo sigue leyendo el backfill del store (arriba), que ya no se vuelve a escribir. Diferencia con lo de antes: `bk stats` cuenta una sesión por `session_id` de los eventos (las filas del backfill no tienen sesión y un subagente es de su sesión madre, no una sesión aparte).
 
 ### Insights en el hub de Herdr (`bk _hub insights`, alt+u)
-La pestaña Insights (`herdr/mods/hub/stats.js`, ADR-004 decisión 6) la alimenta `bk _hub insights [--since D] [--until D] [--project P] [--provider P] [--model M] [--role R] [--fresh]` (`lib/herdr_hub.py`), que corre `bk insights --json` y arma un solo JSON: `summary` (`summary`), `days` y `marks` (`trend --group-by day`), `models` y `roles` (`breakdown --by model|role`, con el no atribuido), `sessions` (las 10 primeras de `breakdown --by session`: una fila por sesión y proyecto con su rol; lo que no tiene sesión, el backfill, sale como «(sin sesión)»), `prs` (el promedio por PR mergeado de las filas de `efficiency --unit pr`: tokens, costo y rondas; `cost_avg` es `null` si ningún PR tiene tarifa, y p50 y p90 salen con 20 PRs o más), `unwired` (los harnesses en uso que no se ingieren, de `doctor`), `unpriced` (los modelos sin tarifa), `range` (primer y último día con consumo) y `state` (`empty` si el store no tiene eventos con esos filtros). Cada número es de `bk insights` con los mismos filtros: el hub no lee transcripts ni calcula un costo. No ingiere (como el resto del hub); con `--fresh` (ctrl+r) ingiere y atribuye antes y no mira lo guardado, que dura 60 s por combinación de filtros. Si `efficiency` (necesita `gh`) o `doctor` fallan, la pestaña sigue con lo demás y el error va en `errors`. Estados vacíos: sin datos («bk insights ingest los trae»), proveedor sin instrumentar y modelos sin tarifa (N/D, nunca `$0.00`). Con 100.000 eventos la consulta entera tarda unos segundos (cada subcomando agrupa en SQL). Tests: `tests/test_hub_insights.sh` (los mismos números que `bk insights`, con el Herdr falso de `tests/herdr_fake.py`; nada toca `~/.config/herdr-app`) y `tests/test_herdr_insights_tab.sh` (la vista, en node).
+La pestaña Insights (`herdr/mods/hub/stats.js`, ADR-004 decisión 6) la alimenta `bk _hub insights [--since D] [--until D] [--project P] [--provider P] [--model M] [--role R] [--fresh]` (`lib/herdr_hub.py`), que corre `bk insights --json` y arma un solo JSON: `summary` (`summary`), `days` y `marks` (`trend --group-by day`), `models` y `roles` (`breakdown --by model|role`, con el no atribuido), `sessions` (las 10 primeras de `breakdown --by session`: una fila por sesión y proyecto con su rol; lo que no tiene sesión, el backfill, sale como «(sin sesión)»), `prs` (el promedio por PR mergeado de las filas de `efficiency --unit pr`: tokens, costo y rondas; `cost_avg` es `null` si ningún PR tiene tarifa, y p50 y p90 salen con 20 PRs o más), `unwired` (los harnesses en uso que no se ingieren, de `doctor`), `unpriced` (los modelos sin tarifa), `range` (primer y último día con consumo) y `state` (`empty` si el store no tiene eventos con esos filtros). Cada número es de `bk insights` con los mismos filtros: el hub no lee transcripts ni calcula un costo. No ingiere (como el resto del hub); con `--fresh` (ctrl+r) ingiere y atribuye antes y no mira lo guardado, que dura 60 s por combinación de filtros. El hub nunca usa la red: corre `efficiency` sin `--refresh`, sobre los PRs que ya están en `pr_outcomes` (se traen con `bk insights efficiency --refresh` o `compare --refresh`). Si `efficiency` o `doctor` fallan, la pestaña sigue con lo demás y el error va en `errors`. Estados vacíos: sin datos («bk insights ingest los trae»), proveedor sin instrumentar y modelos sin tarifa (N/D, nunca `$0.00`). Con 100.000 eventos la consulta entera tarda unos segundos (cada subcomando agrupa en SQL). Tests: `tests/test_hub_insights.sh` (los mismos números que `bk insights`, con el Herdr falso de `tests/herdr_fake.py`; nada toca `~/.config/herdr-app`) y `tests/test_herdr_insights_tab.sh` (la vista, en node).
 
 ### Atribución (`bk insights attribute`)
 `bk insights attribute` recalcula a qué tarea, rol, issue y PR pertenece cada sesión del store (`lib/insights_attribution.py`) y lo
@@ -656,7 +656,8 @@ vigente por sesión), y una sesión cuyo transcript ya se borró conserva el suy
   `~/.gemini/tmp/*/chats`), errores de `ingestion_sources`, conciliaciones de Codex que no cierran, modelos sin tarifa, sesiones sin
   vínculo y forks de Codex que arrancan con el acumulado del padre (decisión 9 del ADR; lo lee de los rollouts ya ingeridos).
 
-- `efficiency --unit pr [--repo R] [--refresh]`: ver *Eficiencia por PR* abajo.
+- `efficiency --unit pr [--repo R] [--refresh]`: ver *Eficiencia por PR* abajo. `compare` y `efficiency` leen los PRs de la misma tabla
+  (`pr_outcomes`), cuentan la misma unidad y comparten `--refresh` y `--repo` (ver *Los PRs en el store* abajo).
 - `mark <ref> "<nota>"` y `marks`: marcan un cambio en el store (un commit, un ADR, una lección aceptada) y las listan. `--at AAAA-MM-DD`
   fija el día; sin él, un hash toma la fecha de su commit (en la hora local, en el repo de la carpeta; si git no lo conoce ahí, o la ref empieza con `-`, pide
   `--at` en vez de inventar la fecha de hoy) y lo demás es de hoy. `--kind commit|adr|lesson|other` (por defecto: un hash es `commit`,
@@ -680,11 +681,7 @@ vigente por sesión), y una sesión cuyo transcript ya se borró conserva el suy
   Lleva siempre el aviso «correlación, no causalidad» y no saca conclusiones. Acepta `--project` (el proyecto sin el sufijo
   `#<worktree>`), `--provider`, `--model` y `--role`, y `--json`. Los dos períodos no pueden solaparse y el «después» va después del
   «antes» (si no, error de uso).
-  Los desenlaces de los PRs (mergeado con su fecha, o cerrado sin merge) viven en el store (`pr_outcomes`): `--refresh [--repo
-  OWNER/REPO]` los trae de `gh pr list` (con `--project` fija el nombre del proyecto en el store; sin `--repo` sale del remoto de la
-  carpeta; si `gh` falla, avisa y consulta lo que hay; pide hasta 1000 PRs y avisa si llegó al límite; de un PR que cierra varios issues
-  toma el primero). El nombre del proyecto tiene que ser el de la carpeta local del repo (el que usan las sesiones): con `--repo`,
-  pasá `--project` si no se llaman igual. **Reproducible desde un export:** `compare --from-export ARCHIVO` (el JSON de
+  Los PRs viven en el store (`pr_outcomes`, ver *Los PRs en el store* abajo). **Reproducible desde un export:** `compare --from-export ARCHIVO` (el JSON de
   `export --format json`) corre la misma comparación en un store temporal, con los precios del export, sin ingerir, sin `gh` y sin
   tocar el store real.
 
@@ -703,7 +700,7 @@ previa, y solo ahí (no con `--no-ingest`, ni en el pie ni en el hub), atribuye 
 ### Eficiencia por PR (`bk insights efficiency --unit pr`, alias `bk metrics`)
 `lib/insights_efficiency.py` (#128, decisiones 1 y 5 del ADR): una fila por **PR mergeado** con los tokens (entrada + salida +
 caché leída y escrita, decisión 7) y el costo ≈ API de las sesiones que la atribución ata al PR (`pr`) o a su issue (`issue`).
-Los tokens salen del store, ya no de los transcripts; los PRs, de `gh pr list` del remoto de cada repo (sin caché propia, #111: cada corrida le pregunta a gh una vez por repo y `--refresh` se acepta y no hace nada; el hub guarda el resultado ya armado 60 s). Se muestra lo mismo que antes:
+Los tokens salen del store, ya no de los transcripts; los PRs, de `pr_outcomes` (#136: la misma fuente y la misma unidad que `compare`; ya no hay caché de `gh` ni `gh_prs`: `lib/metrics.py` no escribe `~/.cache/bk/metrics.json`). Sin `--refresh` no usa la red; `--refresh [--repo R]` trae los PRs de `gh` a `pr_outcomes` antes, igual que `compare`. Sin PRs en el store avisa por stderr y manda a `--refresh`. Se muestra lo mismo que antes:
 
 - **rondas**: el máximo entre las reviews publicadas en GitHub y las sesiones `/review-pr`; **bloq**: los bloqueantes de esas reviews.
 - **desvíos**: los eventos de `bk learn` de las sesiones del PR y los `contract_*` de su issue.
@@ -717,13 +714,32 @@ PR), cada uno con tokens y costo, y los **issues mergeados sin consumo atribuido
 mergeados desde el primer evento del store y dentro de `--since`/`--until`). **p50 y p90** de costo y de tokens (rango más cercano)
 solo con `n ≥ 20`; con menos, solo `n`. Lo sin tarifa es N/D y no suma al costo: un PR sin ninguna tarifa tiene costo N/D (`null` en el JSON), no entra al p50 y p90 de costo (`cost_excluded` dice cuántos quedaron afuera) y tampoco entra al promedio de costo de `lessons` (`sin_costo` dice cuántos quedaron afuera de cada lado; si un lado no tiene ningún PR con tarifa, su `costo` es `null`, no 0). `bk metrics [--json] [--repo R] [--refresh]` es el
 alias, con las mismas opciones y filtros (`--since`, `--until`…), y como todas las consultas ingiere lo nuevo antes (`--no-ingest` lo saltea); `--json` trae `prs`, `lessons`, `accepted` y `coverage`.
-El proyecto de una sesión (`repo#n` o `repo`) se busca en `~/<repo>` o en un workspace de Orca para saber su repo de GitHub.
-`--repo R` acepta el nombre del repo de GitHub (o su `owner/repo`) y el de la carpeta del proyecto.
+
+### Los PRs en el store (`pr_outcomes`, #136)
+Una tabla para `compare` y `efficiency`: por PR, su proyecto, el issue que cierra (el primero, si cierra varios), el estado
+(`merged`, `closed` sin merge u `open`), cuándo se mergeó, su título y cuándo se abrió, cuántas reviews publicadas tiene y los
+bloqueantes de cada una (JSON, una entrada por review; `null` si el cuerpo no habla de bloqueantes). **La unidad** es la misma en las
+dos (decisión 5 del ADR): el issue con todos sus PRs, o el PR solo si no cierra un issue; la fila va al último PR mergeado y los PRs
+cerrados sin merge del issue son retrabajo. Una sesión atada a un PR va a la unidad de ese PR; atada a un issue, a la de ese issue.
+Dos opciones con el mismo sentido en las dos consultas:
+
+- `--refresh`: antes de consultar, trae de `gh pr list` (hasta 1000 PRs; avisa si llegó al límite) los PRs del repo de `--repo`; sin
+  `--repo`, los de los proyectos del store (o el de `--project`) que tienen un repo de GitHub en `~/<proyecto>` o en un workspace de
+  Orca, y si ninguno lo tiene, el de la carpeta actual. Si `gh` falla en un repo, avisa y consulta lo que hay. Sin `--refresh` no se usa
+  la red: los PRs son los que estén en el store (nunca expiran solos).
+- `--repo R`: solo los PRs y las sesiones de ese repo. `R` es el nombre del repo de GitHub, su `owner/repo` o el de la carpeta del
+  proyecto (se resuelve igual en las dos consultas, con `resolve_repo_project`: equivale a `--project` con el proyecto de ese repo, y un
+  `owner/repo` sin carpeta local es el proyecto `repo`; con `--refresh`, `--project` es el nombre con que se guardan sus PRs; sin él,
+  `--repo` y `--project` que piden proyectos distintos son un error de uso, y un `--repo` que empieza con `-` también). El proyecto de una sesión (`repo#n` o `repo`) tiene que llamarse como el del PR guardado.
+
+Un PR sin `Closes #n` se une al issue `N` de su rama si se llama `claude/N-…`, `feat/N-…` o similar (el respaldo; `--refresh` lo guarda en `pr_outcomes.issue`, así las dos consultas leen la misma unidad); sin rama de issue es su propia unidad. La regla de la rama es la de la atribución (`metrics.BRANCH`: `<prefijo>/N-…`, cualquier prefijo, sin el segmento extra de `claude/<tipo>/N-…`), y los PRs ya guardados la toman en el próximo `--refresh`. Un `owner/repo` sin carpeta local se compara solo por el nombre del repo. Tras actualizar, el store tiene que traer los PRs con `--refresh` (sin él `efficiency` no usa la red y avisa por stderr si no hay).
+
+Un store anterior a la migración 7 guarda los PRs sin título ni reviews: `efficiency` avisa y los completa con `--refresh`.
 
 Migraciones del store, en orden: 1 (eventos y fuentes), 2 (un solo formato de `occurred_at`), 3 (`attribution_links`), 4
-(`model_prices`), 5 (`codex_reconciliation`) y 6 (`insight_marks` y `pr_outcomes`, #110: solo agrega tablas).
+(`model_prices`), 5 (`codex_reconciliation`), 6 (`insight_marks` y `pr_outcomes`, #110: solo agrega tablas) y 7 (#136: `pr_outcomes` con título, inicio, reviews y bloqueantes, y acepta PRs abiertos; la tabla se rehace y copia sus filas).
 
-Tests: `tests/test_insights_store.sh`, `tests/test_insights_attribution.sh`, `tests/test_model_prices.sh`, `tests/test_insights_codex.sh`, `tests/test_insights_query.sh`, `tests/test_insights_readers.sh`, `tests/test_insights_efficiency.sh`, `tests/test_insights_compare.sh`, `tests/test_hub_insights.sh`, `tests/test_herdr_insights_tab.sh`. Falta (otro issue
+Tests: `tests/test_insights_store.sh`, `tests/test_insights_attribution.sh`, `tests/test_model_prices.sh`, `tests/test_insights_codex.sh`, `tests/test_insights_query.sh`, `tests/test_insights_readers.sh`, `tests/test_insights_efficiency.sh`, `tests/test_insights_compare.sh`, `tests/test_insights_unit.sh`. Falta (otro issue
 de la épica #103): el hub (#111).
 
 ## Dotfiles

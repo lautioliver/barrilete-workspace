@@ -22,9 +22,9 @@ for b in app hc; do
   n=$([ $b = app ] && echo herdr-app || echo hc)
   printf '#!/bin/sh\nexec python3 "%s/herdr_fake.py" %s "$@"\n' "$HERE" "$b" >"$TMP/fake/$n"
 done
-printf '#!/bin/sh\necho "$*" >>"$GH_LOG"\ncat "$GH_PRS"\n' >"$TMP/fake/gh"
+printf '#!/bin/sh\necho "$*" >>"$GH_LOG"\nexit 1\n' >"$TMP/fake/gh"
 chmod +x "$TMP/fake"/*
-export PATH="$TMP/fake:$PATH" GH_PRS="$TMP/gh-prs.json" GH_LOG="$TMP/gh.log"
+export PATH="$TMP/fake:$PATH" GH_LOG="$TMP/gh.log"
 : >"$GH_LOG"
 
 scen() { export HOME="$TMP/$1/home" XDG_STATE_HOME="$TMP/$1/state" BK_VAULT="$TMP/$1/vault"; mkdir -p "$HOME" "$XDG_STATE_HOME" "$BK_VAULT/agents/data"; }
@@ -33,7 +33,7 @@ ins() { python3 "$ROOT/lib/insights.py" "$@"; }
 # jq -S -c: las mismas claves en el mismo orden, así se comparan los JSON sin mirar cómo los imprimió cada uno
 norm() { jq -S -c "$1"; }
 
-# gen.py <few|big>: el store, el repo con su remoto de GitHub y los PRs que contesta el gh falso.
+# gen.py <few|big>: el store con sus PRs en pr_outcomes y el repo con su remoto de GitHub.
 #   few: opus a 4 USD por millón de entrada (250.000 tokens = 1,00 USD)
 #     sA implementer issue 1 (1.000.000, 11-20)  sB review pr 10 (500.000, 11-21)   => PR 10: 1.500.000 tokens, 6,00, 2 rondas
 #     sC implementer issue 2 (250.000, 11-23)    sE review pr 12 (500.000, 11-24)   => PR 12: 750.000 tokens, 3,00, 1 ronda
@@ -57,11 +57,6 @@ def ev(n, session, project, tokens, ts, model="claude-opus-5-5", harness="claude
 def link(session, project, role, issue, pr, level="inferred"):
     c.execute("INSERT INTO attribution_links (session_id, project, task_id, role, issue, pr, level, method, evidence, ts) VALUES (?,?,?,?,?,?,?,?,?,?)",
               (session, project, None, role, issue, pr, level, "command", "x", "2026-12-01T00:00:00Z"))
-def pr(number, issue, merged, reviews):
-    return {"number": number, "title": f"PR {number}", "headRefName": f"claude/{issue}-x", "state": "MERGED", "createdAt": "2026-11-20T00:00:00Z",
-            "mergedAt": merged, "closingIssuesReferences": [{"number": issue}],
-            "reviews": [{"state": "COMMENTED", "body": ""} for _ in range(reviews)]}
-prs = []
 with c:
     if kind == "few":
         ev(1, "aaaaaaaa-A", "proj#1", 1000000, "2026-11-20T12:00:00.000Z"); link("aaaaaaaa-A", "proj#1", "implement", 1, None)
@@ -71,13 +66,16 @@ with c:
         ev(5, "uuuuuuuu-U", "proj", 100000, "2026-11-25T13:00:00.000Z"); link("uuuuuuuu-U", "proj", None, None, None, "unattributed")
         ev(6, "xxxxxxxx-X", "proj", 200000, "2026-11-24T12:00:00.000Z", model="gpt-6.2-sol", harness="codex")
         ev(7, None, "proj", 100000, "2026-11-10T12:00:00.000Z", quality="backfill")
-        prs = [pr(10, 1, "2026-11-22T00:00:00Z", 2), pr(12, 2, "2026-11-25T00:00:00Z", 1)]
+        # los PRs ya están en pr_outcomes (#136): el hub no le pregunta a gh, los lee de ahí
+        for n, issue, merged, rev in ((10, 1, "2026-11-22T00:00:00Z", 2), (12, 2, "2026-11-25T00:00:00Z", 1)):
+            c.execute("INSERT INTO pr_outcomes (project, pr, issue, state, merged_at, fetched_at, title, created_at, reviews, blockers) "
+                      "VALUES ('proj', ?, ?, 'merged', ?, '2026-12-01T00:00:00Z', ?, '2026-11-20T00:00:00Z', ?, ?)",
+                      (n, issue, merged, f"PR {n}", rev, json.dumps([None] * rev)))
     else:
         rows = [(f"claude:b{i}", f"2026-11-{1 + i % 28:02d}T{i % 24:02d}:{i % 60:02d}:00.000Z", "x", "anthropic",
                  ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5")[i % 3], "claude-code", f"s{i % 2000:05d}", f"proj{i % 7}",
                  1000 + i % 50, 10, 0, 0, "reported") for i in range(100000)]
         c.executemany(f"INSERT INTO usage_events ({COLS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
-open(os.environ["GH_PRS"], "w").write(json.dumps(prs))
 PY
 
 # ---- los mismos números que bk insights, con los mismos filtros ----
@@ -199,14 +197,24 @@ got=$(ins breakdown --by session --json --no-ingest | jq -c '.rows | map([.key, 
 got=$(ins breakdown --by session --json --no-ingest | jq -c '.rows | map(select(.key == "(sin sesión)")) | map(.tokens)')
 [ "$got" = "[100000]" ]; tap_check $? "breakdown --by session: los eventos sin sesión (backfill) juntos en una fila" "got '$got'"
 
-# ---- las cachés propias de bk metrics se borraron: cada corrida pregunta a gh y no escribe metrics.json ----
+# ---- el hub no usa la red: efficiency sale de pr_outcomes, sin gh (el gh falso falla y anota cada llamada) ----
 scen g
 tap_run out 0 python3 "$TMP/gen.py" few
 : >"$GH_LOG"
-tap_run out 0 python3 "$ROOT/lib/insights.py" efficiency --unit pr --json --no-ingest
+OUT=$(hub insights --fresh)
+got=$(jq -c '[.state, .prs.merged, (.errors | length)]' <<<"$OUT")
+[ "$got" = '["ok",2,0]' ]; tap_check $? "hub insights --fresh con gh que falla: los PRs salen de pr_outcomes y no hay errores" "got '$got'"
+OUT=$(hub insights)
+got=$(jq -c '.prs.merged' <<<"$OUT")
+[ "$got" = "2" ]; tap_check $? "hub insights: los PRs mergeados de pr_outcomes" "got '$got'"
+got=$(wc -l <"$GH_LOG" | tr -d ' ')
+[ "$got" = "0" ]; tap_check $? "hub insights (con y sin --fresh) no llama a gh" "gh llamado $got veces"
 tap_run out 0 python3 "$ROOT/lib/insights.py" efficiency --unit pr --json --no-ingest
 got=$(wc -l <"$GH_LOG" | tr -d ' ')
-[ "$got" = "2" ]; tap_check $? "efficiency: sin caché propia, cada corrida le pregunta a gh" "gh llamado $got veces"
+[ "$got" = "0" ]; tap_check $? "efficiency sin --refresh no llama a gh" "gh llamado $got veces"
+tap_run out 0 python3 "$ROOT/lib/insights.py" efficiency --unit pr --json --no-ingest --refresh
+got=$(wc -l <"$GH_LOG" | tr -d ' ')
+[ "$got" = "1" ]; tap_check $? "efficiency --refresh sí le pregunta a gh (una vez por repo)" "gh llamado $got veces"
 r=0; [ ! -e "$HOME/.cache/bk/metrics.json" ] || r=1
 tap_check $r "efficiency ya no escribe ~/.cache/bk/metrics.json"
 
@@ -246,10 +254,6 @@ PY
 tap_run out 0 python3 "$TMP/pipe.py"
 got=$(ins breakdown --by session --json --no-ingest | jq -c '.rows | map(select(.key == "pppppppp-P")) | map([.project, .role])')
 [ "$got" = '[["a|b","(sin atribuir)"]]' ]; tap_check $? "breakdown --by session: un proyecto con | en el nombre no rompe la consulta" "got '$got'"
-printf '#!/bin/sh\nexit 1\n' >"$TMP/fake/gh"
-got=$(hub insights --fresh | jq -c '[.state, .summary.events, .prs.merged, (.errors | length)]')
-[ "$got" = "[\"ok\",8,0,0]" ]; tap_check $? "hub insights --fresh con gh caído: la pestaña sigue y no hay PRs mergeados" "got '$got'"
-
 # ---- el hub de Herdr: nada sobre la instalación real ----
 r=0; [ ! -e "$HOME/.config/herdr-app" ] || r=1
 tap_check $r "hub insights no escribe en ~/.config/herdr-app"

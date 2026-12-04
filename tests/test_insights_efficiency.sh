@@ -122,6 +122,14 @@ with c:
             ev(s, f"proj#{100 + k}", (k + 1) * 250000, f"2026-11-{1 + k % 28:02d}T12:00:00.000Z")
             link(s, f"proj#{100 + k}", "implement", 100 + k, None)
             prs.append(pr(500 + k, 100 + k, "MERGED", "2026-11-30T00:00:00Z", 1))
+# los PRs en pr_outcomes (de donde los lee efficiency, #136) y el mismo JSON en el gh falso, que sirve a --refresh
+with c:
+    for p in prs:
+        state = {"MERGED": "merged", "CLOSED": "closed", "OPEN": "open"}[p["state"]]
+        issues = [i["number"] for i in p["closingIssuesReferences"]]
+        c.execute("INSERT INTO pr_outcomes (project, pr, issue, state, merged_at, fetched_at, title, created_at, reviews, blockers) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                  ("proj", p["number"], issues[0] if issues else None, state, p["mergedAt"], "2026-12-01T00:00:00Z", p["title"], p["createdAt"],
+                   len(p["reviews"]), json.dumps([None] * len(p["reviews"]))))
 open(os.environ["GH_PRS"], "w").write(json.dumps(prs))
 open(os.path.join(os.environ["BK_VAULT"], "agents", "data", "events-test.jsonl"), "w").write("".join(json.dumps(e) + "\n" for e in events))
 PY
@@ -357,5 +365,63 @@ I ".coverage.merged_without_consumption" -- "${EFF[@]}" --until 2026-11-28
 tap_run out 0 python3 "$TMP/t.py" ins -- efficiency --unit pr --no-ingest
 r=0; printf '%s\n' "$out" | grep -q "issues mergeados sin consumo atribuido (una fila por issue)" || r=1
 tap_check $r "efficiency en texto: el conteo sin consumo es por fila de issue, no «PRs» a secas"
+
+# ---- 7. ronda de #138: la rama como respaldo, --repo sin carpeta, --repo y --project, avisos y exports viejos ----
+export TMP
+# gh7.py: un repo sin carpeta local en ~ (foo/bar) y el JSON de gh: el PR 30 no cierra ningún issue pero su rama es claude/9-x;
+# el 31 cierra el 9; el 32 no tiene issue ni rama de issue. Los tres mergeados.
+cat >"$TMP/gh7.py" <<'PY'
+import json, os
+def pr(n, head, closes):
+    return {"number": n, "title": f"PR {n}", "headRefName": head, "state": "MERGED", "createdAt": "2026-11-20T00:00:00Z",
+            "mergedAt": f"2026-11-2{n - 29}T00:00:00Z", "closingIssuesReferences": [{"number": c} for c in closes],
+            "reviews": [{"state": "COMMENTED", "body": ""}]}
+open(os.environ["GH_PRS"], "w").write(json.dumps([pr(30, "claude/9-x", []), pr(31, "claude/9-y", [9]), pr(32, "otra", [])]))
+PY
+# stale.py: un PR guardado antes de la migración 7 (reviews NULL) y el export de un store así, sin las columnas nuevas de los PRs
+cat >"$TMP/stale.py" <<'PY'
+import json, os, sys
+sys.path.insert(0, os.path.join(os.environ["ROOT"], "lib"))
+import insights_store as S
+c = S.connect()
+with c:
+    c.execute("INSERT INTO pr_outcomes (project, pr, issue, state, merged_at, fetched_at) VALUES ('proj', 5, 50, 'merged', '2026-11-20T00:00:00Z', '2026-12-01T00:00:00Z')")
+    c.execute("INSERT INTO usage_events (event_id, occurred_at, source, provider, model, harness, session_id, project, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, quality) VALUES ('claude:s1', '2026-11-19T12:00:00.000Z', 'claude-transcript', 'anthropic', 'claude-opus-5-5', 'claude-code', 'aaaaaaaa-A', 'proj#50', 1000, 0, 0, 0, 'reported')")
+    c.execute("INSERT INTO attribution_links (session_id, project, task_id, role, issue, pr, level, method, evidence, ts) VALUES ('aaaaaaaa-A', 'proj#50', NULL, 'implement', 50, NULL, 'inferred', 'command', 'x', '2026-12-01T00:00:00Z')")
+old = {"events": [], "attribution_links": [], "marks": [], "model_prices": [],
+       "pr_outcomes": [{"project": "proj", "pr": 5, "issue": 50, "state": "merged", "merged_at": "2026-11-20T00:00:00Z", "fetched_at": "2026-12-01T00:00:00Z"}]}
+json.dump(old, open(os.path.join(os.environ["TMP"], "old-export.json"), "w"))
+PY
+# err.py -- args: rc y el stderr de una consulta
+cat >"$TMP/err.py" <<'PY'
+import os, subprocess, sys
+r = subprocess.run([sys.executable, os.path.join(os.environ["ROOT"], "lib", "insights.py")] + sys.argv[1:], capture_output=True, text=True)
+print(f"rc={r.returncode}")
+print(r.stderr)
+PY
+scen s13
+tap_run out 0 python3 "$TMP/gh7.py"
+tap_run out 0 python3 "$TMP/err.py" efficiency --unit pr --json --no-ingest --refresh --repo foo/bar
+I ".coverage.merged_without_consumption" -- "${EFF[@]}" --repo foo/bar
+[ "$out" = "2" ]; tap_check $? "un repo sin carpeta local: --refresh --repo foo/bar y efficiency --repo foo/bar ven los mismos PRs (y la rama une 30 y 31: 2 unidades, no 3)" "got '$out'"
+I "pr_outcomes:issue" -- export --format json --no-ingest
+[ "$out" = "9;9;None" ]; tap_check $? "--refresh: un PR sin Closes se une al issue de su rama (claude/9-x); sin rama de issue queda suelto" "got '$out'"
+scen s14
+tap_run out 0 python3 "$TMP/gh7.py"
+tap_run out 0 python3 "$TMP/err.py" compare --before 2026-11-01..2026-11-14 --after 2026-11-15..2026-11-28 --json --no-ingest --refresh --repo foo/bar
+I "pr_outcomes:issue" -- export --format json --no-ingest
+[ "$out" = "9;9;None" ]; tap_check $? "compare --refresh guarda la misma unidad: el PR sin Closes con rama claude/9-x va al issue 9" "got '$out'"
+tap_run out 0 python3 "$TMP/err.py" efficiency --unit pr --json --no-ingest --repo foo/bar --project other
+[[ "$out" == "rc=2"* ]]; tap_check $? "efficiency --repo R --project P distintos sin --refresh: error de uso, no vacío" "got '$out'"
+tap_run out 0 python3 "$TMP/err.py" compare --before 2026-11-01..2026-11-14 --after 2026-11-15..2026-11-28 --json --no-ingest --repo foo/bar --project other
+[[ "$out" == "rc=2"* ]]; tap_check $? "compare --repo R --project P distintos sin --refresh: error de uso" "got '$out'"
+tap_run out 0 python3 "$TMP/err.py" efficiency --unit pr --json --no-ingest --repo=-x/y
+[[ "$out" == "rc=2"* ]]; tap_check $? "--repo que empieza con - es un error de uso, no llega a gh" "got '$out'"
+scen s15
+tap_run out 0 python3 "$TMP/stale.py"
+tap_run out 0 python3 "$TMP/err.py" efficiency --unit pr --no-ingest
+[[ "$out" == *"antes de la migración 7"* ]]; tap_check $? "efficiency avisa de los PRs guardados sin sus reviews (antes de la migración 7)" "got '$out'"
+tap_run out 0 python3 "$TMP/err.py" compare --from-export "$TMP/old-export.json" --before 2026-11-01..2026-11-14 --after 2026-11-15..2026-11-28 --json
+[[ "$out" == "rc=0"* ]]; tap_check $? "compare --from-export lee un export de antes de la migración 7 (sin las columnas nuevas de los PRs)" "got '$out'"
 
 tap_done
