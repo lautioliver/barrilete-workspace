@@ -201,7 +201,7 @@ export default class Stats extends View {
         .when(!rows.length, (el) => el.child(div().h(ROW).flex().items_center().text_color(t.dim).child("Sin datos en este rango.")))
         .children(shown.map((r, i) => {
           const on = focus && start + i === sel;
-          return h_flex().flex_none().h(ROW).gap(10).items_center().px(6).rounded(6).bg(on ? t.raised : "transparent")
+          return h_flex().flex_none().h(ROW).gap(10).items_center().px(6).rounded(6).when(on, (el) => el.bg(t.raised))
             .child(v_flex().w(130).flex_none().min_w(0)
               .child(div().truncate().text_color(t.foreground).child(String(r.name ?? "?")))
               .when(Boolean(r.detail), (el) => el.child(div().truncate().text_size(10).text_color(t.dim).child(r.detail))))
