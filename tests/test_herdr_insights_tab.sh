@@ -18,10 +18,16 @@ cat >"$EVAL" <<'JS'
 import fs from 'node:fs';
 const src = fs.readFileSync(process.argv[2], 'utf8')
   .replace(/^import [\s\S]*?;$/gm, '').replace('export default class Stats extends View', 'class Stats extends View');
-const stub = new Proxy(function () { return stub; }, { get: () => stub, apply: () => stub });
+// los colores se validan como en gpui: un literal #rgb/#rrggbb/#rrggbbaa (el tema falso da #888888 en cada color)
+const COLOR = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+const color = (name) => (c) => { if (typeof c === 'string' && !COLOR.test(c)) throw new Error(`${name}("${c}"): no es un color`); return stub; };
+const PAINT = new Set(['bg', 'border_color', 'text_color']);
+const stub = new Proxy(function () { return stub; }, {
+  get: (_o, k) => k === Symbol.toPrimitive ? () => '' : PAINT.has(k) ? color(k) : k === 'when' ? (c, f) => (c ? f(stub) : stub) : stub,
+  apply: () => stub });
 const mod = new Function('View', 'div', 'v_flex', 'h_flex', 'theme', 'props', 'closeOverlay', 'bk', 'chips', 'plural',
   src + '\nreturn { insightsModel: typeof insightsModel === "function" ? insightsModel : null, step: typeof step === "function" ? step : null, nextSection: typeof nextSection === "function" ? nextSection : null, rangeArgs: typeof rangeArgs === "function" ? rangeArgs : null, Stats };')(
-  class {}, stub, stub, stub, () => ({}), () => ({}), () => {}, async () => ({}), () => '', (n, a, b) => `${n} ${n === 1 ? a : b}`);
+  class {}, stub, stub, stub, () => new Proxy({}, { get: () => '#888888' }), () => ({}), () => {}, async () => ({}), () => '', (n, a, b) => `${n} ${n === 1 ? a : b}`);
 const d = JSON.parse(process.argv[3]);
 let res;
 try { res = new Function('m', 'd', 'return (' + process.argv[4] + ');')(mod, d); } catch (e) { res = 'error: ' + e.message; }
@@ -121,5 +127,11 @@ tap_check $? "insights: tab pasa a la lista siguiente y shift-tab a la anterior,
 out=$(js '{}' '[m.rangeArgs(0, new Date(2026, 11, 4)), m.rangeArgs(1, new Date(2026, 11, 4)), m.rangeArgs(2, new Date(2026, 11, 4)), m.rangeArgs(2, new Date(2026, 0, 3))]')
 [ "$out" = '[[],["--since","2026-11-05"],["--since","2026-11-28"],["--since","2025-12-28"]]' ]
 tap_check $? "insights: f cambia el rango; el filtro es --since, con el día local inclusivo" "got '$out'"
+
+# la vista se dibuja entera con datos (las filas de las listas, con y sin la fila elegida): gpui rechaza un color que no
+# sea del tema o un literal #…, y «transparent» tiraba la pestaña («This view could not be re-rendered»)
+out=$(js "$FULL" '(() => { const v = Object.create(m.Stats.prototype); Object.assign(v, { data: d, error: null, loading: false, hover: null, section: 0, sel: [0, 0, 0], range: 0, handle: {} }); v.render(); return "ok"; })()')
+[ "$out" = '"ok"' ]
+tap_check $? "insights: la vista se dibuja con datos y solo usa colores que gpui acepta" "got '$out'"
 
 tap_done
