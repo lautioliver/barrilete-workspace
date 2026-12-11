@@ -283,6 +283,10 @@ caída, así que la lista puede traer chats que cerraste a propósito: para eso 
   `--now`, sin destino, a la propia sesión y a otra máquina. Si el destino trabaja, se encola como el tuyo. Los
   guardrails lo dejan pasar directo y lo frenan desacoplado (dentro de `bk _do` y `bk _do_run`, tras `nohup` o
   `setsid`, o con `&`): ahí saldría del árbol del agente y parecería tuyo.
+- `bk mensajes [n] [--json]`: lo que se mandaron los agentes con `bk say`, el más nuevo primero (de → a, si se
+  encoló y el texto, recortado a 200 caracteres). Se anotan solo los de un agente que llegaron o se encolaron, en
+  `~/.local/state/bk/mensajes.jsonl` (los últimos 500; solo local). También en la paleta, «Mensajes entre sesiones».
+  En Herdr, la barra de agentes marca `← <quien>` en el que recibió uno (#147).
   Desde #57, `bk say`, `bk approve` y `bk supervisor approve|cancel` piden además la confirmación de una persona con
   Touch ID o la contraseña del sistema (macOS LocalAuthentication), antes de ejecutar nada (`bk say` de una persona; el
   de un agente no la pide). Si cancelás, el mecanismo
@@ -825,6 +829,9 @@ Herdr lo ve quieto, pero `bk _subagents` también devuelve cuántos comandos sig
 el hook contó al terminar el turno, `state: "background"`). La fila tiene su marca (un medio círculo que gira, ◐) y
 su sección, **En 2º plano**, entre Trabajando y Quietos, con «N en 2º plano» en su segunda línea (sin el número si el hook no lo tiene). Si Herdr ve que te espera o que trabaja, manda Herdr. La barra de abajo, las pestañas y la cabecera
 del pane siguen con el estado de Herdr.
+**Mensajes entre sesiones (#147):** cuando un agente le escribe a otro con `bk say` (#145), la fila del que lo
+recibió lleva `← <quien>` primero en su segunda línea durante 10 minutos (`← i42 · hace 2m`). Sale del mismo
+`bk _subagents` (`messages`: el último por terminal), sin otro pedido.
 
 ### Las épicas en la barra
 
