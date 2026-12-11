@@ -160,6 +160,9 @@ uso: bk [comando] [--dry-run]
   peek [ventana] [n] ver qué hace un agente sin entrar (también <máquina>/<n>; sin ventana: todos, últimas líneas)
   say [agente] "…"  responder a un agente desde una terminal humana separada, fuera de chats de agente
                     Pide confirmación de una persona (Touch ID o contraseña del sistema) antes de escribir o encolar
+                    Desde un agente: manda "[de <quien>] …" sin Touch ID; nunca contesta un menú, un permiso o un
+                    plan, ni con --now, sin destino, a sí mismo o a otra máquina (#145)
+  mensajes [n] [--json]  lo que se mandaron los agentes con bk say, el más nuevo primero (#147)
                     Si el agente está trabajando, se encola y se escribe al terminar su turno (--now: ya; si corre
                     en otra máquina de Herdr, hc exec --on <m> bk say lo encola allá)
                     Con Herdr, también por su número fijo o por máquina: bk say 3 "…", bk say pc/3 "…", bk say i42 "…"
@@ -973,9 +976,52 @@ confirmar_humano() {
   python3 "$WS/lib/human_confirm.py" "$1" "$2" || die "confirmación denegada: no se ejecuta"
 }
 
+# #145: el bk say de un agente manda mensajes, no contesta por la persona.
+# say_me: la terminal (Herdr) o el pane (tmux) de quien llama
+say_me() { if [ "$BACKEND" = herdr ]; then printf '%s' "${HC_TERMINAL_ID:-}"; else printf '%s' "${TMUX_PANE:-}"; fi; }
+# say_from: con qué nombre firma el agente: su ventana (o su chat), si no su tarea. Si no es un identificador
+# (corchetes, espacios, otro texto), "agente": la marca no puede decir otra cosa que quién manda.
+say_from() {
+  local w="" me; me=$(say_me)
+  if [ -n "$me" ] && [ "$BACKEND" = herdr ]; then w=$(hd_label "$me" bk.win)
+  elif [ -n "$me" ]; then
+    w=$(tmux display-message -p -t "$me" '#{window_name}' 2>/dev/null || true)
+    [ "$w" != main ] || w=$(tmux display-message -p -t "$me" '#{session_name}' 2>/dev/null || true)
+  fi
+  if [ -z "$w" ] && [ -n "${BK_TASK_DIR:-}" ]; then w="${BK_TASK_DIR%/}"; w="${w##*/}"; fi
+  [[ "$w" =~ ^[A-Za-z0-9][A-Za-z0-9._:-]{0,39}$ ]] || w=agente
+  printf '%s' "$w"
+}
+# say_decide <pane>: si el destino espera una decisión de la persona (permiso, confianza en la carpeta, plan o un
+# "te espera" que no es una pregunta), dice cuál; si no, nada. Con un estado que no se puede leer, también frena.
+say_decide() {
+  local f
+  for f in "$STATE_DIR"/*.json; do
+    [ -f "$f" ] || continue   # sin estados: la glob queda literal (y con pipefail, un [ -f ] falso al final cortaba)
+    jq -c --arg p "$1" 'select(.pane == $p) | {ts: (.ts // 0), state, wait, phase, tool}' "$f" 2>/dev/null || true
+  done | jq -rs 'sort_by(.ts) | last // {} |
+      if .phase == "plan_pending" then "tiene un plan esperando el sí de la persona"
+      elif .state == "waiting" and .wait == "permission" then "pide permiso"
+      elif .state == "waiting" and .tool == "confianza" then "pide confiar en la carpeta"
+      elif .state == "waiting" and .wait != "question" then "espera a la persona"
+      else empty end' 2>/dev/null || echo "tiene un estado que no puedo leer"
+}
+
+# say_log <a> <terminal> <sent|queued>: anota el mensaje de un agente (#147; lo ven bk mensajes y la barra de Herdr).
+# Si no se puede anotar, el mensaje ya salió: avisa y sigue.
+say_log() {
+  python3 "$WS/lib/mensajes.py" add "$from" "$1" "$2" "$3" "$texto" || info "no pude anotar el mensaje en bk mensajes"
+}
+
 say() {
   need_backend
   local now=0; [ "${1:-}" = "--now" ] && { now=1; shift; }
+  local agente="${SAY_AGENT:-1}"   # sin el despacho de bk, como un agente: lo más restringido
+  local from="" texto=""            # #147: quién y qué, para el registro de mensajes entre sesiones
+  if [ "$agente" = 1 ]; then
+    [ "$now" -eq 0 ] || die "bk say --now es de la persona: un agente no interrumpe a otro (#145)"
+    [ $# -ge 2 ] || die 'bk say desde un agente: nombrá el destino (bk say <agente|chat> "…"); contestarle al que espera es de la persona'
+  fi
   [ $# -gt 0 ] || die 'bk say [--now] ["agente"] "mensaje"   (agente: nombre, <máquina>/<n> o palabra; sin él, el que te espera)'
   [ "$BACKEND" = herdr ] || tmux has-session -t "$SESSION" 2>/dev/null || die "no hay agentes (sesión tmux '$SESSION' vacía)"
   local win msg rc=0
@@ -991,14 +1037,27 @@ say() {
   # #57/#69: la persona confirma el destino resuelto antes de cualquier efecto (encolar acá o en otra máquina,
   # escribir). El mensaje no va al diálogo. Un nombre de chat fuera del identificador validado se confirma por su
   # terminal (t<n> o <máquina>/t<n>), que sí lo cumple
+  if [ "$agente" = 1 ]; then
+    # #145: sin Touch ID (es para lo que decide la persona); a cambio, nada que sea una decisión suya
+    case "$tp" in */*) die "bk say: $disp está en otra máquina; desde un agente, eso queda para la persona" ;; esac
+    [ "$tp" != "$(say_me)" ] || die "bk say: $disp es tu propia sesión"
+    local why; why=$(say_decide "$tp")
+    [ -z "$why" ] || die "bk say: $disp $why; eso lo contesta la persona, no un agente"
+    # Un menú abierto, aunque el mensaje sea un número: el Enter elegiría una opción por la persona
+    [ -z "$(open_menu "$tp")" ] || die "bk say: $disp tiene un menú abierto; lo contesta la persona, no un agente"
+    from=$(say_from); texto="$msg"
+    msg="[de $from] $msg"
+  else
   local dest="$win"; case "$dest" in *[!A-Za-z0-9._:/-]*|"") dest="$tp" ;; esac
   [ "${#dest}" -le 64 ] || dest="$tp"
   confirmar_humano "bk say" "$dest"
+  fi
   # Trabajando en esta máquina (ADR-005 D8): se encola acá y el hook lo escribe cuando el agente termina el turno
   case "$win:$tp" in chat:*|*:*"/"*) ;; *)
     local td; td=$(python3 "$TASKS" find --window "$win" 2>/dev/null || true)
     if [ -n "$td" ] && [ "$now" -eq 0 ] && [ "$(pane_state "$tp")" = working ]; then
       python3 "$TASKS" queue "$td" "$msg"
+      [ "$agente" != 1 ] || say_log "$win" "$tp" queued
       info "→ $win está trabajando: encolado, se lo escribo al terminar su turno (bk say --now para ya)"
       return
     fi ;;
@@ -1032,6 +1091,7 @@ say() {
   # Con un menú abierto solo llegó hasta acá un número: es la respuesta al menú (en Herdr hace falta forzarlo)
   be_type "$tp" "$msg" "${menu:+force}" \
     || die "no pude escribirle a $disp (si espera en un diálogo: bk peek $disp)"
+  [ "$agente" != 1 ] || say_log "$disp" "$tp" sent
   info "→ $disp: $msg   (bk peek $disp para ver la respuesta)"
 }
 
@@ -2221,7 +2281,10 @@ case "${1:-}" in
   ls)          shift; ls_agents "${1:-}" ;;
   go)          shift; go "${1:-}" ;;
   peek)        shift; peek "${1:-}" "${2:-}" ;;
-  say)         shift; python3 "$WS/lib/human_cli.py" say || exit 1; say "$@" ;;
+  mensajes)    shift; exec python3 "$WS/lib/mensajes.py" list "$@" ;;
+  # #145: una persona (fuera del árbol de un agente) confirma con Touch ID; un agente manda mensajes marcados
+  say)         shift
+               if python3 "$WS/lib/human_cli.py" say 2>/dev/null; then SAY_AGENT=0 say "$@"; else SAY_AGENT=1 say "$@"; fi ;;
   watch)       shift; watch "${1:-}" ;;
   stop)        shift; stop "${1:-}" ;;
   clean)       shift; exec python3 "$WS/lib/clean.py" "$@" ;;

@@ -132,9 +132,7 @@ check_eq "$(bk peek i7 2>&1 | tail -1)" "⏺ Terminé el paso 2" "bk peek: lee l
 : >"$HD_FAKE/log"; : >"$TMP/human_cli.log"; hbk say i7 "hola agente" >/dev/null 2>&1
 check_eq "$(log)" "hc send t2 hola agente" "bk say: le escribe a la terminal del agente"
 check_eq "$(cat "$TMP/human_cli.log")" "say" "bk say: pasa antes por el control de terminal humana"
-: >"$HD_FAKE/log"; out=$(BK_TASK_DIR="$TMP" bk say i7 "desde una tarea" 2>&1); rc=$?
-check_eq "$rc $(log | grep -c send)" "1 0" "bk say desde una tarea (BK_TASK_DIR): se niega y no escribe"
-check_eq "$(has "$out" "terminal humana separada")" "si" "bk say desde una tarea: dice dónde correrlo"
+# bk say desde una tarea (BK_TASK_DIR, con el human_cli real): tests/test_say_agente.sh (#145)
 printf '¿Aprobar?\n❯ 1. Sí\n  2. No\nEnter to select · Esc to cancel\n' >"$HD_FAKE/screen-t2"
 : >"$HD_FAKE/log"; out=$(hbk say i7 "mejor explicame" 2>&1); rc=$?
 check_eq "$rc $(log | grep -c send)" "1 0" "bk say con un menú abierto: no manda texto"

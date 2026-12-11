@@ -5,9 +5,11 @@ Solo metadatos: los hooks relacionan sesión y terminal; agents.subagents excluy
 los terminados y los transcripts sin actividad por más de diez minutos.
 También dice cuántos comandos en segundo plano (tests, CI, Monitor…) dejó corriendo el último turno de cada
 terminal: Herdr ve el chat quieto y lo daría por listo; el hook (hooks/agent_state.sh) los cuenta al terminar el turno.
+Y el último mensaje de bk say de un agente a cada terminal (#147, lib/mensajes.py).
 """
 import json
 import agents as A
+import mensajes as M
 import sidebar as S
 
 
@@ -32,7 +34,13 @@ def snapshot():
                              "background": meta.get("requestShape") == "background", "path": path})
         if children:
             out[terminal] = children
-    return {"by_terminal": out, "background": background}
+    # #147: el último mensaje de bk say que le mandó un agente a cada terminal en los últimos 10 minutos (la barra
+    # lo muestra como «← i42»). Si el registro no se puede leer, no hay mensajes: la barra sigue igual.
+    try:
+        messages = M.recent(10)
+    except (OSError, ValueError):
+        messages = {}
+    return {"by_terminal": out, "background": background, "messages": messages}
 
 
 if __name__ == "__main__":
