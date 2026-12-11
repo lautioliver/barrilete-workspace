@@ -32,7 +32,7 @@ siguen todos en la sesión `agents`. `bk open` sin argumento lista los workspace
 ```
 
 - **Chat**: un `claude` donde hablás con los agentes (mensajes entre sesiones). Para responderles, usá `bk say` desde una
-  terminal humana separada: dentro del chat (`! bk say …`) se niega.
+  terminal humana separada: dentro del chat (`! bk say …`) cuenta como un agente (ver *Hablar con los agentes sin entrar*).
 - **Agentes en vivo**: un panel que se reparte entre los agentes que trabajan (encabezado con rol/modelo/estado
   y lo último que dijeron); los terminados van abajo en una línea. Solo lectura.
 - Las proporciones se reacomodan solas al conectarse o redimensionar (hooks de tmux → `bk _layout`).
@@ -274,11 +274,18 @@ caída, así que la lista puede traer chats que cerraste a propósito: para eso 
 ## Hablar con los agentes sin entrar
 - `bk peek [ventana]`: la pantalla de un agente (sin ventana: las últimas líneas de todos).
 - `bk say <ventana> "…"`: escribe en su ventana como si fuera tu teclado; sirve para responder un menú o aprobar un plan.
-  Corré `bk say` desde una terminal humana separada, fuera del chat o la sesión del agente. Los guardrails bloquean el
-  comando dentro de herramientas de agentes (también dentro de `bk _do` y `bk _do_run`) y el CLI verifica el proceso
-  que lo invoca.
+  Para eso corré `bk say` desde una terminal humana separada, fuera del chat o la sesión del agente: el CLI mira el
+  árbol de procesos de quien lo invoca.
+  **Desde un agente (#145)** `bk say` también anda, pero manda mensajes, no contesta por vos: le escribe a otro agente o
+  a un chat con la marca `[de <quien>]` adelante (su ventana o su tarea; si no es un nombre válido, `agente`) y sin
+  Touch ID. Se rechaza, sin escribir nada, si el destino tiene un menú abierto (aunque el mensaje sea un número), pide
+  permiso o confiar en la carpeta, tiene un plan esperando tu sí o te espera sin una pregunta de texto; también
+  `--now`, sin destino, a la propia sesión y a otra máquina. Si el destino trabaja, se encola como el tuyo. Los
+  guardrails lo dejan pasar directo y lo frenan desacoplado (dentro de `bk _do` y `bk _do_run`, tras `nohup` o
+  `setsid`, o con `&`): ahí saldría del árbol del agente y parecería tuyo.
   Desde #57, `bk say`, `bk approve` y `bk supervisor approve|cancel` piden además la confirmación de una persona con
-  Touch ID o la contraseña del sistema (macOS LocalAuthentication), antes de ejecutar nada. Si cancelás, el mecanismo
+  Touch ID o la contraseña del sistema (macOS LocalAuthentication), antes de ejecutar nada (`bk say` de una persona; el
+  de un agente no la pide). Si cancelás, el mecanismo
   no está disponible o hay error, la operación se deniega. No hay alternativa por terminal. El diálogo muestra solo la
   operación y el destino (la ventana, la tarea o el run), nunca el texto del mensaje.
 - `bk watch [ventana]`: espejo en vivo de un agente; sin ventana toma el próximo libre.
