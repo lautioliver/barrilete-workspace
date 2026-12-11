@@ -4,7 +4,8 @@
 // nuevo de su proyecto (bk _hub session-go); sobre una abierta fuera de Herdr (tmux u otra terminal) solo avisa.
 // ctrl+x dos veces sobre una abierta la cierra: bk stop si es un agente del kit; si no, su pestaña (o solo su pane,
 // si la pestaña tiene más). Si siguió de otros chats abiertos (handoffs, bk.from), el primer ctrl+x abre bk-cerrar
-// (herdr/mods/cerrar) con la cadena entera para elegir cuáles cerrar. Los datos: bk _hub sessions.
+// (herdr/mods/cerrar) con la cadena entera para elegir cuáles cerrar. ctrl+shift+x abre el mismo popup con todos los chats y
+// terminales abiertos, para marcar varios y cerrarlos juntos. Los datos: bk _hub sessions.
 
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
@@ -114,7 +115,7 @@ export default class Sessions extends Panel {
     if (row.away) return tail;   // fuera de Herdr: no hay a dónde saltar
     if (!row.term) return [["enter", "buscarla con bk"], ...tail];
     const shut = before(row.term, terminals()) ? "cerrar con sus chats de antes…" : this.confirm === row.sid ? "de nuevo para cerrar" : "cerrar";
-    return [["enter", "ir a su pestaña"], ["ctrl-x", shut], ...tail];
+    return [["enter", "ir a su pestaña"], ["ctrl-x", shut], ["ctrl-shift-x", "cerrar varios"], ...tail];
   }
 
   moved() {
@@ -136,6 +137,7 @@ export default class Sessions extends Panel {
   }
 
   key(e, row, cx) {
+    if (e.modifiers.control && e.modifiers.shift && (e.key === "x" || e.key === "X")) { goto("bk-cerrar", { props: { many: true }, overlay: CERRAR }); return true; }
     if (!e.modifiers.control || e.key !== "x") return false;
     if (row?.open) this.shut(row, cx);
     return true;

@@ -1,11 +1,12 @@
 // alt+a: los agentes vivos de Herdr, los que te esperan arriba, y a la derecha lo último que se ve en la terminal
 // del elegido. Enter va a su pestaña, Tab le escribe (bk say si es de bk, hc send si no), ctrl+x dos veces lo
-// cierra (bk stop si es un agente del kit) y ctrl+o lo espía sin moverte. Los sub-agentes van bajo su padre.
+// cierra (bk stop si es un agente del kit) y ctrl+o lo espía sin moverte. ctrl+shift+x abre «Cerrar chats y terminales»
+// (herdr/mods/cerrar con many) para marcar varios y cerrarlos juntos. Los sub-agentes van bajo su padre.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, run, hc, notify, settings } from "herdr";
-import { Panel, rank, bk, chips, lit, dot, ago, tilde, clean, lastLine, plural } from "./kit.js";
+import { Panel, rank, bk, chips, lit, dot, ago, tilde, clean, lastLine, plural, goto } from "./kit.js";
 
 const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 const GROUPS = [
@@ -20,6 +21,7 @@ const LINE = 17;       // alto de una línea de la vista previa
 const SURE_MS = 4000;  // cuánto espera el segundo ctrl+x
 const HOLD_MS = 300;   // Panel vuelve la selección al principio al salir del modo texto: se sostiene este rato
 const ID_W = 22;
+const CERRAR = { kind: "dialog", width: 540, height: 400 };   // el SIZE de herdr/mods/cerrar
 
 // Un sub-agente sin pane no está en agents(): vale lo que dice su terminal. Nunca queda "done": le avisa a su padre.
 export function subStatus(k, listed) {
@@ -245,9 +247,9 @@ export default class Agents extends Panel {
   }
 
   hints(row) {
-    if (!row) return [["ctrl-r", "recargar"], ["escape", "cerrar"]];
+    if (!row) return [["ctrl-shift-x", "cerrar varios"], ["ctrl-r", "recargar"], ["escape", "cerrar"]];
     return [["enter", row.a ? "ir a su pestaña" : "espiar"], ["tab", "escribirle"], ["ctrl-o", "espiar"],
-      ["ctrl-x", this.confirm === row.address ? "de nuevo para cerrar" : "cerrar"], ["escape", "salir"]];
+      ["ctrl-x", this.confirm === row.address ? "de nuevo para cerrar" : "cerrar"], ["ctrl-shift-x", "varios"], ["escape", "salir"]];
   }
 
   empty() { return this.query.trim() ? null : "No hay agentes vivos. alt+i lanza uno sobre un issue."; }
@@ -264,6 +266,7 @@ export default class Agents extends Panel {
   key(e, row, cx) {
     const k = e.key, m = e.modifiers;
     if (k === "tab" && !m.control && !m.shift) { if (row) this.write(row); return true; }
+    if (m.control && m.shift && (k === "x" || k === "X")) { goto("bk-cerrar", { props: { many: true }, overlay: CERRAR }); return true; }
     if (!m.control || !row) return false;
     if (k === "x") { this.shut(row, cx); return true; }
     if (k === "o") { this.close(); run("terminal.peek", { terminal: row.address }); return true; }
