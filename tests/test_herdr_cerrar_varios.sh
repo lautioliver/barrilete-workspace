@@ -104,6 +104,14 @@ v = await open(); out = v.render();
 const s = text(out).join(' | ');
 say('meta', () => (s.includes('chat · Uno · trabajando · 5min') && s.includes('terminal · 10min') ? '' : s));
 
+// Una lista que no entra (listH medido: dos filas): ↓ lleva la vista con la elegida
+v = await open(); v.listH = 100; out = v.render();
+const shownIds = () => walk(out).map((x) => x.$id).filter((i) => /^cc-(chat|shell)/.test(i ?? ''));
+const first = shownIds();
+for (let i = 0; i < 4; i++) { key('down'); out = v.render(); }
+const last = shownIds();
+say('scroll-sigue', () => eq([first.includes('cc-chat-i'), last.includes('cc-chat-w'), last.includes('cc-chat-i'), v.scroll > 0], [true, true, false, true]));
+
 TERMS = []; v = await open(); out = v.render();
 key('down'); key('space'); key('a'); key('enter');
 say('vacio', () => (text(out).includes('No hay chats ni terminales abiertos.') ? eq([calls, closed], [[], []]) : text(out).join(' | ')));
@@ -150,6 +158,7 @@ has cierra-marcados; tap_check $? "varios: espacio o clic marcan y Enter cierra 
 has a-todos; tap_check $? "varios: a marca todos y otra vez los desmarca" "$(why a-todos)"
 has ctrl-enter-no-cierra-todo; tap_check $? "varios: ctrl+enter cierra solo los marcados, no todo" "$(why ctrl-enter-no-cierra-todo)"
 has meta; tap_check $? "varios: cada fila dice si es chat o terminal, su espacio, su estado y hace cuánto" "$(why meta)"
+has scroll-sigue; tap_check $? "varios: con más filas de las que entran, ↓ mueve la vista con la elegida" "$(why scroll-sigue)"
 has vacio; tap_check $? "varios: sin chats ni terminales lo dice y las teclas no rompen" "$(why vacio)"
 has paleta; tap_check $? "varios: alt+k tiene «Cerrar varios chats y terminales…»" "$(why paleta)"
 has sesiones-ctrl-shift-x; tap_check $? "varios: ctrl+shift+x en Sesiones lo abre" "$(why sesiones-ctrl-shift-x)"

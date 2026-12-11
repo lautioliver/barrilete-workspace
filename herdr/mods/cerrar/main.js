@@ -11,12 +11,15 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, panes, spaces, run, exec, props, closeOverlay, theme, notify, shared } from "herdr";
+import { agents, terminals, panes, spaces, run, exec, props, closeOverlay, theme, notify, shared, settings } from "herdr";
 import { ICONS, PROSE, WORD, ago, ids, said, mark, keycap } from "./kit.js";
 
 // El tamaño con el que lo abren el menú y Sesiones (el mismo que mod.json; un test los compara)
 export const SIZE = { kind: "dialog", width: 540, height: 400 };
 const bin = () => shared("bk.bin") || "bk";
+// Cada fila mide 44 y van separadas por 2. La lista corre el scroll a mano, como Panel (hub/kit.js): con
+// overflow_y_scroll, ↑↓ movía la elegida fuera de la vista y la lista no la seguía.
+const ROW = 44, STEP = ROW + 2;
 const pinned = (x) => Boolean(x?.pinned || x?.labels?.["herdr.pinned"]);
 
 // La cadena de un chat: [él, el chat del que siguió, el de antes de ese…], solo terminales vivas. Como lineage():
@@ -131,6 +134,16 @@ export default class Cerrar extends View {
     const shown = this.marked();
     const picked = new Set(shown);
     this.at = Math.max(0, Math.min(this.at, list.length - 1));
+    // Lo que entra en la lista (listH, medido) y el scroll justo para que la elegida se vea
+    const H = this.listH ?? 0, total = list.length * STEP - 2;
+    const fixed = H > 0 && total > H, max = Math.max(0, total - H);
+    this.scroll = this.scroll ?? 0;
+    if (fixed) {
+      const top = this.at * STEP;
+      if (top < this.scroll) this.scroll = top;
+      if (top + ROW > this.scroll + H) this.scroll = top + ROW - H;
+    }
+    this.scroll = fixed ? Math.max(0, Math.min(this.scroll, max)) : 0;
     const button = (id, label, on, primary, click) => div().id(id).h(28).px(12).flex().items_center().rounded(7)
       .text_size(12.5).when(on, (el) => el.cursor_pointer().on_click(click))
       .bg(primary && on ? t.ansi1 ?? t.blocked : t.raised).border_1().border_color(primary && on ? t.ansi1 ?? t.blocked : t.border)
@@ -141,7 +154,7 @@ export default class Cerrar extends View {
       const on = i === this.at, keep = !picked.has(a);
       const status = agents().find((g) => g.address === a)?.status;
       const meta = this.metaOf(a, i, status);
-      return h_flex().id(`cc-${a}`).h(44).px(10).gap(10).flex_none().rounded(7).items_center().cursor_pointer()
+      return h_flex().id(`cc-${a}`).h(ROW).px(10).gap(10).flex_none().rounded(7).items_center().cursor_pointer()
         .when(on, (el) => el.bg(t.selected))
         .hover((s) => s.bg(on ? t.selected : t.hover))
         .on_hover((h, cx) => { if (h && this.at !== i) { this.at = i; cx.notify(); } })
@@ -176,7 +189,21 @@ export default class Cerrar extends View {
         .child(div().text_size(11.5).text_color(t.dim)
           .child(this.many ? "Marcá (espacio o clic) los que querés cerrar; la conversación de un chat queda en Sesiones para retomarla. Los agentes del kit se cierran desde Agentes (alt+a)."
             : "Siguieron uno de otro por handoffs. Se cierran los marcados: desmarcá (espacio o clic) los que querés guardar.")))
-      .child(v_flex().id("cc-list").flex_1().min_h(0).gap(2).overflow_y_scroll().children(list.map(row))
+      .child(v_flex().id("cc-list").flex_1().min_h(0).relative().overflow_hidden().when(!fixed, (el) => el.gap(2))
+        .on_size_change((size, cx) => {
+          const h = Math.floor(size.height / (settings()?.zoom ?? 1));
+          if (h > 0 && h !== this.listH) { this.listH = h; cx.notify(); }
+        })
+        .on_scroll_wheel((e, cx) => {
+          if (!fixed) return;
+          this.scroll = Math.max(0, Math.min(this.scroll - e.delta.y, max));
+          // La elegida no queda fuera de la vista: si no, el próximo render volvería el scroll a ella
+          while (this.at < list.length - 1 && this.at * STEP < this.scroll) this.at++;
+          while (this.at > 0 && this.at * STEP + ROW > this.scroll + H) this.at--;
+          cx.notify();
+        })
+        .children(list.map((a, i) => [a, i]).filter(([, i]) => !fixed || (i * STEP + ROW > this.scroll && i * STEP < this.scroll + H))
+          .map(([a, i]) => (fixed ? row(a, i).absolute().left(0).right(0).top(i * STEP - this.scroll) : row(a, i))))
         .when(!list.length, (el) => el.child(div().p(20).text_size(12.5).text_color(t.dim).child("No hay chats ni terminales abiertos."))))
       .child(h_flex().flex_none().gap(8).items_center().justify_end()
         .child(div().flex_1().text_size(11).text_color(t.dim).child(this.many ? "↑↓ mover · espacio marcar · a todos · esc cancelar" : "↑↓ mover · espacio marcar · esc cancelar"))
