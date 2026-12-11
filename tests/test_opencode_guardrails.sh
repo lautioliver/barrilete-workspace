@@ -206,10 +206,11 @@ await test('plugin denies the permission when guardrails.py crashes', async () =
   await hooks.permission[0](ev);
   assert.equal(ev.effect, 'deny');
 });
-await test('plugin blocks bk say via tool.execute.before', async () => {
+await test('plugin lets a direct bk say through and blocks it inside bk _do (#145)', async () => {
   const { ctx, hooks } = mkctx({ scriptsDir: path.join(repo, 'scripts/agents') }, repo);
   await plugin.setup(ctx);
-  await assert.rejects(() => hooks.toolBefore[0]({ tool: 'shell', input: { command: 'bk say hola' } }), /Blocked|human/i);
+  await hooks.toolBefore[0]({ tool: 'shell', input: { command: 'bk say i7 hola' } });
+  await assert.rejects(() => hooks.toolBefore[0]({ tool: 'shell', input: { command: 'bk _do -- say i7 hola' } }), /Blocked|human/i);
 });
 await test('plugin blocks bk approve via tool.execute.before', async () => {
   const { ctx, hooks } = mkctx({ scriptsDir: path.join(repo, 'scripts/agents') }, repo);
@@ -274,7 +275,7 @@ node_case "plugin no task events without BK_TASK_DIR"; tap_check $? "node case: 
 node_case "plugin denies shell when guardrails.py is missing at setup"; tap_check $? "node case: plugin denies shell when guardrails.py is missing at setup"
 node_case "plugin denies shell when guardrails.py crashes"; tap_check $? "node case: plugin denies shell when guardrails.py crashes"
 node_case "plugin denies the permission when guardrails.py crashes"; tap_check $? "node case: plugin denies the permission when guardrails.py crashes"
-node_case "plugin blocks bk say via tool.execute.before"; tap_check $? "node case: plugin blocks bk say via tool.execute.before"
+node_case "plugin lets a direct bk say through and blocks it inside bk _do (#145)"; tap_check $? "node case: plugin lets a direct bk say through and blocks it inside bk _do (#145)"
 node_case "plugin blocks bk approve via tool.execute.before"; tap_check $? "node case: plugin blocks bk approve via tool.execute.before"
 node_case "plugin allows bk land --wait and bk routing summary"; tap_check $? "node case: plugin allows bk land --wait and bk routing summary"
 node_case "plugin blocks git push when the tool is named bash or Bash"; tap_check $? "node case: plugin blocks git push when the tool is named bash or Bash"
@@ -311,7 +312,7 @@ PY
   rule_check x shell "gh release create v1" deny; tap_check $? "config-real-deny-release" "gh release create → deny"
   rule_check x shell "gh pr merge 1" deny; tap_check $? "config-real-deny-pr-merge" "gh pr merge → deny"
   rule_check x shell "git commit -m x --no-verify" deny; tap_check $? "config-real-deny-no-verify" "--no-verify → deny"
-  rule_check x shell "bk say hola" deny; tap_check $? "config-real-deny-bk-say" "bk say → deny"
+  rule_check x shell "bk say i7 hola" allow; tap_check $? "config-real-allow-bk-say" "bk say → allow: bk decide qué manda un agente (#145)"
   rule_check x shell "bk approve 3" deny; tap_check $? "config-real-deny-bk-approve" "bk approve → deny"
   rule_check x shell "bk land --wait" allow; tap_check $? "config-real-allow-bk-land" "bk land --wait sigue permitido"
   rule_check x shell "gh workflow run x" ask; tap_check $? "config-real-ask-workflow" "gh workflow → ask"

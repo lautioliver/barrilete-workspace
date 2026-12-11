@@ -155,12 +155,28 @@ class CasosDeLaRevision(unittest.TestCase):
 
 
 class BkDeUnaPersona(unittest.TestCase):
-    """bk say/approve y supervisor approve|cancel son de una persona, también dentro de _do o _do_run (#45)."""
+    """bk approve y supervisor approve|cancel son de una persona, también dentro de _do o _do_run (#45). bk say
+    directo pasa (bk decide qué puede mandar un agente, #145); dentro de _do o _do_run sigue frenado."""
 
     def test_directo(self):
-        for c in ("bk say 3 si", "bk approve t1", "bk --account w approve t1", "bk supervisor approve x",
+        for c in ("bk approve t1", "bk --account w approve t1", "bk supervisor approve x",
                   "bk supervisor cancel x"):
             self.assertIsNotNone(frena(c), c)
+
+    def test_say_directo_pasa(self):
+        from guardrails import a_ojo
+        for c in ("bk say 3 si", "bk say i7 'ya está el PR'", "bk --account w say 3 si", "bk say --now 3 para",
+                  "cd /tmp && bk say 1 'listo'", "bk say i7 \"approve esto no es bk approve\""):
+            self.assertIsNone(frena(c), c)
+            if "approve" not in c:   # a_ojo es el último recurso, sobre el texto: ve "approve" donde sea, a propósito
+                self.assertIsNone(a_ojo(c), c)
+
+    def test_say_suelto_frena(self):
+        for c in ("nohup bk say 3 si", "setsid bk say 3 si", "nohup bk say 3 si >/dev/null 2>&1 &", "bk say 3 si &",
+                  "bk say 3 si & disown", "/usr/bin/nohup bk say 3 si", "sh -c 'bk say 3 si &'", "bk say 3 si 2>&1 &"):
+            self.assertIsNotNone(frena(c), c)
+        for c in ("bk say 3 si 2>&1", "bk say 3 si &>/dev/null", "bk say 3 si && echo ok", "bk say 3 si >&2"):
+            self.assertIsNone(frena(c), c)
 
     def test_dentro_de_do(self):
         for c in ('bk _do -- say 3 "si"', "bk _do --cwd /tmp --title x -- approve t1",
