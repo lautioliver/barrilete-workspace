@@ -14,10 +14,9 @@ STATE_DIR="$HOME/.cache/sketchybar/agents"
 export BK_STATE_DIR="$STATE_DIR"   # lib/agents.py lee el mismo estado
 DRY=0
 TASKS="$WS/lib/tasks.py"   # tareas de los agentes (ADR-005 del kit): task.json + events.jsonl
-# Dónde viven los chats y los agentes: tmux (el workspace de siempre) o herdr (la app Herdr, lib/herdr.sh).
-# Manda BK_BACKEND; si no, ~/.config/bk/backend (bk backend tmux|herdr). Sin nada: tmux.
+# Dónde viven los chats y los agentes: tmux (el workspace de siempre), herdr (la app Herdr, lib/herdr.sh) u orca
+# (la app Orca, lib/orca.sh). Manda BK_BACKEND; si no, ~/.config/bk/backend (bk backend tmux|herdr|orca). Sin nada: tmux.
 BACKEND="${BK_BACKEND:-$(cat "$HOME/.config/bk/backend" 2>/dev/null || true)}"
-_RAW_BACKEND="$BACKEND"   # stub del rojo de #151
 # En los checks (lib/checks.sh: BK_TEST_STRICT=1) un test tiene que decir su backend: el de por defecto, o el de la
 # config de tu HOME real (BK_TEST_REAL_HOME), abriría o cerraría terminales de verdad. Sale con 3, que tap.sh no
 # confunde con un crash.
@@ -28,7 +27,7 @@ if [ -z "$BACKEND" ] && [ "${BK_TEST_STRICT:-}" = 1 ]; then
   printf 'bk: este test corre bk sin backend: fijá BK_BACKEND (tmux, herdr) o ~/.config/bk/backend en su HOME\n' >&2
   exit 3
 fi
-[ "$BACKEND" = herdr ] || BACKEND=tmux
+case "$BACKEND" in herdr|orca) ;; *) BACKEND=tmux ;; esac
 export BK_BACKEND="$BACKEND"   # lib/agents.py, lib/handoff.py y lo que bk lance usan el mismo
 
 # bk corre como vos: si este shell heredó la config de gh del bot (un chat que retomó el entorno
@@ -56,12 +55,14 @@ uso: bk [comando] [--dry-run]
   (sin comando)     el workspace del proyecto de esta carpeta: chat + riel (sesión tmux "bk-<proyecto>";
                     si ya existe, vuelve a ella). Uno por proyecto, cada uno en su escritorio
                     Con Herdr (bk backend herdr): el espacio del proyecto, con su chat en una pestaña
-  backend [tmux|herdr]  dónde viven los chats y agentes: el workspace de tmux o la app Herdr (cada proyecto un
+  backend [tmux|herdr|orca]  dónde viven los chats y agentes: el workspace de tmux o la app Herdr (cada proyecto un
                     espacio, cada chat o agente una pestaña; sin riel ni tira: la lista de agentes es la de Herdr)
                     bk backend herdr instala además en Herdr lo de herdr/: las teclas alt+… (abajo), los mods y
                     paneles que abren, los temas y el layout bk-lavanda con su vista previa: espacios y agentes a
                     la izquierda, pestañas, a la derecha sesión, GitHub y cambios, y abajo la barra de estado
                     (herdr-app do layout.switch --name bk-lavanda; main vuelve al de Herdr)
+                    bk backend orca: cada agente es una terminal de la app Orca en el workspace de su worktree,
+                    vinculado a su issue (bk run, ls, go, stop y open; el resto llega en la épica #149)
   rerun [--go] [pr…]  volver a correr los checks de Actions que fallaron (sin --go: solo muestra)
   new | n           popup "Nuevo": chat nuevo en este proyecto u otro workspace (alt+n, o + en la tira)
                     Con Herdr, alt+n abre el panel Nuevo: chat, en una rama, con nombre, suelto (los chats preguntan
@@ -581,12 +582,13 @@ relaunch_chat() {
 
 # ---------- tmux ----------
 need_tmux() { command -v tmux >/dev/null || die "falta tmux (brew install tmux)"; }
-need_backend() { if [ "$BACKEND" = herdr ]; then need_herdr; else need_tmux; fi; }
+need_backend() { case "$BACKEND" in herdr) need_herdr ;; orca) need_orca ;; *) need_tmux ;; esac; }
 # tmux_only <comando> <qué hay en Herdr>: lo que es del workspace de tmux (riel, tira, fotos) no corre con Herdr
 tmux_only() { [ "$BACKEND" = tmux ] || die "bk $1 es del workspace de tmux. Con Herdr: $2"; }
 
 has_window() {
   if [ "$BACKEND" = herdr ]; then [ -n "$(hd_term_of_win "$1")" ]; return; fi
+  if [ "$BACKEND" = orca ]; then [ -n "$(or_term_of_win "$1")" ]; return; fi
   tmux list-windows -t "$SESSION" -F '#{window_name}' 2>/dev/null | grep -qx "$1"
 }
 
@@ -594,17 +596,20 @@ has_window() {
 # be_screen <pane> [líneas de historia]: lo que muestra la pantalla (sin líneas: solo lo visible)
 be_screen() {
   if [ "$BACKEND" = herdr ]; then hd_hc read "$1" --lines "${2:-0}" 2>/dev/null
+  elif [ "$BACKEND" = orca ]; then or_screen "$1"
   else tmux capture-pane -p -J -t "$1" ${2:+-S "-$2"} 2>/dev/null; fi
 }
 # be_type <pane> <texto> [force]: escribirlo y Enter. force (solo Herdr): también si el programa espera en un
 # diálogo; sin eso hc no escribe ahí. Lo usa bk say para responder un menú con su número.
 be_type() {
   if [ "$BACKEND" = herdr ]; then hd_hc send ${3:+--force} -- "$1" "$2" >/dev/null
+  elif [ "$BACKEND" = orca ]; then or_type "$1" "$2"
   else tmux send-keys -t "$1" -l -- "$2"; sleep 0.2; tmux send-keys -t "$1" Enter; fi
 }
 # agent_wins: las ventanas de los agentes, una por línea
 agent_wins() {
   if [ "$BACKEND" = herdr ]; then hd_agents | cut -f1
+  elif [ "$BACKEND" = orca ]; then or_agents | cut -f1
   else tmux list-windows -t "$SESSION" -F '#{window_name}' 2>/dev/null || true; fi
 }
 
@@ -623,7 +628,7 @@ bot_env() {
   python3 "$WS/lib/ghapp.py" ghconfig "$cfg" "$slug" 2>/dev/null || return 0
   # El renovador lo lanza el server de tmux: así no queda colgado de esta terminal
   if pgrep -f "ghapp.py keep $cfg" >/dev/null; then :
-  elif [ "$BACKEND" = herdr ]; then   # sin server de tmux: suelto de esta terminal con nohup
+  elif [ "$BACKEND" != tmux ]; then   # sin server de tmux (Herdr, Orca): suelto de esta terminal con nohup
     (nohup python3 "$WS/lib/ghapp.py" keep "$cfg" "$slug" >/dev/null 2>&1 &)
   else
     tmux run-shell -b "python3 $(sq "$WS/lib/ghapp.py") keep $(sq "$cfg") $(sq "$slug") >/dev/null 2>&1; true" 2>/dev/null
@@ -723,11 +728,12 @@ launch() {
   [ "$DRY" -eq 1 ] && { info "(dry-run: no se lanzó nada)"; return 0; }
 
   mem_ok || exit 1
-  if [ "$BACKEND" = herdr ]; then hd_up; else need_tmux; fi
+  case "$BACKEND" in herdr) hd_up ;; orca) need_orca ;; *) need_tmux ;; esac
   if has_window "$win"; then
     # Misma ventana en otro proyecto (#12 de abra y #12 del kit): prefijar con el proyecto
     local other mine
     if [ "$BACKEND" = herdr ]; then other=$(hd_label "$(hd_term_of_win "$win")" bk.project)
+    elif [ "$BACKEND" = orca ]; then other=$(or_reg "$(or_term_of_win "$win")" project)
     else other=$(project_of "$(tmux display-message -p -t "$SESSION:$win" '#{pane_current_path}')"); fi
     mine=$(project_of "$dir")
     if [ "$other" != "$mine" ]; then win="${mine:0:8}-$win"; fi
@@ -773,6 +779,17 @@ launch() {
       die "no pude lanzar $win en Herdr"
     fi
     hd_id_give "$pane" >/dev/null 2>&1 || true   # su número fijo de ventana (alt+N, bk go N)
+  elif [ "$BACKEND" = orca ]; then
+    # Una terminal de Orca en el workspace del worktree; tipo, ventana, rol, issue y cuenta van al registro de bk
+    if ! pane=$(or_launch "$win" "$dir" "$full" "${env[@]}") \
+       || ! or_reg_add "$pane" agent "$win" "$(project_of "$dir")" "$role" "$ref" "$cta" "$dir"; then
+      # sin registro bk no lo encuentra: no dejar una terminal suelta ni una tarea recién creada sin agente
+      [ -z "$pane" ] || or_cli terminal close --terminal "$pane" --json >/dev/null 2>&1 || true
+      [ "$fresh" = 0 ] || python3 "$TASKS" cancel "$tdir" >/dev/null 2>&1 || true
+      [ -z "$tmpd" ] || rmdir "$tmpd" 2>/dev/null || true
+      die "no pude lanzar $win en Orca"
+    fi
+    or_link "$dir" "$ref"
   else
   parent=$(launcher_of)
   if tmux has-session -t "$SESSION" 2>/dev/null; then
@@ -864,6 +881,10 @@ cmd_approve() {
 # palabra del título. Si no alcanza, en una terminal abre el selector; si no, lista los candidatos y falla.
 # Pane de lo que devolvió resolve_win: un agente (su ventana) o un chat (chat:<workspace>)
 win_pane() {
+  if [ "$BACKEND" = orca ]; then
+    case "$1" in chat:*) ;; *) or_term_of_win "$1" ;; esac
+    return
+  fi
   if [ "$BACKEND" = herdr ]; then
     case "$1" in chat:*) hd_chat_term "${1#chat:}" ;; *) hd_term_of_win "$1" ;; esac
     return
@@ -875,6 +896,7 @@ win_pane() {
 }
 
 resolve_win() {
+  if [ "$BACKEND" = orca ]; then or_resolve "$1"; return; fi
   # Con Herdr, un número corto es primero el número fijo de la ventana (bk.id), si es único; si no, agents.py decide
   if [ "$BACKEND" = herdr ] && [[ "$1" =~ ^[0-9]{1,2}$ ]]; then
     local byid; byid=$(hd_id_win "$1" 2>/dev/null) || byid=""
@@ -889,6 +911,13 @@ resolve_win() {
 
 go() {
   local win="${1:-}" rc=0
+  if [ "$BACKEND" = orca ]; then
+    need_orca
+    [ -n "$win" ] || { info "los agentes de bk en Orca: bk ls (bk go <agente> muestra uno)"; return; }
+    win=$(resolve_win "$win") || exit 1
+    local h; h=$(win_pane "$win"); [ -n "$h" ] || die "no encuentro a $win en Orca"
+    or_go "$h"; return
+  fi
   if [ "$BACKEND" = herdr ]; then
     # Sin agente: Herdr abierto (su lista de agentes es el "bk go" de siempre). Con agente o chat: su pestaña.
     hd_up
@@ -1632,6 +1661,7 @@ cmd_chat() {
 
 cmd_open() {
   if [ "$BACKEND" = herdr ]; then hd_open "$@"; return; fi
+  if [ "$BACKEND" = orca ]; then or_open "$@"; return; fi
   local q="${1:-}"
   if [ -z "$q" ]; then
     tmux list-sessions -F '#{session_name}	#{?session_attached,abierto,en segundo plano}	#{session_path}' 2>/dev/null \
@@ -1785,6 +1815,7 @@ stop() {
   win=$(resolve_win "$win") || exit 1
   case "$win" in chat:*) die "bk stop cierra agentes; un chat se cierra desde su workspace (/exit)" ;; esac
   if [ "$BACKEND" = herdr ]; then hd_stop "$win"; return; fi
+  if [ "$BACKEND" = orca ]; then or_stop "$win"; return; fi
   # Si el agente está de visita en un workspace, en esta ventana quedó el chat de ese workspace:
   # devolverlo antes de cerrar, para no matarlo. || true: sin match grep sale con 1 y, con pipefail,
   # cortaba el script en silencio (sin limpiar el estado ni avisar)
@@ -1805,6 +1836,7 @@ stop() {
 # bk ls: los agentes de la sesión con el título de su issue/PR, los que te esperan primero.
 # bk ls --all: la tabla de antes, con todas las sesiones de Claude que reporta el hook (chats incluidos).
 ls_agents() {
+  if [ "$BACKEND" = orca ]; then need_orca; or_ls; task_proposals; return; fi
   if [ "${1:-}" != "--all" ] && { [ "$BACKEND" = herdr ] || tmux has-session -t "$SESSION" 2>/dev/null; }; then
     python3 "$WS/lib/agents.py" list; task_proposals; return
   fi
@@ -2225,11 +2257,6 @@ while [ $# -gt 0 ]; do
 done
 set -- "${ARGS[@]+"${ARGS[@]}"}"
 
-# stub del rojo de #151: con Orca, estos comandos todavía no hacen nada
-if [ "$_RAW_BACKEND" = orca ] || [ "${1:-} ${2:-}" = "backend orca" ]; then
-  case "${1:-}" in run|ls|go|stop|open) exit 0 ;; backend) [ "${2:-}" != orca ] || exit 0 ;; esac
-fi
-
 case "${1:-}" in
   plan)        shift; cmd_plan "$@" ;;
   run)         shift; cmd_run "$@" ;;
@@ -2292,14 +2319,15 @@ case "${1:-}" in
   backend)     shift
                case "${1:-}" in
                  "") echo "$BACKEND" ;;
-                 tmux|herdr)
-                   [ "$1" = tmux ] || need_herdr
+                 tmux|herdr|orca)
+                   case "$1" in herdr) need_herdr ;; orca) need_orca ;; esac
                    [ "$DRY" -eq 1 ] && { info "(dry-run: bk pasaría a $1)"; exit 0; }
                    mkdir -p "$HOME/.config/bk"; echo "$1" >"$HOME/.config/bk/backend"
                    if [ "$1" = herdr ]; then info "bk usa Herdr: bk abre el espacio del proyecto y cada agente es una pestaña (bk backend tmux vuelve)"
                      hd_install
+                   elif [ "$1" = orca ]; then info "bk usa Orca: cada agente es una terminal de Orca en el workspace de su worktree (bk backend tmux vuelve)"
                    else info "bk usa tmux: el workspace de siempre (bk backend herdr vuelve a Herdr)"; fi ;;
-                 *) die "bk backend [tmux|herdr]" ;;
+                 *) die "bk backend [tmux|herdr|orca]" ;;
                esac ;;
   monitor)     exec python3 "$WS/lib/monitor.py" "$@" ;;
   rail)        tmux_only rail "la lista de agentes de Herdr"; exec python3 "$WS/lib/rail.py" ;;

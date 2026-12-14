@@ -31,7 +31,8 @@ bk land --wait              # con todo commiteado: entra a main
 
 | Variable | Qué hace |
 |---|---|
-| `BK_BACKEND` | `tmux` o `herdr` para un comando (si no, `~/.config/bk/backend`; sin nada, tmux) |
+| `BK_BACKEND` | `tmux`, `herdr` u `orca` para un comando (si no, `~/.config/bk/backend`; sin nada, tmux) |
+| `BK_ORCA`, `BK_ORCA_REG` | la CLI de Orca (`orca` si no) y el registro de terminales de bk (`~/.cache/bk/orca/terminals.json` si no) |
 | `BK_TEST_STRICT` | `1` en `lib/checks.sh`: sin backend fijado, `bk` y `lib/agents.py` salen con 3 en vez de usar el de por defecto |
 | `BK_SESSION` | la sesión tmux de los agentes (por defecto `agents`) |
 | `BK_MAIN_OK=1` | salida de emergencia del hook que protege `main` |

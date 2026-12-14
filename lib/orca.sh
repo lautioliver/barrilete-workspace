@@ -1,3 +1,150 @@
 # shellcheck shell=bash
-# bk sobre Orca (bk backend orca, #151). Stub del commit en rojo: todavía no hace nada.
-or_stub() { :; }
+# bk sobre Orca en vez de tmux o Herdr (lo carga bin/bk; se elige con `bk backend orca`, épica #149).
+# Cada agente es una terminal de Orca en el workspace de su worktree (<repo>-wt/N), vinculado a su issue y colgado
+# del workspace principal; así se ve en la barra de Orca y el panel Épicas lo reconoce. Todo pasa por la CLI de Orca
+# (`orca terminal create|list|read|send|close|focus`, `orca worktree set|activate`), con --json.
+# Orca no deja etiquetar terminales: lo que en Herdr eran etiquetas bk.* vive en un registro propio,
+# ~/.cache/bk/orca/terminals.json: {"<handle>": {kind, win, project, role, ref, account, dir, ts}}. El "pane" de bk
+# es el handle de la terminal (term_…), el mismo que Orca pone en ORCA_TERMINAL_HANDLE.
+# Las consultas nunca cortan bk: si Orca no responde devuelven vacío.
+OR_BIN="${BK_ORCA:-orca}"
+OR_REG="${BK_ORCA_REG:-$HOME/.cache/bk/orca/terminals.json}"
+
+or_cli() { "$OR_BIN" "$@"; }
+
+need_orca() {
+  command -v "$OR_BIN" >/dev/null || die "falta orca, la CLI de Orca (abrí Orca, o volvé a tmux: bk backend tmux)"
+}
+
+# or_live: los handles de las terminales vivas de Orca, uno por línea
+or_live() { or_cli terminal list --json 2>/dev/null | jq -r '.result.terminals[]?.handle // empty' 2>/dev/null || true; }
+
+# or_reg_edit <filtro de jq> [--arg …]: cambia el registro con candado (dos bk que lanzan a la vez no se pisan)
+or_reg_edit() {
+  local filter="$1" lock="$OR_REG.lock" tmp; shift
+  mkdir -p "${OR_REG%/*}"
+  for _ in $(seq 40); do
+    mkdir "$lock" 2>/dev/null && break
+    # un candado de más de 10 s es de un proceso que murió
+    [ -z "$(find "$lock" -maxdepth 0 -mmin +0.17 2>/dev/null)" ] || rmdir "$lock" 2>/dev/null
+    sleep 0.1
+  done
+  [ -s "$OR_REG" ] || echo '{}' >"$OR_REG"
+  tmp="$OR_REG.$$"
+  if jq "$@" "$filter" "$OR_REG" >"$tmp" 2>/dev/null; then mv "$tmp" "$OR_REG"; else rm -f "$tmp"; rmdir "$lock" 2>/dev/null; return 1; fi
+  rmdir "$lock" 2>/dev/null
+  return 0
+}
+
+# or_reg_add <handle> <kind> <ventana> <proyecto> <rol> <ref> <cuenta> <carpeta>
+or_reg_add() {
+  or_reg_edit '.[$h] = {kind: $k, win: $w, project: $p, role: $r, ref: $ref, account: $a, dir: $d, ts: (now | floor)}' \
+    --arg h "$1" --arg k "$2" --arg w "$3" --arg p "$4" --arg r "$5" --arg ref "$6" --arg a "$7" --arg d "$8"
+}
+or_reg_del() { or_reg_edit 'del(.[$h])' --arg h "$1"; }
+
+# or_reg <handle> <campo>: su valor en el registro (vacío si no está)
+or_reg() { jq -r --arg h "$1" --arg f "$2" '.[$h][$f] // empty' "$OR_REG" 2>/dev/null || true; }
+
+# or_agents: "ventana<TAB>handle<TAB>proyecto<TAB>rol<TAB>ref" de cada agente del registro que sigue vivo en Orca
+or_agents() {
+  [ -s "$OR_REG" ] || return 0
+  local live; live=$(or_live | jq -R . | jq -sc . 2>/dev/null) || live='[]'
+  jq -r --argjson live "${live:-[]}" \
+    'to_entries[] | select(.value.kind == "agent" and (.key as $h | $live | index($h)))
+     | [.value.win, .key, .value.project, .value.role, .value.ref] | @tsv' "$OR_REG" 2>/dev/null || true
+}
+
+# or_term_of_win <ventana>: el handle del agente vivo con esa ventana (vacío si no hay)
+or_term_of_win() { or_agents | awk -F'\t' -v w="$1" '$1 == w {print $2; exit}'; }
+
+# or_resolve <algo>: la ventana de un agente por su nombre exacto o, si es la única, por una parte del nombre.
+# Si no hay o hay varias, lo dice y falla.
+or_resolve() {
+  local q="$1" wins hits n
+  wins=$(or_agents | cut -f1)
+  if grep -qxF -- "$q" <<<"$wins"; then printf '%s' "$q"; return 0; fi
+  hits=$(grep -iF -- "$q" <<<"$wins" || true)
+  n=$(grep -c . <<<"$hits" || true)
+  [ "$n" = 1 ] && { printf '%s' "$hits"; return 0; }
+  if [ "$n" = 0 ]; then printf 'bk: ningún agente de Orca se llama %s (bk ls)\n' "$q" >&2
+  else printf 'bk: %s puede ser cualquiera de estos: %s\n' "$q" "$(tr '\n' ' ' <<<"$hits")" >&2; fi
+  return 1
+}
+
+# or_launch <ventana> <carpeta> <comando de shell> [-e VAR=valor …]: el agente en una terminal nueva de Orca, en el
+# workspace de su carpeta (si Orca no lo conoce, en el del proyecto, con cd). Imprime el handle. La shell de la
+# terminal queda abierta cuando el agente termina, para leer lo último.
+or_launch() {
+  local win="$1" dir="$2" full="$3" kv envv=() cmd out h top; shift 3
+  for kv in "$@"; do [ "$kv" = -e ] || envv+=("$(sq "$kv")"); done
+  cmd="cd $(sq "$dir") && env BK_BACKEND=orca ${envv[*]+"${envv[*]}"} bash -c $(sq "$full")"
+  out=$(or_cli terminal create --worktree "path:$dir" --title "$win" --command "$cmd" --json 2>/dev/null) || out=""
+  h=$(jq -r '.result.terminal.handle // empty' <<<"$out" 2>/dev/null)
+  if [ -z "$h" ]; then
+    top=$(project_top "$dir")
+    if [ "$top" != "$dir" ]; then
+      out=$(or_cli terminal create --worktree "path:$top" --title "$win" --command "$cmd" --json 2>/dev/null) || out=""
+      h=$(jq -r '.result.terminal.handle // empty' <<<"$out" 2>/dev/null)
+    fi
+  fi
+  [ -n "$h" ] || { printf 'bk: Orca no creó la terminal de %s: %s\n' "$win" "$(jq -r '.error.message // empty' <<<"$out" 2>/dev/null)" >&2; return 1; }
+  printf '%s' "$h"
+}
+
+# or_link <carpeta> <ref>: el workspace del worktree del agente, vinculado a su issue (#N) y colgado del principal.
+# Solo si es un worktree aparte; no corta nada si Orca no lo conoce.
+or_link() {
+  local dir="$1" n="${2#\#}" top
+  top=$(project_top "$dir")
+  [ "$top" != "$dir" ] || return 0
+  local args=(worktree set --worktree "path:$dir")
+  [[ "$n" =~ ^[0-9]+$ ]] && args+=(--issue "$n")
+  args+=(--parent-worktree "path:$top" --json)
+  or_cli "${args[@]}" >/dev/null 2>&1 || info "(Orca no vinculó el workspace de $dir a su issue)"
+}
+
+# or_go <handle>: mostrar esa terminal en Orca
+or_go() { or_cli terminal focus --terminal "$1" --json >/dev/null 2>&1 || die "Orca no mostró la terminal $1"; }
+
+# or_stop <ventana>: cierra su terminal, cancela su tarea y limpia su estado. Solo terminales del registro de bk.
+or_stop() {
+  local win="$1" h td f
+  h=$(or_term_of_win "$win"); [ -n "$h" ] || die "no encuentro a $win entre los agentes de bk en Orca (bk ls)"
+  td=$(python3 "$TASKS" find --window "$win" 2>/dev/null || true)
+  [ -z "$td" ] || python3 "$TASKS" cancel "$td" >/dev/null
+  or_cli terminal close --terminal "$h" --json >/dev/null 2>&1 || die "Orca no cerró $win ($h)"
+  or_reg_del "$h" || true
+  for f in "$STATE_DIR"/*.json; do
+    [ -f "$f" ] && [ "$(jq -r '.pane // ""' "$f" 2>/dev/null)" = "$h" ] && rm -f "$f"
+  done
+  info "cerrada $win (el worktree, si había, queda: cleanup.sh lo limpia cuando el issue cierre)"
+}
+
+# or_ls: los agentes de bk en Orca (los del registro que siguen vivos)
+or_ls() {
+  local rows; rows=$(or_agents)
+  [ -n "$rows" ] || { echo "sin agentes en Orca"; return 0; }
+  { printf 'VENTANA\tTERMINAL\tPROYECTO\tROL\tREF\n'; printf '%s\n' "$rows" | awk -F'\t' -v OFS='\t' '{for (i = 1; i <= 5; i++) if ($i == "") $i = "-"; print}'; } \
+    | column -t -s $'\t'
+}
+
+# or_open [proyecto|ruta]: el workspace de ese proyecto en Orca. Sin argumento: los workspaces de Orca.
+or_open() {
+  local q="${1:-}" dir
+  need_orca
+  if [ -z "$q" ]; then
+    or_cli worktree list --json 2>/dev/null | jq -r '.result.worktrees[]? | "  \(.displayName // "-")\t\(.path)"' | column -t -s $'\t'
+    echo; info "bk open <proyecto|ruta> muestra el workspace de ese proyecto en Orca"
+    return
+  fi
+  dir=$(resolve_project "$q") || dir=""
+  [ -n "$dir" ] || die "no encuentro el proyecto '$q' (pasá la ruta, o bk open para ver los de Orca)"
+  if [ "$DRY" -eq 1 ]; then info "(dry-run: mostraría $dir en Orca)"; return 0; fi
+  or_cli worktree activate --worktree "path:$dir" --json >/dev/null 2>&1 || die "Orca no abrió $dir (¿está en Orca ese proyecto?)"
+  info "→ $(project_of "$dir") en Orca"
+}
+
+# or_screen <handle>: lo que muestra su pantalla. or_type <handle> <texto>: escribirlo y Enter.
+or_screen() { or_cli terminal read --terminal "$1" --json 2>/dev/null | jq -r '.result.terminal.text // empty' 2>/dev/null || true; }
+or_type() { or_cli terminal send --terminal "$1" --text "$2" --enter --json >/dev/null; }

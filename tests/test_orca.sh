@@ -27,7 +27,7 @@ REG="$HOME/.cache/bk/orca/terminals.json"
 : >"$OR_FAKE/log"; mkdir -p "${REG%/*}"; echo '{}' >"$REG"   # el registro ya existe (vacío): bk lo completa
 out=""
 
-# Un proyecto con el kit mínimo y prepare.sh falso: el worktree del issue 7 es $WT
+# Un proyecto con el kit mínimo y prepare.sh falso: el worktree del issue 7 es $WT (un git worktree de verdad, como el del kit)
 REPO="$TMP/proj"; WT="$TMP/proj-wt/7"
 tap_run out 0 git init -q -b main "$REPO"
 tap_run out 0 git init -q --bare "$TMP/origin.git"
@@ -35,12 +35,15 @@ tap_run out 0 git -C "$REPO" remote add origin "$TMP/origin.git"
 mkdir -p "$REPO/scripts/agents" "$REPO/.claude/skills/implement-issue"; : >"$REPO/scripts/agents/guardrails.py"
 cat >"$REPO/.claude/skills/implement-issue/prepare.sh" <<EOF
 #!/bin/sh
-mkdir -p "$WT"; echo "Worktree: $WT"
+[ -d "$WT" ] || git -C "$REPO" worktree add -q -b wt7 "$WT"; echo "Worktree: $WT"
 EOF
 printf '#!/bin/sh\necho released\n' >"$REPO/scripts/agents/worktree-lock.sh"
 chmod +x "$REPO/.claude/skills/implement-issue/prepare.sh" "$REPO/scripts/agents/worktree-lock.sh"
 tap_run out 0 git -C "$REPO" add -A
 tap_run out 0 git -C "$REPO" -c user.email=t@t -c user.name=t commit -q -m init
+
+# Todo corre desde el proyecto de prueba: bk run usa el prepare.sh de la carpeta donde se corre, nunca el de este repo
+cd "$REPO"
 
 # --- bk backend --- (la config empieza en tmux: así siempre hay archivo que leer)
 mkdir -p "$HOME/.config/bk"; echo tmux >"$HOME/.config/bk/backend"
@@ -96,5 +99,21 @@ tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" run 7 --role implementer
 echo '{"n": 9, "terminals": []}' >"$OR_FAKE/state.json"   # Orca cerró todas sus terminales (la de i7 también)
 tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" ls
 [[ "$out" != *i7* ]]; tap_check $? "ls: no muestra una terminal que Orca ya cerró" "$out"
+
+# --- bk stop no cierra una terminal de Orca que bk no lanzó ---
+echo '{"n": 20, "terminals": [{"handle": "term_20", "title": "i9", "worktreePath": "/x", "command": ""}]}' >"$OR_FAKE/state.json"
+tap_run out 1 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" stop i9
+n=$(cnt "terminal close --terminal term_20")
+[ "$n" = 0 ]; tap_check $? "stop: una terminal que no está en el registro de bk no se cierra" "$out"
+
+# --- si Orca no conoce el worktree, el agente se abre en el workspace del proyecto (con cd al worktree) ---
+# (sin las tareas de antes: la del primer i7 sigue in_progress porque su terminal se cerró por fuera de bk)
+rm -rf "$XDG_STATE_HOME/bk/tasks"; echo '{}' >"$REG"
+echo '{"n": 30, "terminals": []}' >"$OR_FAKE/state.json"; : >"$OR_FAKE/log"; echo "$WT" >"$OR_FAKE/reject"
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" run 7 --role implementer
+second=$(awk 'index($0, "terminal create") == 1 {c++; if (c == 2) {print; exit}}' "$OR_FAKE/log")
+[[ "$second" == "terminal create --worktree path:$REPO --title i7 --command cd '$WT' && "* ]]; tap_check $? "run: si Orca no conoce el worktree, lo abre en el del proyecto con cd al worktree" "$second | $out"
+H=$(jq -r 'to_entries[] | select(.value.win == "i7") | .key' "$REG")
+[ "$H" = term_31 ]; tap_check $? "run: la terminal del respaldo queda en el registro" "$(cat "$REG")"
 
 tap_done
