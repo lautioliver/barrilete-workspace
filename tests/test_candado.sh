@@ -4,6 +4,7 @@
 # el agente que lanzaba, o una sesión de review, veía "held" en un worktree que era suyo.
 # Acá bk ve un prepare.sh, un worktree-lock.sh y un tmux falsos que anotan lo que les piden.
 set -u
+export BK_BACKEND=tmux   # su backend, no el de por defecto (lib/checks.sh corre con BK_TEST_STRICT=1, #150)
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 TMP=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "$TMP"' EXIT
 unset TMUX TMUX_PANE BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_TASK_DIR WORKTREE_LOCK_AGENT WORKTREE_LOCK_PID

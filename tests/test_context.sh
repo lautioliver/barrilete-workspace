@@ -2,6 +2,7 @@
 # usage.context_of: el contexto del último turno de una sesión, leyendo solo el final del transcript
 # (lo usan la tira, el riel, bk monitor y bk land). Transcripts de prueba: no toca ~/.claude.
 set -u
+export BK_BACKEND=tmux   # su backend, no el de por defecto ni el de tu HOME (lib/checks.sh corre con BK_TEST_STRICT=1, #150)
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 export BK_CONTEXT_FILE="$TMP/context"   # el umbral: sin archivo, el por defecto; nunca el de ~/.config

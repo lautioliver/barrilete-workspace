@@ -4,6 +4,7 @@
 # (BK_HC) corre cada "máquina" en su carpeta de $TMP/m/<nombre> con HOME ahí; el repo de bk es uno de prueba
 # (BK_SYNC_REPO) cuyo bin/bk solo anota con qué lo llamaron. Nada toca ~/.local/bin, Herdr ni el repo real.
 set -u
+export BK_BACKEND=tmux   # su backend, no el de por defecto (lib/checks.sh corre con BK_TEST_STRICT=1, #150)
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 . "$ROOT/scripts/agents/tap.sh"
 tap_begin "tests/test_machines.sh"

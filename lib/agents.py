@@ -70,12 +70,18 @@ _HC_LABELS = {}   # dirección -> etiquetas bk.* de la terminal
 def backend():
     """tmux o herdr: lo mismo que decide bin/bk (BK_BACKEND; si no, ~/.config/bk/backend)."""
     b = os.environ.get("BK_BACKEND", "")
-    if not b:
+    real = os.environ.get("BK_TEST_REAL_HOME", "") if os.environ.get("BK_TEST_STRICT") == "1" else ""
+    home = os.path.expanduser("~")
+    if not b and not (real and os.path.exists(real) and os.path.exists(home) and os.path.samefile(home, real)):   # en los checks, la config real no cuenta
         try:
             with open(os.path.expanduser("~/.config/bk/backend")) as f:
                 b = f.read().strip()
         except OSError:
             b = ""
+    if not b and os.environ.get("BK_TEST_STRICT") == "1":   # como bin/bk: en los checks, un test dice su backend
+        print("bk: este test corre lib/agents.py sin backend: fijá BK_BACKEND (tmux, herdr) o ~/.config/bk/backend en su HOME",
+              file=sys.stderr)
+        sys.exit(3)
     return "herdr" if b == "herdr" else "tmux"
 
 

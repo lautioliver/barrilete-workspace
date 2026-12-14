@@ -30,4 +30,4 @@ Sin base de datos. Ver [dominio y datos](../reference/domain.md).
 
 ## Tests
 
-`tests/test_*.sh`: bash con salida TAP propia (`ok N - …`). Apuntan todo a carpetas temporales y, para Herdr, usan un `herdr-app` y un `hc` falsos (`tests/herdr_fake.py`). `lib/checks.sh` corre la sintaxis de bash, `py_compile`, `lib/check_test_fns.py` y todos los tests; es lo que corre `bk land`. Lo que no está probado: apretar las teclas dentro de Herdr.
+`tests/test_*.sh`: bash con salida TAP propia (`ok N - …`). Apuntan todo a carpetas temporales y, para Herdr, usan un `herdr-app` y un `hc` falsos (`tests/herdr_fake.py`). `lib/checks.sh` corre la sintaxis de bash, `py_compile`, `lib/check_test_fns.py` y todos los tests, con `BK_TEST_STRICT=1`: un test que corre `bk` sin fijar su backend falla (#150); es lo que corre `bk land`. Lo que no está probado: apretar las teclas dentro de Herdr.

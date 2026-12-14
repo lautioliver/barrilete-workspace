@@ -3,6 +3,7 @@
 # El estado va a un XDG_STATE_HOME temporal; los procesos de los leases son `sleep` propios del test.
 # No lanza agentes ni toca ~/.local/state real.
 set -u
+export BK_BACKEND=tmux   # su backend, no el de por defecto (lib/checks.sh corre con BK_TEST_STRICT=1, #150)
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 # shellcheck disable=SC1091  # tap.sh se carga en tiempo de ejecución
 . "$ROOT/scripts/agents/tap.sh"

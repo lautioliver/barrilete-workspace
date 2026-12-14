@@ -3,6 +3,7 @@
 # Herdr y la paleta falsos: no abre popups ni hace logins. El comando que arma se prueba con el bk del repo en
 # --dry-run y las cuentas en una carpeta temporal.
 set -eu
+export BK_BACKEND=tmux   # su backend, no el de por defecto (lib/checks.sh corre con BK_TEST_STRICT=1, #150)
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home" XDG_STATE_HOME="$TMP/state" BK_ACCOUNTS_DIR="$TMP/accounts" XDG_CONFIG_HOME="$TMP/config" XDG_CACHE_HOME="$TMP/cache"

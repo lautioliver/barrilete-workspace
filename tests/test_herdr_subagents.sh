@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Hooks y transcripts ficticios: nunca lee ni escribe sesiones reales.
 set -eu
+export BK_BACKEND=tmux   # su backend, no el de por defecto ni el de tu HOME (lib/checks.sh corre con BK_TEST_STRICT=1, #150)
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 python3 - "$ROOT" <<'PY'
 import json, os, sys, tempfile, time

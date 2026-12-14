@@ -25,13 +25,14 @@ bash tests/test_herdr.sh    # un test solo
 bk land --wait              # con todo commiteado: entra a main
 ```
 
-`lib/checks.sh` corre los tests con `BK_BACKEND=tmux` y sin `HC_TERMINAL_ID`: los que prueban Herdr usan un `herdr-app` y un `hc` falsos (`tests/herdr_fake.py`, `tests/herdr_stub`).
+`lib/checks.sh` corre los tests sin `BK_BACKEND` ni `HC_TERMINAL_ID` y con `BK_TEST_STRICT=1`: cada test fija su backend (`export BK_BACKEND=tmux`, o `herdr` con un `herdr-app` y un `hc` falsos: `tests/herdr_fake.py`, `tests/herdr_stub`). Si un test corre `bk` o `lib/agents.py` sin backend (ni `BK_BACKEND` ni `~/.config/bk/backend` en su HOME), salen con 3 y el test falla: el backend por defecto abriría o cerraría terminales de verdad (#150).
 
 ## Variables de entorno
 
 | Variable | Qué hace |
 |---|---|
 | `BK_BACKEND` | `tmux` o `herdr` para un comando (si no, `~/.config/bk/backend`; sin nada, tmux) |
+| `BK_TEST_STRICT` | `1` en `lib/checks.sh`: sin backend fijado, `bk` y `lib/agents.py` salen con 3 en vez de usar el de por defecto |
 | `BK_SESSION` | la sesión tmux de los agentes (por defecto `agents`) |
 | `BK_MAIN_OK=1` | salida de emergencia del hook que protege `main` |
 | `BK_NAMES_OFF=1` | apaga los nombres vivos de los chats en Herdr |

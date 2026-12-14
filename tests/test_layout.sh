@@ -2,6 +2,7 @@
 # Proporciones del workspace: lib/layout.conf es la única fuente (bin/bk la carga, lib/gentle.py la lee).
 # Con un tmux FALSO en el PATH que solo contesta y anota: nunca toca un tmux de verdad.
 set -u
+export BK_BACKEND=tmux   # su backend, no el de por defecto (lib/checks.sh corre con BK_TEST_STRICT=1, #150)
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 N=0; FAILED=0
 check_eq() { N=$((N+1)); if [ "$1" = "$2" ]; then echo "ok $N - $3"; else echo "not ok $N - $3 (got '$1', want '$2')"; FAILED=$((FAILED+1)); fi; }
