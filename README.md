@@ -864,7 +864,9 @@ workspaces locales de Orca. Orca no pone el número del issue en la carpeta ni e
 (`~/orca/workspaces/<repo>/<nombre>`, `lautioliver/<slug>`), así que el worker le pasa, de cada uno, su issue vinculado
 (`linkedIssue` de `orca worktree list --json`, como `#N`) y, por cada agente con sesión (`agents.list`, permiso
 `agent:read`), una consulta con esa sesión. Un workspace sin issue (ni vinculado, ni en la rama, ni en su
-conversación) no aporta épica: el panel muestra solo las de los chats que trabajan en un sub-issue.
+conversación) no aporta épica: el panel muestra solo las de los chats que trabajan en un sub-issue. Cada sub-issue
+lleva el color de su estado, en la barra y en la lista, con los colores de los temas de bk: hecho en verde (✓), con
+agente en violeta (●), libre con solo el borde (○) y bloqueado en ámbar (⧗).
 
 La cabecera de Lavanda muestra **BK** y el barrilete de la marca, que cambia según haya quien te espere, quien
 trabaje o nadie (`herdr/mods/marca/bk-wait.svg`, `bk-fly.svg`, `bk-rest.svg`). El mod propio `bk-marca` conserva

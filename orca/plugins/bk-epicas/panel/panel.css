@@ -6,6 +6,13 @@
   --accent: var(--orca-primary, #8ab4f8);
   --bad: var(--orca-destructive, #e06c75);
   --r: var(--orca-radius, 6px);
+  /* Orca no trae colores de estado (su primary es casi blanco): los de los temas de bk en Herdr (bk-neon, bk-dia). */
+  --done: #8ccb8a;
+  --work: #c49bff;
+  --wait: #e6b450;
+}
+@media (prefers-color-scheme: light) {
+  :root { --done: #2b7d4b; --work: #7b5ccf; --wait: #a8650f; }
 }
 body {
   margin: 0;
@@ -35,9 +42,11 @@ button.go { color: var(--orca-primary-foreground, #000); background: var(--accen
 .epic .meta .num:hover { color: var(--accent); text-decoration: underline; }
 .bar { display: flex; gap: 2px; height: 4px; }
 .bar i { flex: 1; border-radius: 2px; background: var(--line); }
-.bar i.done { background: var(--dim); }
-.bar i.work { background: var(--accent); }
-.bar i.free { background: var(--fg); opacity: 0.6; }
+.bar i { box-sizing: border-box; }
+.bar i.done { background: var(--done); }
+.bar i.work { background: var(--work); }
+.bar i.free { background: transparent; border: 1px solid var(--fg); }
+.bar i.wait { background: var(--line); }
 
 .subs { list-style: none; margin: 0; padding: 0 8px 6px; }
 .sub { display: grid; grid-template-columns: 14px auto 1fr; gap: 0 6px; padding: 3px 0; border-top: 1px solid var(--line); align-items: baseline; }
@@ -46,6 +55,9 @@ button.go { color: var(--orca-primary-foreground, #000); background: var(--accen
 .sub .num:hover { color: var(--accent); text-decoration: underline; }
 .sub .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sub .more { grid-column: 3; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; color: var(--dim); }
+.sub.done .mark { color: var(--done); }
 .sub.done .t { color: var(--dim); text-decoration: line-through; }
-.sub.work .mark { color: var(--accent); }
-a.chat { color: var(--accent); cursor: pointer; }
+.sub.work .mark, .sub.work .t { color: var(--work); }
+.sub.wait .mark { color: var(--wait); }
+.sub.wait .t { color: var(--dim); }
+a.chat { color: var(--work); cursor: pointer; }
