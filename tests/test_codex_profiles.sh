@@ -6,6 +6,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 TMP=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home" CODEX_HOME="$TMP/codex"; mkdir -p "$HOME"
 unset BK_BACKEND BK_PROJECT
+export BK_BACKEND=tmux   # su backend, no el de por defecto (lib/checks.sh corre con BK_TEST_STRICT=1, #150)
 # codex falso: agent_cmd pide que exista, y su --help ofrece --no-daemon como Codex 0.172 (#85)
 mkdir -p "$TMP/fake"
 # shellcheck disable=SC2016  # $1 es del codex falso, no de este script

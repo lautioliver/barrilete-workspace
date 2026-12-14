@@ -4,6 +4,7 @@
 # Aislado: un ps falso que solo muestra los procesos de esta prueba (los del sistema no se pueden matar), un
 # tmux falso con los panes vivos, y HOME (y con él el estado de agentes) en un tmp.
 set -u
+export BK_BACKEND=tmux   # su backend, no el de por defecto (lib/checks.sh corre con BK_TEST_STRICT=1, #150)
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 TMP=$(cd "$(mktemp -d)" && pwd -P)
 PIDS=()

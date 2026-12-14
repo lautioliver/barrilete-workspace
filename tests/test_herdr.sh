@@ -27,7 +27,9 @@ has() { case "$1" in *"$2"*) echo si ;; *) echo no ;; esac; }
 listar() { local f; for f in "$1"/*; do [ -e "$f" ] && printf '%s\n' "${f##*/}"; done; }   # nombres de una carpeta, sin ls
 
 STATE="$HOME/.cache/sketchybar/agents"
-plain() { PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" "$@"; }                    # sin BK_BACKEND: decide la config
+# sin BK_BACKEND: decide la config, y sin config el de por defecto. Es lo único que prueba el default, así que no
+# usa la guarda de los checks (BK_TEST_STRICT, #150); sus casos son de `bk backend`, que no abre nada.
+plain() { PATH="$TMP/fake:$PATH" BK_TEST_STRICT= "$ROOT/bin/bk" "$@"; }
 bk()    { PATH="$TMP/fake:$PATH" BK_BACKEND=herdr "$ROOT/bin/bk" "$@"; }
 # bk say pasa antes por lib/human_cli.py, que lo niega si lo llama un agente: corriendo los checks desde Claude Code
 # o Codex, los casos de say fallarían. hbk usa una copia del repo (enlaces) con un human_cli falso que deja pasar y

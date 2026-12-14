@@ -2,6 +2,7 @@
 # lib/kit_check.py y bk run: por qué no se puede lanzar en un proyecto, en palabras. El 2026-11-19, «Lanzar» de una
 # épica de abra (barrilete-kit 0.9.0) fallaba con «no es un proyecto Barrilete», que no decía qué hacer.
 set -u
+export BK_BACKEND=tmux   # su backend, no el de por defecto (lib/checks.sh corre con BK_TEST_STRICT=1, #150)
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 TMP=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "$TMP"' EXIT
 unset TMUX TMUX_PANE BK_ACCOUNT

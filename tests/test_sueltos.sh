@@ -12,6 +12,7 @@ TMP=$(cd "$(mktemp -d /tmp/bkt.XXXXXX)" && pwd -P)
 # shellcheck disable=SC2016  # se expande al salir
 tap_at_exit 'rm -rf "$TMP"'
 unset TMUX TMUX_PANE BK_BACKEND BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_TASK_DIR BK_PROJECT BK_TMP_ROOT TMPDIR
+export BK_BACKEND=tmux   # su backend, no el de por defecto (lib/checks.sh corre con BK_TEST_STRICT=1, #150)
 export HOME="$TMP/h" XDG_STATE_HOME="$TMP/state" BK_FORCE=1 BK_BOT=0 BK_NO_WARM=1 LOG="$TMP/log" LOCK_SAYS=released
 export LAYOUT_LOCK="$HOME/.cache/bk/locks/bk-layout-bkzz.lock" BK_CODEX_DIR="$TMP/codex"
 mkdir -p "$HOME" "$TMP/fake" "$BK_CODEX_DIR/2026-11-29"

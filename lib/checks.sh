@@ -4,9 +4,11 @@ set -u
 cd "$(dirname "$0")/.."
 rc=0
 for f in bin/bk lib/*.sh hooks/*.sh githooks/*; do [ -f "$f" ] && { bash -n "$f" || rc=1; }; done
-# Los tests corren con el backend de tmux aunque tu bk use Herdr (~/.config/bk/backend): los que prueban
-# Herdr lo piden ellos, con un herdr-app y un hc falsos
-export BK_BACKEND=tmux; unset HC_TERMINAL_ID
+# Cada test fija su backend (BK_BACKEND, o ~/.config/bk/backend en su HOME): con BK_TEST_STRICT=1, bk y lib/agents.py
+# salen con 3 si no hay ninguno, en vez de usar el de por defecto (que abriría o cerraría terminales de verdad, #150).
+# Los que prueban Herdr lo piden ellos, con un herdr-app y un hc falsos.
+unset BK_BACKEND HC_TERMINAL_ID
+export BK_TEST_STRICT=1
 export PYTHONPYCACHEPREFIX="${TMPDIR:-/tmp}/bk-checks-pycache"
 for f in lib/*.py; do python3 -m py_compile "$f" || rc=1; done
 # Un test que corre su función bk con env, command, exec, xargs o sh -c ejecuta el bk real (pasó el 2026-11-10)

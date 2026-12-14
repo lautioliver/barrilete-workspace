@@ -6,6 +6,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 TMP=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home" BK_CACHE_DIR="$TMP/cache"
 unset BK_BACKEND BK_PROJECT GIT_DIR GIT_WORK_TREE
+export BK_BACKEND=tmux   # su backend, no el de por defecto (lib/checks.sh corre con BK_TEST_STRICT=1, #150)
 mkdir -p "$HOME" "$TMP/fake"
 # gh falso: #10 es la épica (sub-issues 2/5) de #11; #12 no tiene épica; #13 es épica sin padre. Sin red: falla.
 # Los sub-issues de #10: #11 abierto, #12 cerrado y o/x#5 (otro repo), bloqueado por #11 (abierto) y #12 (cerrado).

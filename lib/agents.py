@@ -76,6 +76,10 @@ def backend():
                 b = f.read().strip()
         except OSError:
             b = ""
+    if not b and os.environ.get("BK_TEST_STRICT") == "1":   # como bin/bk: en los checks, un test dice su backend
+        print("bk: este test corre lib/agents.py sin backend: fijá BK_BACKEND (tmux, herdr) o ~/.config/bk/backend en su HOME",
+              file=sys.stderr)
+        sys.exit(3)
     return "herdr" if b == "herdr" else "tmux"
 
 
