@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2319,SC2164  # "<condición>; tap_check $?" es el patrón de los tests (tap.sh); si cd falla, la trampa ERR de tap.sh corta la corrida
+# shellcheck disable=SC2319,SC2164,SC2016  # tap_at_exit expande al salir; "<condición>; tap_check $?" es el patrón de los tests (tap.sh); si cd falla, la trampa ERR de tap.sh corta la corrida
 # El backend Orca (#151, lib/orca.sh): bk backend orca, y bk run, ls, go, stop y open con terminales de Orca.
 # Aislado: HOME y estado en una carpeta temporal, un `orca` falso (tests/orca_fake.py) que guarda sus terminales en
 # $OR_FAKE y anota cada llamada, y un prepare.sh falso (como tests/test_sueltos.sh). No abre Orca ni tmux.
@@ -18,7 +18,6 @@ printf '#!/bin/sh\nexec python3 "%s/orca_fake.py" "$@"\n' "$HERE" >"$TMP/fake/or
 # tmux y gh que fallan y anotan: con el backend Orca, bk no tiene que llamar a tmux
 for b in tmux gh; do printf '#!/bin/sh\necho "%s $*" >> "%s/otros.log"\nexit 4\n' "$b" "$TMP" >"$TMP/fake/$b"; done
 chmod +x "$TMP/fake"/*; : >"$TMP/otros.log"
-bk() { PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" "$@"; }
 # shellcheck disable=SC2329  # log se usa en las descripciones, dentro de $(…)
 log() { cat "$OR_FAKE/log"; }
 # cnt <prefijo>: cuántas llamadas a orca empiezan así; first <prefijo>: la primera (sin grep, que sale con 1 sin nada)
