@@ -17,8 +17,12 @@ TASKS="$WS/lib/tasks.py"   # tareas de los agentes (ADR-005 del kit): task.json 
 # Dónde viven los chats y los agentes: tmux (el workspace de siempre) o herdr (la app Herdr, lib/herdr.sh).
 # Manda BK_BACKEND; si no, ~/.config/bk/backend (bk backend tmux|herdr). Sin nada: tmux.
 BACKEND="${BK_BACKEND:-$(cat "$HOME/.config/bk/backend" 2>/dev/null || true)}"
-# En los checks (lib/checks.sh: BK_TEST_STRICT=1) un test tiene que decir su backend: el de por defecto abriría o
-# cerraría terminales de verdad. Sale con 3, que tap.sh no confunde con un crash.
+# En los checks (lib/checks.sh: BK_TEST_STRICT=1) un test tiene que decir su backend: el de por defecto, o el de la
+# config de tu HOME real (BK_TEST_REAL_HOME), abriría o cerraría terminales de verdad. Sale con 3, que tap.sh no
+# confunde con un crash.
+if [ "${BK_TEST_STRICT:-}" = 1 ] && [ -z "${BK_BACKEND:-}" ] && [ -n "${BK_TEST_REAL_HOME:-}" ] && [ "$HOME" -ef "$BK_TEST_REAL_HOME" ]; then
+  BACKEND=""
+fi
 if [ -z "$BACKEND" ] && [ "${BK_TEST_STRICT:-}" = 1 ]; then
   printf 'bk: este test corre bk sin backend: fijá BK_BACKEND (tmux, herdr) o ~/.config/bk/backend en su HOME\n' >&2
   exit 3
