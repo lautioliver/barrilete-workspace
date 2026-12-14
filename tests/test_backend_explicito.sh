@@ -30,6 +30,16 @@ rm "$HOME/.config/bk/backend"
 tap_run out 0 env -u BK_BACKEND -u BK_TEST_STRICT "$ROOT/bin/bk" backend
 [ "$out" = tmux ]; tap_check $? "bk sin BK_TEST_STRICT sigue con el backend por defecto" "$out"
 
+# El HOME real de quien corre los checks (BK_TEST_REAL_HOME): su ~/.config/bk/backend no cuenta, es el de verdad
+mkdir -p "$HOME/.config/bk"; echo herdr >"$HOME/.config/bk/backend"
+tap_run out 3 env -u BK_BACKEND BK_TEST_STRICT=1 BK_TEST_REAL_HOME="$HOME" "$ROOT/bin/bk" backend
+[ "$TAP_RC" = 3 ]; tap_check $? "bk con BK_TEST_STRICT no usa la config del HOME real" "rc=$TAP_RC: $out"
+tap_run out 3 env -u BK_BACKEND BK_TEST_STRICT=1 BK_TEST_REAL_HOME="$HOME" python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import agents; print(agents.backend())' "$ROOT/lib"
+[ "$TAP_RC" = 3 ]; tap_check $? "lib/agents.py con BK_TEST_STRICT no usa la config del HOME real" "rc=$TAP_RC: $out"
+tap_run out 0 env -u BK_BACKEND BK_TEST_STRICT=1 BK_TEST_REAL_HOME="$TMP/otro" "$ROOT/bin/bk" backend
+[ "$out" = herdr ]; tap_check $? "bk con BK_TEST_STRICT lee la config de un HOME de test" "$out"
+rm "$HOME/.config/bk/backend"
+
 tap_run out 3 env -u BK_BACKEND BK_TEST_STRICT=1 python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import agents; print(agents.backend())' "$ROOT/lib"
 [ "$TAP_RC" = 3 ]; tap_check $? "lib/agents.py sin backend con BK_TEST_STRICT sale con 3" "rc=$TAP_RC: $out"
 tap_run out 0 env BK_TEST_STRICT=1 python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import agents; print(agents.backend())' "$ROOT/lib"
@@ -39,5 +49,7 @@ n=$(awk '/^[[:space:]]*export[[:space:]].*BK_TEST_STRICT=1/ {c++} END {print c +
 [ "$n" = 1 ]; tap_check $? "lib/checks.sh corre los tests con BK_TEST_STRICT=1" "$n líneas"
 n=$(awk '/^[[:space:]]*export[[:space:]].*BK_BACKEND=/ {c++} END {print c + 0}' "$ROOT/lib/checks.sh")
 [ "$n" = 0 ]; tap_check $? "lib/checks.sh no les fija BK_BACKEND a los tests" "$n líneas"
+n=$(awk '/^[[:space:]]*export[[:space:]].*BK_TEST_REAL_HOME="\$HOME"/ {c++} END {print c + 0}' "$ROOT/lib/checks.sh")
+[ "$n" = 1 ]; tap_check $? "lib/checks.sh le dice a bk cuál es el HOME real" "$n líneas"
 
 tap_done
