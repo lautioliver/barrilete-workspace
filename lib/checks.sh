@@ -8,7 +8,8 @@ for f in bin/bk lib/*.sh hooks/*.sh githooks/*; do [ -f "$f" ] && { bash -n "$f"
 # salen con 3 si no hay ninguno, en vez de usar el de por defecto (que abriría o cerraría terminales de verdad, #150).
 # Los que prueban Herdr lo piden ellos, con un herdr-app y un hc falsos.
 # La config de tu HOME real (~/.config/bk/backend) tampoco cuenta: un test que no cambia HOME la heredaría.
-unset BK_BACKEND HC_TERMINAL_ID
+# La terminal de quien corre los checks tampoco: el hook de estado la tomaría como pane (Herdr u Orca)
+unset BK_BACKEND HC_TERMINAL_ID ORCA_TERMINAL_HANDLE
 export BK_TEST_STRICT=1
 export BK_TEST_REAL_HOME="$HOME"
 export PYTHONPYCACHEPREFIX="${TMPDIR:-/tmp}/bk-checks-pycache"

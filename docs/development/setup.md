@@ -25,7 +25,7 @@ bash tests/test_herdr.sh    # un test solo
 bk land --wait              # con todo commiteado: entra a main
 ```
 
-`lib/checks.sh` corre los tests sin `BK_BACKEND` ni `HC_TERMINAL_ID` y con `BK_TEST_STRICT=1`: cada test fija su backend (`export BK_BACKEND=tmux`, o `herdr` con un `herdr-app` y un `hc` falsos: `tests/herdr_fake.py`, `tests/herdr_stub`). Si un test corre `bk` o `lib/agents.py` sin backend (ni `BK_BACKEND` ni `~/.config/bk/backend` en su HOME), salen con 3 y el test falla: el backend por defecto abriría o cerraría terminales de verdad (#150).
+`lib/checks.sh` corre los tests sin `BK_BACKEND`, `HC_TERMINAL_ID` ni `ORCA_TERMINAL_HANDLE` y con `BK_TEST_STRICT=1`: cada test fija su backend (`export BK_BACKEND=tmux`, o `herdr` con un `herdr-app` y un `hc` falsos: `tests/herdr_fake.py`, `tests/herdr_stub`). Si un test corre `bk` o `lib/agents.py` sin backend (ni `BK_BACKEND` ni `~/.config/bk/backend` en su HOME), salen con 3 y el test falla: el backend por defecto abriría o cerraría terminales de verdad (#150).
 
 ## Variables de entorno
 

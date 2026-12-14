@@ -263,11 +263,14 @@ Todo pasa por la CLI de Orca (`orca`, `lib/orca.sh`).
   del worktree del issue (`orca terminal create --worktree path:<worktree>`), con el comando, el rol, el modelo, la
   cuenta y las variables de siempre. Si Orca no conoce ese worktree, la abre en el workspace del proyecto con `cd` al
   worktree. Después vincula el workspace al issue y lo cuelga del principal (`orca worktree set --issue N
-  --parent-worktree …`): así se ve en la barra de Orca y el panel Épicas lo reconoce. La shell queda abierta cuando
-  el agente termina.
+  --parent-worktree …`; `bk fix` lo vincula al issue de la rama del PR, nunca al número del PR): así se ve en la
+  barra de Orca y el panel Épicas lo reconoce. La shell queda abierta cuando el agente termina, y la terminal sigue
+  aunque se cierre la de quien lo lanzó (`--keep-open`).
 - **El registro de bk**: Orca no deja etiquetar terminales, así que bk anota las suyas en
-  `~/.cache/bk/orca/terminals.json` (`{"<handle>": {kind, win, project, role, ref, account, dir, ts}}`). El «pane»
-  de bk es el handle de la terminal (`term_…`).
+  `~/.cache/bk/orca/terminals.json` (`{"<handle>": {kind, win, project, role, ref, account, dir, wt, ts}}`, con
+  candado; `wt` es el workspace donde Orca la abrió). Una entrada cuenta solo si Orca tiene viva esa terminal en ese
+  mismo workspace, y al lanzar se sacan las que Orca ya cerró. El «pane» de bk es el handle de la terminal
+  (`term_…`): el hook de estado lo toma de `ORCA_TERMINAL_HANDLE`, así la sesión real reemplaza al pre-registro.
 - **`bk ls`** lista los agentes del registro que siguen vivos en Orca; **`bk go <agente>`** muestra su terminal
   (`orca terminal focus`), por su nombre o por una parte del nombre si es el único; **`bk stop <agente>`** cierra
   su terminal, cancela su tarea y limpia su estado. `bk stop` nunca cierra una terminal que no está en el registro.
