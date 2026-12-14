@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2319  # "<condición>; tap_check $?" es el patrón de los tests (tap.sh)
+# shellcheck disable=SC2319,SC2016  # "<condición>; tap_check $?" es el patrón de los tests (tap.sh); el python -c va entre comillas simples a propósito
 # Ningún test corre con el backend por defecto (#150): lib/checks.sh exporta BK_TEST_STRICT=1 y no fija BK_BACKEND,
 # y con BK_TEST_STRICT=1, sin BK_BACKEND ni ~/.config/bk/backend, bk y lib/agents.py salen con 3 y lo dicen.
 # Así un test que se olvida de fijar su backend falla en los checks en vez de usar el de por defecto (Orca, #153),
