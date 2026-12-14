@@ -17,6 +17,7 @@ TASKS="$WS/lib/tasks.py"   # tareas de los agentes (ADR-005 del kit): task.json 
 # Dónde viven los chats y los agentes: tmux (el workspace de siempre) o herdr (la app Herdr, lib/herdr.sh).
 # Manda BK_BACKEND; si no, ~/.config/bk/backend (bk backend tmux|herdr). Sin nada: tmux.
 BACKEND="${BK_BACKEND:-$(cat "$HOME/.config/bk/backend" 2>/dev/null || true)}"
+_RAW_BACKEND="$BACKEND"   # stub del rojo de #151
 # En los checks (lib/checks.sh: BK_TEST_STRICT=1) un test tiene que decir su backend: el de por defecto, o el de la
 # config de tu HOME real (BK_TEST_REAL_HOME), abriría o cerraría terminales de verdad. Sale con 3, que tap.sh no
 # confunde con un crash.
@@ -45,6 +46,8 @@ die()  { printf 'bk: %s\n' "$*" >&2; exit 1; }
 info() { printf '\033[2m%s\033[0m\n' "$*"; }
 # shellcheck source=lib/herdr.sh
 . "$WS/lib/herdr.sh"
+# shellcheck source=lib/orca.sh
+. "$WS/lib/orca.sh"
 
 usage() {
   cat <<'EOF'
@@ -2221,6 +2224,11 @@ while [ $# -gt 0 ]; do
   shift
 done
 set -- "${ARGS[@]+"${ARGS[@]}"}"
+
+# stub del rojo de #151: con Orca, estos comandos todavía no hacen nada
+if [ "$_RAW_BACKEND" = orca ] || [ "${1:-} ${2:-}" = "backend orca" ]; then
+  case "${1:-}" in run|ls|go|stop|open) exit 0 ;; backend) [ "${2:-}" != orca ] || exit 0 ;; esac
+fi
 
 case "${1:-}" in
   plan)        shift; cmd_plan "$@" ;;

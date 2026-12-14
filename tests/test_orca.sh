@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2319  # "<condición>; tap_check $?" es el patrón de los tests (tap.sh)
+# El backend Orca (#151, lib/orca.sh): bk backend orca, y bk run, ls, go, stop y open con terminales de Orca.
+# Aislado: HOME y estado en una carpeta temporal, un `orca` falso (tests/orca_fake.py) que guarda sus terminales en
+# $OR_FAKE y anota cada llamada, y un prepare.sh falso (como tests/test_sueltos.sh). No abre Orca ni tmux.
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
+# shellcheck disable=SC1091  # tap.sh se carga en tiempo de ejecución
+. "$ROOT/scripts/agents/tap.sh"
+tap_begin "tests/test_orca.sh"
+TMP=$(cd "$(mktemp -d /tmp/bko.XXXXXX)" && pwd -P)
+tap_at_exit 'rm -rf "$TMP"'
+unset TMUX TMUX_PANE HC_TERMINAL_ID BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_TASK_DIR BK_PROJECT BK_TMP_ROOT TMPDIR GH_CONFIG_DIR
+export BK_BACKEND=orca HOME="$TMP/h" XDG_STATE_HOME="$TMP/state" BK_FORCE=1 BK_BOT=0 BK_NO_WARM=1 OR_FAKE="$TMP/orca" \
+       PYTHONPYCACHEPREFIX="$TMP/pycache"
+mkdir -p "$HOME" "$TMP/fake" "$OR_FAKE"
+printf '#!/bin/sh\nexec python3 "%s/orca_fake.py" "$@"\n' "$HERE" >"$TMP/fake/orca"
+# tmux y gh que fallan y anotan: con el backend Orca, bk no tiene que llamar a tmux
+for b in tmux gh; do printf '#!/bin/sh\necho "%s $*" >> "%s/otros.log"\nexit 4\n' "$b" "$TMP" >"$TMP/fake/$b"; done
+chmod +x "$TMP/fake"/*; : >"$TMP/otros.log"
+bk() { PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" "$@"; }
+log() { cat "$OR_FAKE/log"; }
+# cnt <prefijo>: cuántas llamadas a orca empiezan así; first <prefijo>: la primera (sin grep, que sale con 1 sin nada)
+cnt() { awk -v p="$1" 'index($0, p) == 1 {c++} END {print c + 0}' "$OR_FAKE/log"; }
+first() { awk -v p="$1" 'index($0, p) == 1 {print; exit}' "$OR_FAKE/log"; }
+REG="$HOME/.cache/bk/orca/terminals.json"
+: >"$OR_FAKE/log"; mkdir -p "${REG%/*}"; echo '{}' >"$REG"   # el registro ya existe (vacío): bk lo completa
+out=""
+
+# Un proyecto con el kit mínimo y prepare.sh falso: el worktree del issue 7 es $WT
+REPO="$TMP/proj"; WT="$TMP/proj-wt/7"
+tap_run out 0 git init -q -b main "$REPO"
+tap_run out 0 git init -q --bare "$TMP/origin.git"
+tap_run out 0 git -C "$REPO" remote add origin "$TMP/origin.git"
+mkdir -p "$REPO/scripts/agents" "$REPO/.claude/skills/implement-issue"; : >"$REPO/scripts/agents/guardrails.py"
+cat >"$REPO/.claude/skills/implement-issue/prepare.sh" <<EOF
+#!/bin/sh
+mkdir -p "$WT"; echo "Worktree: $WT"
+EOF
+printf '#!/bin/sh\necho released\n' >"$REPO/scripts/agents/worktree-lock.sh"
+chmod +x "$REPO/.claude/skills/implement-issue/prepare.sh" "$REPO/scripts/agents/worktree-lock.sh"
+tap_run out 0 git -C "$REPO" add -A
+tap_run out 0 git -C "$REPO" -c user.email=t@t -c user.name=t commit -q -m init
+
+# --- bk backend --- (la config empieza en tmux: así siempre hay archivo que leer)
+mkdir -p "$HOME/.config/bk"; echo tmux >"$HOME/.config/bk/backend"
+tap_run out 0 env -u BK_BACKEND PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" backend orca
+got=$(cat "$HOME/.config/bk/backend")
+[ "$got" = orca ]; tap_check $? "backend orca: queda en ~/.config/bk/backend" "$got: $out"
+tap_run out 0 env -u BK_BACKEND PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" backend
+[ "$out" = orca ]; tap_check $? "backend: muestra orca desde la config" "$out"
+
+# --- bk run --dry-run: no llama a Orca ---
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" --dry-run run 7 --role implementer
+n=$(cnt "terminal create")
+[ "$n" = 0 ]; tap_check $? "run --dry-run: no le pide nada a Orca" "$n creates"
+
+# --- bk run: una terminal de Orca en el worktree del issue ---
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" run 7 --role implementer
+create=$(first "terminal create")
+[[ "$create" == "terminal create --worktree path:$WT --title i7 "* ]]; tap_check $? "run: crea la terminal en el worktree del issue con el título i7" "$create | $out"
+[[ "$create" == *"BARRILETE_ROLE=implementer"* ]]; tap_check $? "run: la terminal arranca con el rol del agente" "$create"
+[[ "$create" == *"/implement-issue 7"* ]]; tap_check $? "run: la terminal corre /implement-issue 7" "$create"
+set_line=$(first "worktree set")
+[ "$set_line" = "worktree set --worktree path:$WT --issue 7 --parent-worktree path:$REPO --json" ]; tap_check $? "run: vincula el worktree al issue y lo cuelga del principal" "$set_line"
+H=$(jq -r 'to_entries[] | select(.value.win == "i7") | .key' "$REG")
+[ "$H" = term_1 ]; tap_check $? "run: anota la terminal en el registro de bk" "$(cat "$REG")"
+kind=$(jq -r --arg h "$H" '.[$h] | "\(.kind) \(.project) \(.role) \(.ref)"' "$REG")
+[ "$kind" = "agent proj implementer #7" ]; tap_check $? "run: el registro dice tipo, proyecto, rol y ref" "$kind"
+n=$(awk 'END {print NR}' "$TMP/otros.log")
+[ "$n" = 0 ]; tap_check $? "run: no llama a tmux ni a gh" "$(cat "$TMP/otros.log")"
+
+# --- bk ls ---
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" ls
+[[ "$out" == *i7*proj*implementer* ]]; tap_check $? "ls: lista al agente de Orca con su proyecto y rol" "$out"
+
+# --- bk go ---
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" go i7
+n=$(cnt "terminal focus --terminal term_1")
+[ "$n" = 1 ]; tap_check $? "go: muestra la terminal del agente" "$(log | tail -2)"
+
+# --- bk open ---
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" open "$REPO"
+n=$(cnt "worktree activate --worktree path:$REPO")
+[ "$n" = 1 ]; tap_check $? "open: muestra el workspace del proyecto en Orca" "$(log | tail -2) | $out"
+
+# --- bk stop ---
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" stop i7
+n=$(cnt "terminal close --terminal term_1")
+[ "$n" = 1 ]; tap_check $? "stop: cierra la terminal del agente" "$(log | tail -2) | $out"
+left=$(jq -r 'keys | length' "$REG")
+[ "$left" = 0 ]; tap_check $? "stop: lo saca del registro" "$(cat "$REG")"
+
+# --- una terminal del registro que Orca ya cerró no aparece ---
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" run 7 --role implementer
+echo '{"n": 9, "terminals": []}' >"$OR_FAKE/state.json"   # Orca cerró todas sus terminales (la de i7 también)
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" ls
+[[ "$out" != *i7* ]]; tap_check $? "ls: no muestra una terminal que Orca ya cerró" "$out"
+
+tap_done
