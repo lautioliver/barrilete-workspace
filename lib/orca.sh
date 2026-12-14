@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+# shellcheck disable=SC2016  # los filtros de jq van entre comillas simples: sus $h, $k… son de jq, no de bash
 # bk sobre Orca en vez de tmux o Herdr (lo carga bin/bk; se elige con `bk backend orca`, épica #149).
 # Cada agente es una terminal de Orca en el workspace de su worktree (<repo>-wt/N), vinculado a su issue y colgado
 # del workspace principal; así se ve en la barra de Orca y el panel Épicas lo reconoce. Todo pasa por la CLI de Orca
