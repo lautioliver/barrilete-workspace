@@ -17,19 +17,25 @@ need_orca() {
   command -v "$OR_BIN" >/dev/null || die "falta orca, la CLI de Orca (abrí Orca, o volvé a tmux: bk backend tmux)"
 }
 
-# or_live: los handles de las terminales vivas de Orca, uno por línea
-or_live() { or_cli terminal list --json 2>/dev/null | jq -r '.result.terminals[]?.handle // empty' 2>/dev/null || true; }
+# or_live: las terminales vivas de Orca, {handle: carpeta de su workspace} (un objeto de JSON; {} si Orca no responde)
+or_live() {
+  local j; j=$(or_cli terminal list --json 2>/dev/null | jq -c '[.result.terminals[]? | {(.handle): (.worktreePath // "")}] | add // {}' 2>/dev/null) || j=""
+  printf '%s' "${j:-{\}}"
+}
 
 # or_reg_edit <filtro de jq> [--arg …]: cambia el registro con candado (dos bk que lanzan a la vez no se pisan)
 or_reg_edit() {
-  local filter="$1" lock="$OR_REG.lock" tmp; shift
+  local filter="$1" lock="$OR_REG.lock" tmp got=0 m; shift
   mkdir -p "${OR_REG%/*}"
-  for _ in $(seq 40); do
-    mkdir "$lock" 2>/dev/null && break
-    # un candado de más de 10 s es de un proceso que murió
-    [ -z "$(find "$lock" -maxdepth 0 -mmin +0.17 2>/dev/null)" ] || rmdir "$lock" 2>/dev/null
+  for _ in $(seq 50); do
+    if mkdir "$lock" 2>/dev/null; then got=1; break; fi
+    # un candado de más de 10 s es de un proceso que murió: se saca y se vuelve a probar
+    m=$(stat -f %m "$lock" 2>/dev/null || stat -c %Y "$lock" 2>/dev/null || echo "")
+    if [ -n "$m" ] && [ $(( $(date +%s) - m )) -gt 10 ]; then rmdir "$lock" 2>/dev/null; continue; fi
     sleep 0.1
   done
+  # sin el candado no se escribe, y el de otro bk nunca se borra
+  [ "$got" = 1 ] || { printf 'bk: el registro de Orca lo está usando otro bk (%s)\n' "$lock" >&2; return 1; }
   [ -s "$OR_REG" ] || echo '{}' >"$OR_REG"
   tmp="$OR_REG.$$"
   if jq "$@" "$filter" "$OR_REG" >"$tmp" 2>/dev/null; then mv "$tmp" "$OR_REG"; else rm -f "$tmp"; rmdir "$lock" 2>/dev/null; return 1; fi
@@ -37,22 +43,28 @@ or_reg_edit() {
   return 0
 }
 
-# or_reg_add <handle> <kind> <ventana> <proyecto> <rol> <ref> <cuenta> <carpeta>
+# or_reg_add <handle> <kind> <ventana> <proyecto> <rol> <ref> <cuenta> <carpeta> <worktree de Orca>: lo anota y, de paso,
+# saca las terminales que Orca ya cerró. wt es el workspace donde Orca la abrió: con él se sabe que un handle sigue
+# siendo de esta terminal.
 or_reg_add() {
-  or_reg_edit '.[$h] = {kind: $k, win: $w, project: $p, role: $r, ref: $ref, account: $a, dir: $d, ts: (now | floor)}' \
-    --arg h "$1" --arg k "$2" --arg w "$3" --arg p "$4" --arg r "$5" --arg ref "$6" --arg a "$7" --arg d "$8"
+  local live; live=$(or_live)
+  or_reg_edit 'with_entries(select(.key as $x | $live | has($x)))
+               | .[$h] = {kind: $k, win: $w, project: $p, role: $r, ref: $ref, account: $a, dir: $d, wt: $wt, ts: (now | floor)}' \
+    --argjson live "$live" --arg h "$1" --arg k "$2" --arg w "$3" --arg p "$4" --arg r "$5" --arg ref "$6" --arg a "$7" \
+    --arg d "$8" --arg wt "$9"
 }
 or_reg_del() { or_reg_edit 'del(.[$h])' --arg h "$1"; }
 
 # or_reg <handle> <campo>: su valor en el registro (vacío si no está)
 or_reg() { jq -r --arg h "$1" --arg f "$2" '.[$h][$f] // empty' "$OR_REG" 2>/dev/null || true; }
 
-# or_agents: "ventana<TAB>handle<TAB>proyecto<TAB>rol<TAB>ref" de cada agente del registro que sigue vivo en Orca
+# or_agents: "ventana<TAB>handle<TAB>proyecto<TAB>rol<TAB>ref" de cada agente del registro que sigue vivo en Orca, en
+# el mismo workspace donde se abrió (un handle que ahora es de otra terminal no cuenta)
 or_agents() {
   [ -s "$OR_REG" ] || return 0
-  local live; live=$(or_live | jq -R . | jq -sc . 2>/dev/null) || live='[]'
-  jq -r --argjson live "${live:-[]}" \
-    'to_entries[] | select(.value.kind == "agent" and (.key as $h | $live | index($h)))
+  jq -r --argjson live "$(or_live)" \
+    'to_entries[] | select(.value.kind == "agent" and (.key as $h | $live | has($h))
+                           and ((.value.wt // "") == "" or $live[.key] == .value.wt))
      | [.value.win, .key, .value.project, .value.role, .value.ref] | @tsv' "$OR_REG" 2>/dev/null || true
 }
 
@@ -74,29 +86,27 @@ or_resolve() {
 }
 
 # or_launch <ventana> <carpeta> <comando de shell> [-e VAR=valor …]: el agente en una terminal nueva de Orca, en el
-# workspace de su carpeta (si Orca no lo conoce, en el del proyecto, con cd). Imprime el handle. La shell de la
-# terminal queda abierta cuando el agente termina, para leer lo último.
+# workspace de su carpeta (si Orca no lo conoce, en el del proyecto, con cd). Imprime "handle<TAB>worktree de Orca".
+# La shell de la terminal queda abierta cuando el agente termina, para leer lo último, y --keep-open la deja viva
+# aunque se cierre la terminal de quien lanzó (un agente de Orca que corre bk run).
 or_launch() {
-  local win="$1" dir="$2" full="$3" kv envv=() cmd out h top; shift 3
+  local win="$1" dir="$2" full="$3" kv envv=() cmd out h="" wt top; shift 3
   for kv in "$@"; do [ "$kv" = -e ] || envv+=("$(sq "$kv")"); done
   cmd="cd $(sq "$dir") && env BK_BACKEND=orca ${envv[*]+"${envv[*]}"} bash -c $(sq "$full")"
-  out=$(or_cli terminal create --worktree "path:$dir" --title "$win" --command "$cmd" --json 2>/dev/null) || out=""
-  h=$(jq -r '.result.terminal.handle // empty' <<<"$out" 2>/dev/null)
-  if [ -z "$h" ]; then
-    top=$(project_top "$dir")
-    if [ "$top" != "$dir" ]; then
-      out=$(or_cli terminal create --worktree "path:$top" --title "$win" --command "$cmd" --json 2>/dev/null) || out=""
-      h=$(jq -r '.result.terminal.handle // empty' <<<"$out" 2>/dev/null)
-    fi
-  fi
+  top=$(project_top "$dir")
+  for wt in "$dir" "$top"; do
+    out=$(or_cli terminal create --worktree "path:$wt" --title "$win" --command "$cmd" --keep-open --json 2>/dev/null) || out=""
+    h=$(jq -r '.result.terminal.handle // empty' <<<"$out" 2>/dev/null)
+    [ -z "$h" ] && [ "$wt" != "$top" ] || break
+  done
   [ -n "$h" ] || { printf 'bk: Orca no creó la terminal de %s: %s\n' "$win" "$(jq -r '.error.message // empty' <<<"$out" 2>/dev/null)" >&2; return 1; }
-  printf '%s' "$h"
+  printf '%s\t%s' "$h" "$wt"
 }
 
-# or_link <carpeta> <ref>: el workspace del worktree del agente, vinculado a su issue (#N) y colgado del principal.
-# Solo si es un worktree aparte; no corta nada si Orca no lo conoce.
+# or_link <carpeta> [issue]: el workspace del worktree del agente, colgado del principal y, si viene un issue (el número
+# de un issue de verdad, no el de un PR), vinculado a él. Solo si es un worktree aparte; no corta nada si Orca no lo conoce.
 or_link() {
-  local dir="$1" n="${2#\#}" top
+  local dir="$1" n="${2:-}" top
   top=$(project_top "$dir")
   [ "$top" != "$dir" ] || return 0
   local args=(worktree set --worktree "path:$dir")
@@ -147,5 +157,5 @@ or_open() {
 }
 
 # or_screen <handle>: lo que muestra su pantalla. or_type <handle> <texto>: escribirlo y Enter.
-or_screen() { or_cli terminal read --terminal "$1" --json 2>/dev/null | jq -r '.result.terminal.text // empty' 2>/dev/null || true; }
+or_screen() { or_cli terminal read --terminal "$1" --screen --json 2>/dev/null | jq -r '.result.terminal.tail[]?' 2>/dev/null || true; }
 or_type() { or_cli terminal send --terminal "$1" --text "$2" --enter --json >/dev/null; }

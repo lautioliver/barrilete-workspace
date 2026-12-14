@@ -19,8 +19,9 @@ DIR="$HOME/.cache/sketchybar/agents"
 mkdir -p "$DIR" 2>/dev/null || exit 0
 
 INPUT=$(cat)
-# Dónde corre la sesión: el pane de tmux (%12) o la terminal de Herdr (t7, bk backend herdr). bk lo usa igual.
-PANE="${TMUX_PANE:-${HC_TERMINAL_ID:-}}"
+# Dónde corre la sesión: el pane de tmux (%12), la terminal de Herdr (t7, bk backend herdr) o la de Orca (term_…,
+# bk backend orca: ORCA_TERMINAL_HANDLE, el handle que anota bk run). bk lo usa igual.
+PANE="${TMUX_PANE:-${HC_TERMINAL_ID:-${ORCA_TERMINAL_HANDLE:-}}}"
 # Todos los campos con placeholder "-": con IFS=tab, bash colapsa campos vacíos.
 IFS=$'\t' read -r SID EVENT CWD TOOL NTYPE PCMD PARG PLANNER TRANSCRIPT < <(
   printf '%s' "$INPUT" | jq -r '

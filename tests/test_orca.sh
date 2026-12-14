@@ -9,7 +9,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 . "$ROOT/scripts/agents/tap.sh"
 tap_begin "tests/test_orca.sh"
 TMP=$(cd "$(mktemp -d /tmp/bko.XXXXXX)" && pwd -P)
-tap_at_exit 'rm -rf "$TMP"'
+# el agents.py warm que bk run deja en segundo plano puede escribir en $TMP un momento después: se reintenta
+tap_at_exit 'rm -rf "$TMP" 2>/dev/null || { sleep 2; rm -rf "$TMP"; }'
 unset TMUX TMUX_PANE HC_TERMINAL_ID BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_TASK_DIR BK_PROJECT BK_TMP_ROOT TMPDIR GH_CONFIG_DIR
 export BK_BACKEND=orca HOME="$TMP/h" XDG_STATE_HOME="$TMP/state" BK_FORCE=1 BK_BOT=0 BK_NO_WARM=1 OR_FAKE="$TMP/orca" \
        PYTHONPYCACHEPREFIX="$TMP/pycache"
@@ -154,5 +155,19 @@ printf '#!/bin/sh\necho "gh $*" >> "%s/otros.log"\ncase "$*" in "pr view 240"*) 
 tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" fix 240 "arreglá algo"
 set_line=$(first "worktree set")
 [[ "$set_line" != *"--issue"* ]]; tap_check $? "fix: un PR sin issue no vincula el workspace a su número" "$set_line | $out"
+
+# el candado del registro: el de otro bk vivo no se pisa ni se borra (bk run no lanza); uno viejo, de un bk que murió, sí
+: >"$OR_FAKE/log"; echo '{}' >"$REG"; echo '{"n": 70, "terminals": []}' >"$OR_FAKE/state.json"; rm -rf "$XDG_STATE_HOME/bk/tasks"
+mkdir "$REG.lock"
+tap_run out 1 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" run 7 --role implementer
+[ -d "$REG.lock" ]; tap_check $? "registro: el candado de otro bk vivo no se borra" "$out"
+keys=$(jq -r 'keys | join(",")' "$REG")
+[ -z "$keys" ]; tap_check $? "registro: sin el candado no se escribe" "$keys"
+n=$(cnt "terminal close --terminal term_71")
+[ "$n" = 1 ]; tap_check $? "run: si no pudo anotarla, cierra la terminal que abrió" "$(log)"
+touch -t 202001010000 "$REG.lock"; rm -rf "$XDG_STATE_HOME/bk/tasks"
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" run 7 --role implementer
+keys=$(jq -r 'keys | join(",")' "$REG")
+[ "$keys" = term_72 ]; tap_check $? "registro: un candado viejo (de un bk que murió) se saca" "$keys | $out"
 
 tap_done
