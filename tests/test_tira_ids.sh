@@ -3,6 +3,7 @@
 # y los agentes bk que lanzó; cada agente bk, de qué ventana viene (←3). bk lo anota al lanzar (@bk_parent).
 # Sin tmux real: bk ve un tmux falso y la tira, un sh() falso.
 set -u
+export BK_BACKEND=tmux   # su backend, no el de por defecto (lib/checks.sh corre con BK_TEST_STRICT=1, #150)
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 TMP=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "$TMP"' EXIT
 N=0; FAILED=0

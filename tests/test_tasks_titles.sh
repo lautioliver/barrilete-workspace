@@ -6,6 +6,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 TMP=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home" BK_TASKS_DIR="$TMP/tasks" BK_CACHE_DIR="$TMP/cache" BK_STATE_DIR="$TMP/state"
 unset BK_BACKEND BK_PROJECT GIT_DIR GIT_WORK_TREE BK_TASK_DIR
+export BK_BACKEND=tmux   # su backend, no el de por defecto (lib/checks.sh corre con BK_TEST_STRICT=1, #150)
 mkdir -p "$HOME" "$TMP/fake" "$BK_CACHE_DIR"
 cat >"$TMP/fake/gh" <<FAKE
 #!/bin/sh

@@ -6,6 +6,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 TMP=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home" BK_CACHE_DIR="$TMP/cache"
 unset BK_BACKEND BK_PROJECT GIT_DIR GIT_WORK_TREE
+export BK_BACKEND=tmux   # su backend, no el de por defecto (lib/checks.sh corre con BK_TEST_STRICT=1, #150)
 mkdir -p "$HOME" "$TMP/fake"
 # gh falso: #17 tiene dos secciones con casillas y una casilla dentro de un bloque de código; #18 no tiene casillas.
 cat >"$TMP/fake/gh" <<FAKE

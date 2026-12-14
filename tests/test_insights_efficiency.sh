@@ -13,6 +13,7 @@ tap_begin "tests/test_insights_efficiency.sh"
 tap_at_exit cleanup
 
 unset TMUX TMUX_PANE BK_ACCOUNT BK_BACKEND BK_TASK_DIR CODEX_HOME
+export BK_BACKEND=tmux   # su backend, no el de por defecto (lib/checks.sh corre con BK_TEST_STRICT=1, #150)
 export PYTHONPYCACHEPREFIX="$TMP/pycache" TZ=America/Argentina/Buenos_Aires ROOT
 
 # gh falso: `gh pr list …` imprime el JSON de $GH_PRS (lo que `gh pr list --json …` devolvería)
