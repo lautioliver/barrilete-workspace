@@ -12,6 +12,7 @@ TMP=$(cd "$(mktemp -d)" && pwd -P)
 tap_at_exit 'rm -rf "$TMP"'
 export HOME="$TMP/home" BK_CACHE_DIR="$TMP/cache" BK_PROJECTS="$TMP/projects"
 unset BK_BACKEND BK_PROJECT GIT_DIR GIT_WORK_TREE
+export BK_BACKEND=tmux   # su backend, no el de por defecto (lib/checks.sh corre con BK_TEST_STRICT=1, #150)
 mkdir -p "$HOME/.local/bin" "$TMP/fake" "$BK_PROJECTS/p"
 # gh falso: #10 es la épica de #11 y de #13; lo demás no tiene épica
 cat >"$TMP/fake/gh" <<'FAKE'
