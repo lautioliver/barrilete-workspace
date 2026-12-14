@@ -7,7 +7,7 @@ cada llamada, con sus argumentos separados por espacios, en $OR_FAKE/log. Imprim
   terminal list [--json]                                                     las vivas
   terminal close --terminal <h>                                              la cierra (falla si no existe)
   terminal focus|switch --terminal <h>                                       ok si existe
-  terminal read --terminal <h>                                               su "pantalla": $OR_FAKE/screen-<h>
+  terminal read --terminal <h> [--screen]                                    su "pantalla" ($OR_FAKE/screen-<h>) en tail
   terminal send --terminal <h> --text <t> [--enter]                          ok si existe
   worktree set|activate …, worktree list                                     ok; list: $OR_FAKE/worktrees.json o []
 Un worktree de $OR_FAKE/reject (una ruta por línea) hace fallar `terminal create` ahí (Orca no lo conoce).
@@ -74,12 +74,12 @@ def main(a):
         if a[1] == "close":
             st["terminals"] = [t for t in st["terminals"] if t["handle"] != h]
             save(st)
-        if a[1] == "read":
+        if a[1] == "read":   # como Orca: las líneas en tail (con --screen, lo que se ve)
             try:
                 text = open(os.path.join(D, f"screen-{h}")).read()
             except OSError:
                 text = ""
-            ok({"terminal": {"handle": h, "text": text}})
+            ok({"terminal": {"handle": h, "tail": text.splitlines(), "truncated": False}})
         ok({"terminal": {"handle": h}})
     if a[:1] == ["worktree"]:
         if a[1:2] == ["list"]:

@@ -116,4 +116,43 @@ second=$(awk 'index($0, "terminal create") == 1 {c++; if (c == 2) {print; exit}}
 H=$(jq -r 'to_entries[] | select(.value.win == "i7") | .key' "$REG")
 [ "$H" = term_31 ]; tap_check $? "run: la terminal del respaldo queda en el registro" "$(cat "$REG")"
 
+# --- revisión de #151 ---
+: >"$OR_FAKE/log"; rm -rf "$XDG_STATE_HOME/bk/tasks" "$OR_FAKE/reject"; echo '{}' >"$REG"
+echo '{"n": 40, "terminals": []}' >"$OR_FAKE/state.json"
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" run 7 --role implementer
+create=$(first "terminal create")
+[[ "$create" == *" --keep-open"* ]]; tap_check $? "run: la terminal sigue abierta aunque se cierre la de quien lanzó (--keep-open)" "$create"
+
+# el hook de estado de una sesión en Orca: su pane es la terminal de Orca, y borra el pre-registro de bk run
+STATE="$HOME/.cache/sketchybar/agents"
+pre=$(jq -r '.pane // ""' "$STATE/bk-i7.json")
+[ "$pre" = term_41 ]; tap_check $? "run: el pre-registro anota la terminal de Orca como pane" "$pre"
+tap_run out 0 env -u TMUX_PANE -u HC_TERMINAL_ID ORCA_TERMINAL_HANDLE=term_41 BK_NAMES_OFF=1 bash "$ROOT/hooks/agent_state.sh" \
+  <<<"{\"session_id\": \"s41\", \"hook_event_name\": \"SessionStart\", \"cwd\": \"$WT\"}"
+pane=$(jq -r '.pane // ""' "$STATE/s41.json")
+[ "$pane" = term_41 ]; tap_check $? "hook: una sesión en Orca anota su terminal como pane" "$pane | $out"
+n=$(find "$STATE" -name 'bk-i7.json' | awk 'END {print NR}')
+[ "$n" = 0 ]; tap_check $? "hook: la sesión en Orca borra el pre-registro de bk run" "$(ls "$STATE")"
+
+# una entrada del registro cuyo worktree no es el de la terminal viva con ese handle no es de bk (handle reusado)
+echo '{"term_50": {"kind": "agent", "win": "i8", "project": "proj", "role": "implementer", "ref": "#8", "account": "", "dir": "/a", "wt": "/a", "ts": 1}}' >"$REG"
+echo '{"n": 50, "terminals": [{"handle": "term_50", "title": "mía", "worktreePath": "/b", "command": ""}]}' >"$OR_FAKE/state.json"
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" ls
+[[ "$out" != *i8* ]]; tap_check $? "ls: un handle que ahora es de otra terminal (otro worktree) no es el agente" "$out"
+
+# lanzar limpia del registro las terminales que Orca ya cerró
+echo '{"term_60": {"kind": "agent", "win": "i9", "project": "proj", "role": "implementer", "ref": "#9", "account": "", "dir": "/a", "wt": "/a", "ts": 1}}' >"$REG"
+echo '{"n": 60, "terminals": []}' >"$OR_FAKE/state.json"; rm -rf "$XDG_STATE_HOME/bk/tasks"
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" run 7 --role implementer
+keys=$(jq -r 'keys | join(",")' "$REG")
+[ "$keys" = term_61 ]; tap_check $? "run: el registro pierde las terminales que Orca ya cerró" "$keys"
+
+# bk fix de un PR cuya rama no es de un issue: el workspace no se vincula al número del PR como si fuera un issue
+tap_run out 0 git -C "$REPO" worktree add -q -b feat/foo "$TMP/proj-wt/foo"
+printf '#!/bin/sh\necho "gh $*" >> "%s/otros.log"\ncase "$*" in "pr view 240"*) echo feat/foo ;; *) exit 4 ;; esac\n' "$TMP" >"$TMP/fake/gh"
+: >"$OR_FAKE/log"
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" fix 240 "arreglá algo"
+set_line=$(first "worktree set")
+[[ "$set_line" != *"--issue"* ]]; tap_check $? "fix: un PR sin issue no vincula el workspace a su número" "$set_line | $out"
+
 tap_done
