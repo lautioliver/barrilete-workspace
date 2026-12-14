@@ -258,7 +258,7 @@ pisan con los del repo (se editan acá).
   adopción y `bk handoff --term/--cerrar`; `tests/test_herdr_remoto.sh`, `bk ls`, `say`, `peek` y `go` entre varias
   máquinas (nombres repetidos, encolado remoto, menú abierto y máquina caída); `tests/test_side.sh`, los datos del lado derecho; `tests/test_hub.sh`,
   los de los paneles. Partes de algunos mods corren en `node`, sin Herdr (`tests/test_herdr_subagents.sh`,
-  `tests/test_herdr_tasks.sh`, `tests/test_herdr_lineage.sh`, `tests/test_herdr_cerrar.sh`, `tests/test_herdr_epica.sh`, `tests/test_herdr_apv.sh`). Lo que no está probado: apretar las teclas. macOS no deja mandarle teclas a Herdr
+  `tests/test_herdr_tasks.sh`, `tests/test_herdr_lineage.sh`, `tests/test_herdr_cerrar.sh`, `tests/test_herdr_epica.sh`, `tests/test_orca_epicas.sh`, `tests/test_herdr_apv.sh`). Lo que no está probado: apretar las teclas. macOS no deja mandarle teclas a Herdr
   desde un script, así que ninguna prueba recorre tecla → mod → acción dentro de la app.
 
 ## Sesiones (`bk s` · `C-a s`)
@@ -845,9 +845,9 @@ clic) va al agente de los de AHORA, `g` abre GitHub, `esc` cierra. ⏎ sobre un 
 confirmación mostrando `bk run N · en <carpeta>` y el segundo ⏎ lo lanza ahí, suelto (`bk _do`: sigue aunque se
 cierre el popup y avisa al terminar, con el error si falló; el rol lo decide bk). Los datos los deja la barra en `shared("bk.epics")`.
 
-`bk _epica <carpeta> [rama] [texto] [terminal]` (`lib/herdr_epica.py`; `bk _epica --json '[[carpeta, rama, texto,
-terminal], …]'` para todos los chats en una llamada) saca el issue de la carpeta (un worktree `<repo>-wt/1152` o `<repo>-wt/1152-algo`), de
-la conversación de Claude de esa terminal (el último `<repo>-wt/N` o `prepare.sh N` en los comandos que corrió: un
+`bk _epica <carpeta> [rama] [texto] [terminal] [sesión]` (`lib/herdr_epica.py`; `bk _epica --json '[[carpeta, rama, texto,
+terminal, sesión], …]'` para todos los chats en una llamada) saca el issue de la carpeta (un worktree `<repo>-wt/1152` o `<repo>-wt/1152-algo`), de
+la conversación de Claude de esa terminal o de la `sesión` (el id de la conversación) que viene en la consulta (el último `<repo>-wt/N` o `prepare.sh N` en los comandos que corrió: un
 chat abierto en el checkout principal implementa en un worktree sin mover su carpeta, y la rama del checkout
 puede ser de otro chat), de la rama (`claude/1152-…`, `claude/<tipo>/1152-…`) o de un `#1152` en el nombre del
 chat; el repo, del remoto `origin` (o del único remoto de GitHub). La épica es su padre en GitHub (puede estar en
@@ -857,6 +857,14 @@ lanzar los de cada repo: el checkout principal de sus chats, si no `~/<nombre de
 vez por issue y por épica, en paralelo, y lo guarda cinco minutos en `~/.cache/bk/epica.json` y
 `~/.cache/bk/epica-subs.json`: la barra pregunta cuando cambian los chats y cada minuto, nunca en cada dibujo. Sin
 red, lo último guardado.
+
+**En Orca**, el panel **Épicas** de la barra lateral derecha es el plugin `orca/plugins/bk-epicas` (se instala
+copiándolo a `~/.local/share/orca-plugins/bk-epicas`). Su worker le pide a `bk _epica --json` las épicas de los
+workspaces locales de Orca. Orca no pone el número del issue en la carpeta ni en la rama de sus workspaces
+(`~/orca/workspaces/<repo>/<nombre>`, `lautioliver/<slug>`), así que el worker le pasa, de cada uno, su issue vinculado
+(`linkedIssue` de `orca worktree list --json`, como `#N`) y, por cada agente con sesión (`agents.list`, permiso
+`agent:read`), una consulta con esa sesión. Un workspace sin issue (ni vinculado, ni en la rama, ni en su
+conversación) no aporta épica: el panel muestra solo las de los chats que trabajan en un sub-issue.
 
 La cabecera de Lavanda muestra **BK** y el barrilete de la marca, que cambia según haya quien te espere, quien
 trabaje o nadie (`herdr/mods/marca/bk-wait.svg`, `bk-fly.svg`, `bk-rest.svg`). El mod propio `bk-marca` conserva
