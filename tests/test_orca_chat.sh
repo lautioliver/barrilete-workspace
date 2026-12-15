@@ -12,8 +12,9 @@ TMP=$(cd "$(mktemp -d /tmp/bkoc.XXXXXX)" && pwd -P)
 tap_at_exit 'rm -rf "$TMP" 2>/dev/null || { sleep 2; rm -rf "$TMP"; }'
 unset TMUX TMUX_PANE HC_TERMINAL_ID ORCA_TERMINAL_HANDLE BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_TASK_DIR BK_PROJECT BK_TMP_ROOT TMPDIR GH_CONFIG_DIR BK_WS_NAME BK_CHAT_PROVIDER
 export BK_BACKEND=orca HOME="$TMP/h" XDG_STATE_HOME="$TMP/state" BK_FORCE=1 BK_BOT=0 BK_NO_WARM=1 OR_FAKE="$TMP/orca" \
-       BK_HANDOFF_DIR="$TMP/handoffs" BK_AGENT_STATE_DIR="$TMP/agents" BK_CHAT_PROVIDER=cc PYTHONPYCACHEPREFIX="$TMP/pycache"
-mkdir -p "$HOME" "$TMP/fake" "$OR_FAKE" "$BK_HANDOFF_DIR" "$BK_AGENT_STATE_DIR"
+       BK_HANDOFF_DIR="$TMP/handoffs" BK_CHAT_PROVIDER=cc PYTHONPYCACHEPREFIX="$TMP/pycache"
+STATE="$HOME/.cache/sketchybar/agents"   # el estado de los agentes que lee bk (en este HOME, no en el real)
+mkdir -p "$HOME" "$TMP/fake" "$OR_FAKE" "$BK_HANDOFF_DIR" "$STATE"
 printf '#!/bin/sh\nexec python3 "%s/orca_fake.py" "$@"\n' "$HERE" >"$TMP/fake/orca"
 for b in tmux gh; do printf '#!/bin/sh\necho "%s $*" >> "%s/otros.log"\nexit 4\n' "$b" "$TMP" >"$TMP/fake/$b"; done
 chmod +x "$TMP/fake"/*; : >"$TMP/otros.log"
@@ -78,9 +79,15 @@ r=$(last "terminal rename")
 nm=$(jq -r '.term_1.name // ""' "$REG")
 [ -z "$nm" ]; tap_check $? "name -: borra el nombre del registro" "$nm"
 
+# (sin rojo propio: esperan que bk salga con 1)
+tap_run out 1 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" name algo
+[[ "$out" == *"bk name va desde un chat de bk en Orca"* ]]; tap_check $? "name: fuera de un chat de Orca falla y lo dice" "$out"
+tap_run out 1 env PATH="$TMP/fake:$PATH" ORCA_TERMINAL_HANDLE=term_9 "$ROOT/bin/bk" name x
+[[ "$out" == *"bk name va desde un chat de bk en Orca"* ]]; tap_check $? "name: una terminal que no es un chat de bk no se renombra" "$out"
+
 # --- bk handoff ---
 # el chat proj (term_1) trabaja con la sesión s1: el hook de estado la anotó con su terminal
-echo '{"pane": "term_1", "state": "waiting", "provider": "claude"}' >"$BK_AGENT_STATE_DIR/s1.json"
+echo '{"pane": "term_1", "state": "waiting", "provider": "claude"}' >"$STATE/s1.json"
 : >"$OR_FAKE/log"
 tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" handoff proj
 send=$(first "terminal send --terminal term_1")
@@ -95,7 +102,7 @@ printf '# Seguir desde s1: el login\n## Falta (en orden)\n1. Primer paso: probar
 : >"$OR_FAKE/log"
 tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" handoff --listo s1
 create=$(first "terminal create")
-[[ "$create" == "terminal create --worktree path:$REPO --title "* && "$create" == *"handoff.py"*" take s1"* ]]; tap_check $? "handoff --listo: abre el chat nuevo en Orca con el resumen" "$create | $out"
+[[ "$create" == "terminal create --worktree path:$REPO --title "* && "$create" == *"handoff.py"*take*s1* ]]; tap_check $? "handoff --listo: abre el chat nuevo en Orca con el resumen" "$create | $out"
 n=$(cnt "terminal close --terminal term_1")
 [ "$n" = 1 ]; tap_check $? "handoff --listo con --cerrar: cierra el chat viejo" "$(log) | $out"
 [ ! -f "$BK_HANDOFF_DIR/s1.cerrar" ]; tap_check $? "handoff --listo: la marca de cerrar se usa una sola vez" "$(ls "$BK_HANDOFF_DIR")"
@@ -106,9 +113,20 @@ cat >"$BK_HANDOFF_DIR/s2.json" <<JSON
 {"sid": "s2", "session": "proj-2", "ws": "", "name": "", "cwd": "$REPO", "branch": "main", "account": "default", "provider": "claude", "ts": 1}
 JSON
 tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" --dry-run chat --desde s2
-[[ "$out" == proj-*"$REPO"*"take s2"* ]]; tap_check $? "chat --desde --dry-run: dice el chat nuevo, la carpeta y el comando con el resumen" "$out"
+[[ "$out" == proj*"$REPO"*"take"*"s2"* ]]; tap_check $? "chat --desde --dry-run: dice el chat nuevo, la carpeta y el comando con el resumen" "$out"
 tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" chat --desde s2
 create=$(last "terminal create")
-[[ "$create" == *"take s2"* ]]; tap_check $? "chat --desde: el chat nuevo toma el resumen" "$create | $out"
+[[ "$create" == *take*s2* ]]; tap_check $? "chat --desde: el chat nuevo toma el resumen" "$create | $out"
+
+# Orca no responde: no se abre otro chat (podría quedar duplicado)
+: >"$OR_FAKE/log"; echo siempre >"$OR_FAKE/list-falla"
+tap_run out 1 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" chat
+n=$(cnt "terminal create")
+[ "$n" = 0 ]; tap_check $? "chat: si Orca no responde no abre otra terminal" "$(log) | $out"
+rm -f "$OR_FAKE/list-falla"
+
+# handoff.py conoce de dónde viene un chat de Orca: ventana, nombre, cuenta y carpeta salen del registro de bk
+out=$(python3 "$ROOT/lib/handoff.py" pedido --sid s7 --pane term_2 --cwd "$REPO" | grep -o 'sesión s7 · [^·]*' | head -1) || out=""
+[[ "$out" == *"sesión s7 · proj-2"* || "$out" == *"sesión s7 · mejoras"* ]]; tap_check $? "handoff.py: el pedido de un chat de Orca dice su ventana (del registro)" "$out"
 
 tap_done

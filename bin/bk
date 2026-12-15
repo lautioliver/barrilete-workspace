@@ -62,7 +62,7 @@ uso: bk [comando] [--dry-run]
                     la izquierda, pestañas, a la derecha sesión, GitHub y cambios, y abajo la barra de estado
                     (herdr-app do layout.switch --name bk-lavanda; main vuelve al de Herdr)
                     bk backend orca: cada agente es una terminal de la app Orca en el workspace de su worktree,
-                    vinculado a su issue (bk run, ls, go, stop y open; el resto llega en la épica #149)
+                    vinculado a su issue (bk run, ls, go, stop, open, chat, name y handoff; el resto llega en la épica #149)
   rerun [--go] [pr…]  volver a correr los checks de Actions que fallaron (sin --go: solo muestra)
   new | n           popup "Nuevo": chat nuevo en este proyecto u otro workspace (alt+n, o + en la tira)
                     Con Herdr, alt+n abre el panel Nuevo: chat, en una rama, con nombre, suelto (los chats preguntan
@@ -1424,15 +1424,14 @@ chat_from() {
 # bk handoff --seguir: un chat nuevo desde el resumen listo más nuevo (el clic del aviso)
 cmd_handoff() {
   set +euo pipefail
-  if [ "$BACKEND" = orca ]; then or_handoff "$@"; return; fi
-  local s pane sid st wsid me="${TMUX_PANE:-${HC_TERMINAL_ID:-}}"   # el pane de quien llama, en tmux o en Herdr
+  local s pane sid st wsid me="${TMUX_PANE:-${HC_TERMINAL_ID:-${ORCA_TERMINAL_HANDLE:-}}}"   # el pane de quien llama, en tmux, Herdr u Orca
   case "${1:-}" in
     --listos|-l) python3 "$WS/lib/handoff.py" list; return ;;
     --listo)
       local via where
       IFS=$'\t' read -r via where < <(python3 "$WS/lib/handoff.py" listo "${2:-}") || return 0
       case "$via:$BACKEND" in
-        persona:herdr)
+        persona:herdr|persona:orca)
           cmd_chat --desde "$2"
           # Pedido con "y cerrá este chat" (alt+h en Herdr): el chat nuevo ya abrió, se va el viejo. Solo si la
           # terminal anotada sigue siendo la de esa sesión y el pedido es de la última media hora.
@@ -1442,7 +1441,9 @@ cmd_handoff() {
             old=$(cat "$mark"); 
             if [ -n "$(find "$mark" -mmin -30 2>/dev/null)" ]; then
               read -r osid _ < <(pane_sid "$old"; echo)
-              [ "$osid" != "$2" ] || { hd_hc kill "$old" >/dev/null 2>&1 && info "cerré el chat viejo ($old)"; }
+              if [ "$osid" != "$2" ]; then :
+              elif [ "$BACKEND" = orca ]; then or_cli terminal close --terminal "$old" --json >/dev/null 2>&1 && { or_reg_del "$old" || true; info "cerré el chat viejo ($old)"; }
+              else hd_hc kill "$old" >/dev/null 2>&1 && info "cerré el chat viejo ($old)"; fi
             fi
             rm -f "$mark"
           fi ;;
@@ -1461,14 +1462,20 @@ cmd_handoff() {
       exec python3 "$WS/lib/handoff.py" pedido --sid "$sid" ${me:+--pane "$me"} ;;
   esac
   need_backend
-  if [ "$BACKEND" = herdr ]; then
+  if [ "$BACKEND" = herdr ] || [ "$BACKEND" = orca ]; then
     # El chat por su nombre (bk ls), o el de esta terminal
     # --term <terminal>: el chat de esa terminal de Herdr (lo usa alt+h, que corre fuera del chat); si bk no
     # la conocía, la adopta
     local cerrar=0 a rest=()
     for a in "$@"; do if [ "$a" = --cerrar ]; then cerrar=1; else rest+=("$a"); fi; done
     set -- "${rest[@]+"${rest[@]}"}"
-    if [ "${1:-}" = --term ]; then
+    if [ "$BACKEND" = orca ]; then
+      # Con Orca el chat es una terminal del registro de bk: por su ventana o su nombre, o la de esta terminal
+      if [ "${1:-}" = --term ]; then pane="${2:-}"; [ -n "$pane" ] || die "bk handoff --term <terminal>"; me=""
+      elif [ -n "${1:-}" ]; then pane=$(or_chat_term "$1") || exit 1
+      else pane="$me"; fi
+      [ "$(or_reg "$pane" kind)" = chat ] && s=$(or_reg "$pane" win) || pane=""
+    elif [ "${1:-}" = --term ]; then
       pane="${2:-}"; [ -n "$pane" ] || die "bk handoff --term <terminal>"
       hd_adopt "$pane" >/dev/null 2>&1 || true
       s=$(hd_label "$pane" bk.win); me=""
@@ -1486,7 +1493,7 @@ cmd_handoff() {
   read -r sid st < <(pane_sid "$pane"; echo)
   case "$sid" in ""|bk-*)
     # Un chat de Codex sin el hook de bk (hooks/codex_handoff.py en ~/.codex/hooks.json) no deja su sesión registrada
-    [ "$(hd_label "$pane" bk.provider 2>/dev/null)" != codex ] \
+    [ "$( [ "$BACKEND" = orca ] && or_reg "$pane" provider || hd_label "$pane" bk.provider 2>/dev/null)" != codex ] \
       || die "no sé qué sesión de Codex corre en el chat de $s: falta el hook de bk en ~/.codex/hooks.json (ver README, alt+h)"
     die "no sé qué sesión de Claude corre en el chat de $s" ;;
   esac
@@ -1501,8 +1508,8 @@ cmd_handoff() {
   [ -z "$(open_menu "$pane")" ] || die "el chat de $s tiene un menú abierto: respondelo y volvé a pedirlo"
   be_type "$pane" "Pasemos a un chat nuevo: corré \`bk handoff --pedido --sid $sid\` y hacé lo que dice." \
     || die "no pude escribirle al chat de $s"
-  [ "$BACKEND" = herdr ] || wsid=$(tmux show-options -qv -t "=$s:" @bk_id)
-  if [ "$BACKEND" = herdr ]; then info "→ $s: le pedí el resumen. Cuando lo escriba, el chat nuevo se abre solo$([ "${cerrar:-0}" = 1 ] && printf ' y este se cierra')"
+  [ "$BACKEND" != tmux ] || wsid=$(tmux show-options -qv -t "=$s:" @bk_id)
+  if [ "$BACKEND" != tmux ]; then info "→ $s: le pedí el resumen. Cuando lo escriba, el chat nuevo se abre solo$([ "${cerrar:-0}" = 1 ] && printf ' y este se cierra')"
   else info "→ $s: le pedí el resumen. Cuando lo escriba: bk chat --desde ${wsid:-$s}"; fi
 }
 
