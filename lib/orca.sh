@@ -234,6 +234,7 @@ or_free() {
 # BK_WS_NAME le pone nombre; OR_TITLE, el título de la pestaña si no hay nombre. OR_KEEP: la terminal toma un resumen
 # al arrancar, y si falla el registro no se cierra.
 or_chat() {
+  local OR_TITLE="${OR_TITLE:-}"   # el título de este chat no se le queda a otro lanzamiento del mismo proceso
   local ws="$1" dir="$2" top="$3" provider="${BK_CHAT_PROVIDER:-cc}" ap="" launch="${WS_CHAT_CMD:-}" CTA=() kv envv=() out h="" wt acct="" title
   [ "$provider" != claude ] || provider=cc
   case "$provider" in cc) ap=claude ;; codex) ap=codex ;; esac
@@ -280,6 +281,7 @@ or_chat_cmd() {
     [ "$DRY" -eq 1 ] && { info "(dry-run: abriría el chat $name en Orca, en $dir)"; return 0; }
     local t; t=$(or_chat_term_dir "$dir") || exit 1
     [ -z "$t" ] || { or_go "$t"; info "→ $(or_reg "$t" win) (ya estaba abierto)"; return; }
+    name=$(or_free "$name") || exit 1   # dos carpetas con el mismo nombre no repiten el nombre del chat
     or_chat "$name" "$dir" "$top"; return
   fi
   if [ "$loose" = 1 ]; then
@@ -301,7 +303,8 @@ or_chat_cmd() {
     [ "$DRY" -eq 1 ] && { info "(dry-run: abriría el chat $name-$CHAT_SLUG en Orca, en $CHAT_WT)"; return 0; }
     local t2; t2=$(or_chat_term_dir "$CHAT_WT") || exit 1
     [ -z "$t2" ] || { or_go "$t2"; info "→ $(or_reg "$t2" win) (ya estaba abierto)"; return; }
-    or_chat "$name-$CHAT_SLUG" "$CHAT_WT" "$top"; return
+    local nm; nm=$(or_free "$name-$CHAT_SLUG") || exit 1
+    or_chat "$nm" "$CHAT_WT" "$top"; return
   fi
   # Otro chat del proyecto: una terminal más en su workspace principal (proj, proj-2, proj-3…)
   [ "$DRY" -eq 1 ] && { info "(dry-run: abriría otro chat en el workspace de $name en Orca)"; return 0; }

@@ -192,6 +192,13 @@ tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" chat --rama login
 n2=$(cnt "terminal create")
 [ "$n1" = "$n2" ]; tap_check $? "chat --rama: repetida muestra el chat que ya está" "$n1 -> $n2 | $out"
 
+# 4b. dos carpetas con el mismo nombre no repiten el nombre del chat
+mkdir -p "$TMP/a/x" "$TMP/b/x"
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" chat --carpeta "$TMP/a/x"
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" chat --carpeta "$TMP/b/x"
+dup=$(jq -r '[.[] | select(.kind == "chat") | .win] | group_by(.) | map(select(length > 1)) | length' "$REG")
+[ "$dup" = 0 ]; tap_check $? "chat --carpeta: dos carpetas con el mismo nombre no repiten el nombre del chat" "$dup | $(jq -c '[.[].win]' "$REG")"
+
 # 5. Orca falla una vez al buscar el nombre libre: no se registran dos chats con el mismo nombre
 : >"$OR_FAKE/log"; echo una-vez >"$OR_FAKE/list-falla"
 tap_run out 1 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" chat
