@@ -25,13 +25,14 @@ bash tests/test_herdr.sh    # un test solo
 bk land --wait              # con todo commiteado: entra a main
 ```
 
-`lib/checks.sh` corre los tests sin `BK_BACKEND` ni `HC_TERMINAL_ID` y con `BK_TEST_STRICT=1`: cada test fija su backend (`export BK_BACKEND=tmux`, o `herdr` con un `herdr-app` y un `hc` falsos: `tests/herdr_fake.py`, `tests/herdr_stub`). Si un test corre `bk` o `lib/agents.py` sin backend (ni `BK_BACKEND` ni `~/.config/bk/backend` en su HOME), salen con 3 y el test falla: el backend por defecto abriría o cerraría terminales de verdad (#150).
+`lib/checks.sh` corre los tests sin `BK_BACKEND` ni `HC_TERMINAL_ID` y con `BK_TEST_STRICT=1`; cada test saca además `ORCA_TERMINAL_HANDLE` (si no, el hook de estado tomaría la terminal de Orca de quien corre los checks como pane) y fija su backend (`export BK_BACKEND=tmux`, o `herdr` con un `herdr-app` y un `hc` falsos: `tests/herdr_fake.py`, `tests/herdr_stub`). Si un test corre `bk` o `lib/agents.py` sin backend (ni `BK_BACKEND` ni `~/.config/bk/backend` en su HOME), salen con 3 y el test falla: el backend por defecto abriría o cerraría terminales de verdad (#150).
 
 ## Variables de entorno
 
 | Variable | Qué hace |
 |---|---|
-| `BK_BACKEND` | `tmux` o `herdr` para un comando (si no, `~/.config/bk/backend`; sin nada, tmux) |
+| `BK_BACKEND` | `tmux`, `herdr` u `orca` para un comando (si no, `~/.config/bk/backend`; sin nada, tmux) |
+| `BK_ORCA`, `BK_ORCA_REG` | la CLI de Orca (`orca` si no) y el registro de terminales de bk (`~/.cache/bk/orca/terminals.json` si no) |
 | `BK_TEST_STRICT` | `1` en `lib/checks.sh`: sin backend fijado, `bk` y `lib/agents.py` salen con 3 en vez de usar el de por defecto |
 | `BK_SESSION` | la sesión tmux de los agentes (por defecto `agents`) |
 | `BK_MAIN_OK=1` | salida de emergencia del hook que protege `main` |

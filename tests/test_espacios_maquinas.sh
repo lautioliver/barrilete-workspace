@@ -16,7 +16,7 @@ TMP=$(mktemp -d); TMP=$(cd "$TMP" && pwd -P)
 tap_at_exit 'rm -rf "$TMP"'
 hosts_raw=""; model_json=""; ui_json=""; v=""
 
-unset TMUX TMUX_PANE HC_TERMINAL_ID BK_BACKEND BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_TASK_DIR BK_PROJECT BK_WS_NAME \
+unset TMUX TMUX_PANE HC_TERMINAL_ID ORCA_TERMINAL_HANDLE BK_BACKEND BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_TASK_DIR BK_PROJECT BK_WS_NAME \
       WORKTREE_LOCK_AGENT WORKTREE_LOCK_PID HERDR_APP_HOME BK_HD_IDS_LOCK
 export BK_BACKEND=tmux   # su backend, no el de por defecto (lib/checks.sh corre con BK_TEST_STRICT=1, #150)
 export HOME="$TMP/home" XDG_STATE_HOME="$TMP/state" XDG_CACHE_HOME="$TMP/cache" XDG_CONFIG_HOME="$TMP/config"

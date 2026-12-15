@@ -6,7 +6,7 @@
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 TMP=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "$TMP"' EXIT
-unset TMUX TMUX_PANE HC_TERMINAL_ID BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_TASK_DIR BK_CHECKPOINTS_OFFLINE GH_RESP GH_RC
+unset TMUX TMUX_PANE HC_TERMINAL_ID ORCA_TERMINAL_HANDLE BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_TASK_DIR BK_CHECKPOINTS_OFFLINE GH_RESP GH_RC
 export HOME="$TMP/home" XDG_STATE_HOME="$TMP/state" BK_STATE_DIR="$TMP/agents" BK_TASKS_DIR="$TMP/tasks" \
        BK_CACHE_DIR="$TMP/titles" BARRILETE_VAULT="$TMP/vault" GH_LOG="$TMP/gh.log" BK_BACKEND=tmux
 CACHE="$TMP/cache/prs.json"; export BK_PRS_CACHE="$CACHE"   # la carpeta no existe: bk _prs la crea
