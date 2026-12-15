@@ -11,7 +11,7 @@ tap_begin "tests/test_orca.sh"
 TMP=$(cd "$(mktemp -d /tmp/bko.XXXXXX)" && pwd -P)
 # el agents.py warm que bk run deja en segundo plano puede escribir en $TMP un momento después: se reintenta
 tap_at_exit 'rm -rf "$TMP" 2>/dev/null || { sleep 2; rm -rf "$TMP"; }'
-unset TMUX TMUX_PANE HC_TERMINAL_ID BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_TASK_DIR BK_PROJECT BK_TMP_ROOT TMPDIR GH_CONFIG_DIR
+unset TMUX TMUX_PANE HC_TERMINAL_ID ORCA_TERMINAL_HANDLE BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_TASK_DIR BK_PROJECT BK_TMP_ROOT TMPDIR GH_CONFIG_DIR
 export BK_BACKEND=orca HOME="$TMP/h" XDG_STATE_HOME="$TMP/state" BK_FORCE=1 BK_BOT=0 BK_NO_WARM=1 OR_FAKE="$TMP/orca" \
        PYTHONPYCACHEPREFIX="$TMP/pycache"
 mkdir -p "$HOME" "$TMP/fake" "$OR_FAKE"

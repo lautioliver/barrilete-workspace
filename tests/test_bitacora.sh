@@ -5,7 +5,7 @@
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 TMP=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "$TMP"' EXIT
-unset TMUX TMUX_PANE HC_TERMINAL_ID BK_BACKEND BK_HC BK_HERDR_APP HERDR_APP_HOME
+unset TMUX TMUX_PANE HC_TERMINAL_ID ORCA_TERMINAL_HANDLE BK_BACKEND BK_HC BK_HERDR_APP HERDR_APP_HOME
 export HOME="$TMP/home" XDG_STATE_HOME="$TMP/state" HD_FAKE="$TMP/hd"
 mkdir -p "$HOME" "$TMP/fake" "$HD_FAKE"
 for b in app hc; do

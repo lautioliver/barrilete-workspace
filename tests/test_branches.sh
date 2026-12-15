@@ -7,7 +7,7 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 TMP=$(cd "$(mktemp -d)" && pwd -P); SLEEPER=""
 trap '[ -z "$SLEEPER" ] || kill "$SLEEPER" 2>/dev/null; rm -rf "$TMP"' EXIT
-unset TMUX TMUX_PANE HC_TERMINAL_ID BK_BACKEND BK_CACHE_DIR XDG_CACHE_HOME GIT_DIR GIT_WORK_TREE BK_DRY BK_NO_SWEEP
+unset TMUX TMUX_PANE HC_TERMINAL_ID ORCA_TERMINAL_HANDLE BK_BACKEND BK_CACHE_DIR XDG_CACHE_HOME GIT_DIR GIT_WORK_TREE BK_DRY BK_NO_SWEEP
 export HOME="$TMP/home" XDG_STATE_HOME="$TMP/state" HD_FAKE="$TMP/hd" BK_HERDR_APP=herdr-app BK_HC=hc GIT_SSH_COMMAND=false GIT_TERMINAL_PROMPT=0 \
        BK_PROJECTS="$TMP/proj" GIT_CONFIG_GLOBAL="$TMP/gitconfig"
 mkdir -p "$HOME" "$TMP/fake"
