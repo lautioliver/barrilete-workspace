@@ -175,3 +175,8 @@ or_open() {
 # or_screen <handle>: lo que muestra su pantalla. or_type <handle> <texto>: escribirlo y Enter.
 or_screen() { or_cli terminal read --terminal "$1" --screen --json 2>/dev/null | jq -r '.result.terminal.tail[]?' 2>/dev/null || true; }
 or_type() { or_cli terminal send --terminal "$1" --text "$2" --enter --json >/dev/null; }
+
+# (provisorio, para el rojo de #152: todavía no hacen nada)
+or_chat_cmd() { :; }
+or_name() { :; }
+or_handoff() { :; }

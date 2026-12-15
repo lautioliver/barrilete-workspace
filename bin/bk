@@ -1346,6 +1346,7 @@ ws_agent() {
 # Sin nombre: lo muestra. bk name -: lo borra (vuelve al de /rename o al título de Claude).
 cmd_name() {
   if [ "$BACKEND" = herdr ]; then hd_name "$@"; return; fi
+  if [ "$BACKEND" = orca ]; then or_name "$@"; return; fi
   need_tmux
   local ws="${BK_FROM:-$(tmux display-message -p '#{session_name}' 2>/dev/null || true)}"
   case "$ws" in bk*) ;; *) die "bk name va desde el chat de un workspace (bk-…)" ;; esac
@@ -1423,6 +1424,7 @@ chat_from() {
 # bk handoff --seguir: un chat nuevo desde el resumen listo más nuevo (el clic del aviso)
 cmd_handoff() {
   set +euo pipefail
+  if [ "$BACKEND" = orca ]; then or_handoff "$@"; return; fi
   local s pane sid st wsid me="${TMUX_PANE:-${HC_TERMINAL_ID:-}}"   # el pane de quien llama, en tmux o en Herdr
   case "${1:-}" in
     --listos|-l) python3 "$WS/lib/handoff.py" list; return ;;
@@ -1600,6 +1602,7 @@ choose_chat_provider() {
 
 cmd_chat() {
   if [ "$BACKEND" = herdr ]; then hd_chat_cmd "$@"; return; fi
+  if [ "$BACKEND" = orca ]; then or_chat_cmd "$@"; return; fi
   set +euo pipefail
   local loose=0 branch="" want_branch=0
   while [ $# -gt 0 ]; do

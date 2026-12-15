@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2319,SC2164,SC2016  # tap_at_exit expande al salir; "<condición>; tap_check $?" es el patrón de los tests (tap.sh); si cd falla, la trampa ERR de tap.sh corta la corrida
+# Los chats de bk en Orca (#152): bk chat (--nombre, --suelto, --desde), bk name y bk handoff con terminales de Orca.
+# Aislado como tests/test_orca.sh: HOME y estado en una carpeta temporal, el `orca` falso (tests/orca_fake.py) y tmux y gh
+# que fallan y anotan. No abre Orca ni tmux.
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
+# shellcheck disable=SC1091  # tap.sh se carga en tiempo de ejecución
+. "$ROOT/scripts/agents/tap.sh"
+tap_begin "tests/test_orca_chat.sh"
+TMP=$(cd "$(mktemp -d /tmp/bkoc.XXXXXX)" && pwd -P)
+tap_at_exit 'rm -rf "$TMP" 2>/dev/null || { sleep 2; rm -rf "$TMP"; }'
+unset TMUX TMUX_PANE HC_TERMINAL_ID ORCA_TERMINAL_HANDLE BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_TASK_DIR BK_PROJECT BK_TMP_ROOT TMPDIR GH_CONFIG_DIR BK_WS_NAME BK_CHAT_PROVIDER
+export BK_BACKEND=orca HOME="$TMP/h" XDG_STATE_HOME="$TMP/state" BK_FORCE=1 BK_BOT=0 BK_NO_WARM=1 OR_FAKE="$TMP/orca" \
+       BK_HANDOFF_DIR="$TMP/handoffs" BK_AGENT_STATE_DIR="$TMP/agents" BK_CHAT_PROVIDER=cc PYTHONPYCACHEPREFIX="$TMP/pycache"
+mkdir -p "$HOME" "$TMP/fake" "$OR_FAKE" "$BK_HANDOFF_DIR" "$BK_AGENT_STATE_DIR"
+printf '#!/bin/sh\nexec python3 "%s/orca_fake.py" "$@"\n' "$HERE" >"$TMP/fake/orca"
+for b in tmux gh; do printf '#!/bin/sh\necho "%s $*" >> "%s/otros.log"\nexit 4\n' "$b" "$TMP" >"$TMP/fake/$b"; done
+chmod +x "$TMP/fake"/*; : >"$TMP/otros.log"
+# shellcheck disable=SC2329  # log se usa en las descripciones, dentro de $(…)
+log() { cat "$OR_FAKE/log"; }
+cnt() { awk -v p="$1" 'index($0, p) == 1 {c++} END {print c + 0}' "$OR_FAKE/log"; }
+first() { awk -v p="$1" 'index($0, p) == 1 {print; exit}' "$OR_FAKE/log"; }
+last() { awk -v p="$1" 'index($0, p) == 1 {l = $0} END {print l}' "$OR_FAKE/log"; }
+REG="$HOME/.cache/bk/orca/terminals.json"
+mkdir -p "${REG%/*}"; echo '{}' >"$REG"; : >"$OR_FAKE/log"
+out=""
+
+REPO="$TMP/proj"
+tap_run out 0 git init -q -b main "$REPO"
+tap_run out 0 git -C "$REPO" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+cd "$REPO"
+
+# --- bk chat ---
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" --dry-run chat
+n=$(cnt "terminal create")
+[ "$n" = 0 ]; tap_check $? "chat --dry-run: no le pide nada a Orca" "$n creates | $out"
+
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" chat
+create=$(first "terminal create")
+[[ "$create" == "terminal create --worktree path:$REPO --title proj --command "* ]]; tap_check $? "chat: abre la terminal en el workspace principal del proyecto, con el nombre del proyecto" "$create | $out"
+[[ "$create" == *"BK_BACKEND=orca"* && "$create" == *"BK_PROJECT=$REPO"* ]]; tap_check $? "chat: la terminal arranca con el backend y el proyecto" "$create"
+[[ "$create" == *"claude"* ]]; tap_check $? "chat: corre claude, el proveedor elegido" "$create"
+H=$(jq -r 'to_entries[] | select(.value.win == "proj") | .key' "$REG")
+[ "$H" = term_1 ]; tap_check $? "chat: anota la terminal en el registro de bk" "$(cat "$REG")"
+row=$(jq -r --arg h "$H" '.[$h] | "\(.kind) \(.project) \(.provider)"' "$REG")
+[ "$row" = "chat proj cc" ]; tap_check $? "chat: el registro dice tipo chat, proyecto y proveedor" "$row"
+n=$(awk 'END {print NR}' "$TMP/otros.log")
+[ "$n" = 0 ]; tap_check $? "chat: no llama a tmux ni a gh" "$(cat "$TMP/otros.log")"
+
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" chat
+create=$(last "terminal create")
+[[ "$create" == "terminal create --worktree path:$REPO --title proj-2 "* ]]; tap_check $? "chat: el segundo chat del proyecto es proj-2" "$create | $out"
+
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" chat --nombre mejoras
+create=$(last "terminal create")
+[[ "$create" == "terminal create --worktree path:$REPO --title mejoras "* ]]; tap_check $? "chat --nombre: la pestaña lleva ese nombre" "$create | $out"
+nm=$(jq -r 'to_entries[] | select(.value.name == "mejoras") | .value.win' "$REG")
+[ "$nm" = proj-3 ]; tap_check $? "chat --nombre: el registro guarda el nombre y la ventana sigue siendo proj-3" "$nm | $(cat "$REG")"
+
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" chat --suelto
+create=$(last "terminal create")
+[[ "$create" == "terminal create --worktree path:$REPO --title suelto --command cd '$HOME/.bk/chats' && "* ]]; tap_check $? "chat --suelto: en el workspace del proyecto de acá, con cd a la carpeta de chats sueltos" "$create | $out"
+k=$(jq -r 'to_entries[] | select(.value.win == "suelto") | .value.kind' "$REG")
+[ "$k" = chat ]; tap_check $? "chat --suelto: queda en el registro como chat" "$(cat "$REG")"
+
+# --- bk name ---
+tap_run out 0 env PATH="$TMP/fake:$PATH" ORCA_TERMINAL_HANDLE=term_1 "$ROOT/bin/bk" name "arreglar el login"
+r=$(last "terminal rename")
+[ "$r" = "terminal rename --terminal term_1 --title arreglar el login --json" ]; tap_check $? "name: renombra la terminal con orca terminal rename" "$r | $out"
+nm=$(jq -r '.term_1.name' "$REG")
+[ "$nm" = "arreglar el login" ]; tap_check $? "name: el registro guarda el nombre" "$nm"
+tap_run out 0 env PATH="$TMP/fake:$PATH" ORCA_TERMINAL_HANDLE=term_1 "$ROOT/bin/bk" name
+[ "$out" = "arreglar el login" ]; tap_check $? "name: sin nombre, lo muestra" "$out"
+tap_run out 0 env PATH="$TMP/fake:$PATH" ORCA_TERMINAL_HANDLE=term_1 "$ROOT/bin/bk" name -
+r=$(last "terminal rename")
+[ "$r" = "terminal rename --terminal term_1 --json" ]; tap_check $? "name -: devuelve el título automático de la pestaña" "$r | $out"
+nm=$(jq -r '.term_1.name // ""' "$REG")
+[ -z "$nm" ]; tap_check $? "name -: borra el nombre del registro" "$nm"
+
+# --- bk handoff ---
+# el chat proj (term_1) trabaja con la sesión s1: el hook de estado la anotó con su terminal
+echo '{"pane": "term_1", "state": "waiting", "provider": "claude"}' >"$BK_AGENT_STATE_DIR/s1.json"
+: >"$OR_FAKE/log"
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" handoff proj
+send=$(first "terminal send --terminal term_1")
+[[ "$send" == *"bk handoff --pedido --sid s1"* ]]; tap_check $? "handoff: le pide el resumen al chat de Orca por su nombre" "$send | $out"
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" handoff --cerrar proj
+[ -f "$BK_HANDOFF_DIR/s1.cerrar" ]; tap_check $? "handoff --cerrar: deja la marca para cerrar el chat viejo" "$(ls "$BK_HANDOFF_DIR")"
+# el agente guardó el resumen: la persona lo había pedido, así que abre el chat nuevo y cierra el viejo
+cat >"$BK_HANDOFF_DIR/s1.json" <<JSON
+{"sid": "s1", "session": "proj", "ws": "", "name": "", "cwd": "$REPO", "branch": "main", "account": "default", "provider": "claude", "via": "persona", "ts": 1}
+JSON
+printf '# Seguir desde s1: el login\n## Falta (en orden)\n1. Primer paso: probar\n' >"$BK_HANDOFF_DIR/s1.md"
+: >"$OR_FAKE/log"
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" handoff --listo s1
+create=$(first "terminal create")
+[[ "$create" == "terminal create --worktree path:$REPO --title "* && "$create" == *"handoff.py"*" take s1"* ]]; tap_check $? "handoff --listo: abre el chat nuevo en Orca con el resumen" "$create | $out"
+n=$(cnt "terminal close --terminal term_1")
+[ "$n" = 1 ]; tap_check $? "handoff --listo con --cerrar: cierra el chat viejo" "$(log) | $out"
+[ ! -f "$BK_HANDOFF_DIR/s1.cerrar" ]; tap_check $? "handoff --listo: la marca de cerrar se usa una sola vez" "$(ls "$BK_HANDOFF_DIR")"
+
+# bk chat --desde: un chat nuevo en la carpeta del resumen, con la cuenta del resumen
+printf '# Seguir desde s2: algo\n' >"$BK_HANDOFF_DIR/s2.md"
+cat >"$BK_HANDOFF_DIR/s2.json" <<JSON
+{"sid": "s2", "session": "proj-2", "ws": "", "name": "", "cwd": "$REPO", "branch": "main", "account": "default", "provider": "claude", "ts": 1}
+JSON
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" --dry-run chat --desde s2
+[[ "$out" == proj-*"$REPO"*"take s2"* ]]; tap_check $? "chat --desde --dry-run: dice el chat nuevo, la carpeta y el comando con el resumen" "$out"
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" chat --desde s2
+create=$(last "terminal create")
+[[ "$create" == *"take s2"* ]]; tap_check $? "chat --desde: el chat nuevo toma el resumen" "$create | $out"
+
+tap_done
