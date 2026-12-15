@@ -308,7 +308,7 @@ caída, así que la lista puede traer chats que cerraste a propósito: para eso 
   El panel «Perfiles de modelos y tareas» de `alt+k` los muestra agrupados por proveedor, y solo los proveedores con
   sesión iniciada (`bk models --providers`): claude y codex según sus cuentas (`bk account`), gemini si tiene clave
   (variable de entorno, `~/.gemini/oauth_creds.json` o el llavero; solo se mira que exista).
-- `--dry-run` en cualquier comando de agentes, y en `bk ws` y `bk chat` (también `--rama`, `--suelto` y `--desde`), muestra qué haría sin lanzar ni abrir nada.
+- `--dry-run` en cualquier comando de agentes, y en `bk ws` y `bk chat` (también `--rama`, `--suelto` y `--desde`), muestra qué haría sin lanzar ni abrir nada. Lo mismo `bk --dry-run stop <ventana>` (dice qué cerraría y qué tarea cancelaría) y `bk --dry-run clean --yes` (solo muestra).
 - Perfiles de Codex (`codex/`, `bk codex`): `bk codex install` copia a `~/.codex` tres perfiles que gastan menos tokens
   (`bk-orquestador`, `bk-implementador`, `bk-liviano`; las cuentas de `bk account` los ven por symlink) y `bk codex`
   dice si están al día. Un agente `codex` arranca con el de su rol (`codex --no-daemon -p bk-implementador -m <modelo>`: el modelo
