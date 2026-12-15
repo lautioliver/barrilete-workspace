@@ -189,7 +189,9 @@ or_chat_term() {
   rows=$(or_terms chat) || return 1
   h=$(awk -F'\t' -v q="$q" '$1 == q {print $2; exit}' <<<"$rows")
   if [ -z "$h" ]; then
-    for h in $(cut -f2 <<<"$rows"); do [ "$(or_reg "$h" name)" = "$q" ] && { printf '%s' "$h"; return 0; }; done
+    while IFS= read -r h; do
+      [ -n "$h" ] && [ "$(or_reg "$h" name)" = "$q" ] && { printf '%s' "$h"; return 0; }
+    done < <(cut -f2 <<<"$rows")
     h=""
   fi
   printf '%s' "$h"
@@ -205,7 +207,7 @@ or_free() {
 
 # or_chat <nombre> <carpeta> <proyecto>: un chat nuevo (el proveedor de BK_CHAT_PROVIDER, o WS_CHAT_CMD si quien llama trae
 # el comando) en una terminal de Orca, en el workspace de <carpeta> (o en el del proyecto, si Orca no la conoce).
-# BK_WS_NAME le pone nombre; OR_TITLE, el título de la pestaña si no hay nombre. Deja el handle en OR_NEW_TERM.
+# BK_WS_NAME le pone nombre; OR_TITLE, el título de la pestaña si no hay nombre. 
 or_chat() {
   local ws="$1" dir="$2" top="$3" provider="${BK_CHAT_PROVIDER:-cc}" ap="" launch="${WS_CHAT_CMD:-}" CTA=() kv envv=() out h="" wt acct="" title
   [ "$provider" != claude ] || provider=cc
@@ -226,7 +228,6 @@ or_chat() {
     or_cli terminal close --terminal "$h" --json >/dev/null 2>&1 || true
     die "no pude abrir el chat $ws en Orca"
   fi
-  OR_NEW_TERM="$h"
   info "chat $ws → Orca, $(basename "$wt")"
 }
 
@@ -278,10 +279,11 @@ or_chat_cmd() {
   or_chat "$(or_free "$name")" "$top" "$top"
 }
 
+# shellcheck disable=SC2089,SC2090  # WS_CHAT_CMD es un comando de shell con comillas, para bash -c: no un array
 # or_chat_from <chat|sesión>: un chat nuevo del mismo proyecto que arranca con el resumen que dejó otro (lib/handoff.py).
 # El resumen va como argumento de claude y el chat nuevo lo borra al tomarlo.
 or_chat_from() {
-  local q="$1" row sid dir acct old top name ws provider cx oldt="" hand="" title="" status=""
+  local q="$1" row sid dir acct old top name ws provider cx oldt="" hand="" title="" _status=""
   row=$(python3 "$WS/lib/handoff.py" find "$q") \
     || die "no hay un resumen listo de «${q}» (bk handoff $q lo pide; los listos: bk handoff --listos)"
   IFS=$'\t' read -r sid dir acct provider old <<<"$row"
@@ -302,7 +304,7 @@ or_chat_from() {
   # Sigue siendo el mismo trabajo: el chat nuevo nace con el nombre del viejo (o, sin nombre, con el título del resumen)
   [ -z "$old" ] || oldt=$(or_chat_term "$old") || exit 1
   [ -z "$oldt" ] || hand=$(or_reg "$oldt" name)
-  { IFS= read -r title; IFS= read -r status; } < <(python3 "$WS/lib/handoff.py" brief "$sid" 2>/dev/null) || true
+  { IFS= read -r title; IFS= read -r _status; } < <(python3 "$WS/lib/handoff.py" brief "$sid" 2>/dev/null) || true
   if [ -n "$hand" ] && [ -z "${BK_WS_NAME:-}" ]; then BK_WS_NAME="$hand"; elif [ -n "$title" ]; then OR_TITLE="$title"; fi
   ws=$(or_free "$name")
   or_chat "$ws" "$dir" "$top"
