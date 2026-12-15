@@ -12,6 +12,8 @@ cada llamada, con sus argumentos separados por espacios, en $OR_FAKE/log. Imprim
   worktree set|activate …, worktree list                                     ok; list: $OR_FAKE/worktrees.json o []
 Con $OR_FAKE/list-falla, `terminal list` falla: si dice "siempre", siempre; si dice "tras-create", desde el próximo create.
 Una terminal huérfana (Orca se reinició) viene con worktreePath vacío y su ruta en worktreeId ("<repo>::<ruta>").
+  repo show --repo path:<dir>                                                si muestra los worktrees que no creó Orca:
+                                                                             $OR_FAKE/visibilidad (show, hide) o show
 Un worktree de $OR_FAKE/reject (una ruta por línea) hace fallar `terminal create` ahí (Orca no lo conoce).
 """
 import json, os, sys
@@ -103,6 +105,12 @@ def main(a):
             except (OSError, ValueError):
                 ok({"worktrees": []})
         ok({})
+    if a[:2] == ["repo", "show"]:
+        try:
+            vis = open(os.path.join(D, "visibilidad")).read().strip()
+        except OSError:
+            vis = "show"
+        ok({"repo": {"externalWorktreeVisibility": vis}})
     fail("orca falso: no sé " + " ".join(a))
 
 

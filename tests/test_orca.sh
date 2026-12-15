@@ -200,6 +200,19 @@ tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" clean
 [[ "$out" != *s90.json* ]]; tap_check $? "clean: no da por cerrada la terminal de un agente de Orca" "$out"
 [[ "$out" == *s9.json* ]]; tap_check $? "clean: el estado de un pane de tmux cerrado se sigue mostrando" "$out"
 
+# Orca puede tener ocultos los worktrees que no creó: el agente no sale en la barra ni en el panel Épicas. bk lo dice
+# y da el comando; no cambia la preferencia
+lanzar_limpio() { : >"$OR_FAKE/log"; echo '{}' >"$REG"; echo '{"n": 85, "terminals": []}' >"$OR_FAKE/state.json"; rm -rf "$XDG_STATE_HOME/bk/tasks"; }
+lanzar_limpio; echo hide >"$OR_FAKE/visibilidad"
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" run 7 --role implementer
+[[ "$out" == *"orca repo set --repo 'path:$REPO' --external-worktree-visibility show"* ]]; tap_check $? "run: si Orca oculta los worktrees de bk, avisa con el comando para mostrarlos" "$out"
+n=$(cnt "repo set")
+[ "$n" = 0 ]; tap_check $? "run: no cambia la preferencia de Orca" "$(log)"
+lanzar_limpio; rm -f "$OR_FAKE/visibilidad"
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" run 7 --role implementer
+[[ "$out" != *"external-worktree-visibility"* ]]; tap_check $? "run: si Orca los muestra, no avisa" "$out"
+echo '{"term_90": {"kind": "agent", "win": "i9", "project": "proj", "role": "implementer", "ref": "#9", "account": "", "dir": "/a", "wt": "/a", "ts": 1}}' >"$REG"
+
 # (sin rojo propio: esperan que bk salga con 1, o dependen de que el registro se haya escrito)
 # sin respuesta de Orca no se lanza: no se sabe si ese agente ya está abierto
 : >"$OR_FAKE/log"; rm -rf "$XDG_STATE_HOME/bk/tasks"; echo siempre >"$OR_FAKE/list-falla"
