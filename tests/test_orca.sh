@@ -170,4 +170,13 @@ tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" run 7 --role implementer
 keys=$(jq -r 'keys | join(",")' "$REG")
 [ "$keys" = term_72 ]; tap_check $? "registro: un candado viejo (de un bk que murió) se saca" "$keys | $out"
 
+# la pantalla de una terminal: las líneas de .tail, como las devuelve la CLI de Orca (no hay un campo text)
+echo '{"n": 80, "terminals": [{"handle": "term_80", "title": "i8", "worktreePath": "/a", "command": ""}]}' >"$OR_FAKE/state.json"
+printf 'hola\nchau\n' >"$OR_FAKE/screen-term_80"; : >"$OR_FAKE/log"
+# shellcheck source=lib/orca.sh
+out=$(BK_ORCA="$TMP/fake/orca"; . "$ROOT/lib/orca.sh"; or_screen term_80)
+[ "$out" = $'hola\nchau' ]; tap_check $? "pantalla: or_screen devuelve las líneas de la terminal" "$out"
+read_line=$(first "terminal read")
+[[ "$read_line" == *" --screen"* ]]; tap_check $? "pantalla: pide lo que se ve (--screen), no lo acumulado" "$read_line"
+
 tap_done
