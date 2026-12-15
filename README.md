@@ -261,6 +261,34 @@ pisan con los del repo (se editan acá).
   `tests/test_herdr_tasks.sh`, `tests/test_herdr_lineage.sh`, `tests/test_herdr_cerrar.sh`, `tests/test_herdr_epica.sh`, `tests/test_orca_epicas.sh`, `tests/test_herdr_apv.sh`). Lo que no está probado: apretar las teclas. macOS no deja mandarle teclas a Herdr
   desde un script, así que ninguna prueba recorre tecla → mod → acción dentro de la app.
 
+## Orca en vez de tmux (`bk backend orca`)
+`bk backend orca` hace que los agentes vivan en la app Orca (`bk backend tmux` vuelve; queda en
+`~/.config/bk/backend`, y `BK_BACKEND` manda para un comando). Es el backend de la épica #149: por ahora anda
+`bk run`, `ls`, `go`, `stop` y `open`; los chats, `say`, `peek`, el estado y las cuentas llegan en sus issues.
+Todo pasa por la CLI de Orca (`orca`, `lib/orca.sh`).
+
+- **Cada agente, una terminal de Orca en su worktree**: `bk run N` abre una terminal titulada `iN` en el workspace
+  del worktree del issue (`orca terminal create --worktree path:<worktree>`), con el comando, el rol, el modelo, la
+  cuenta y las variables de siempre. Si Orca no conoce ese worktree, la abre en el workspace del proyecto con `cd` al
+  worktree. Después vincula el workspace al issue y lo cuelga del principal (`orca worktree set --issue N
+  --parent-worktree …`; `bk fix` lo vincula al issue de la rama del PR, nunca al número del PR): así se ve en la
+  barra de Orca y el panel Épicas lo reconoce. La shell queda abierta cuando el agente termina, y la terminal sigue
+  aunque se cierre la de quien lo lanzó (`--keep-open`).
+  Orca puede tener ocultos los worktrees que no creó (es una preferencia de cada proyecto): ahí el agente corre igual,
+  pero no sale en la barra ni en el panel. bk avisa al lanzar y da el comando para mostrarlos
+  (`orca repo set --repo path:<proyecto> --external-worktree-visibility show`); no la cambia.
+- **El registro de bk**: Orca no deja etiquetar terminales, así que bk anota las suyas en
+  `~/.cache/bk/orca/terminals.json` (`{"<handle>": {kind, win, project, role, ref, account, dir, wt, ts}}`, con
+  candado; `wt` es el workspace donde Orca la abrió). Una entrada cuenta solo si Orca tiene viva esa terminal en ese
+  mismo workspace, y al lanzar se sacan las que Orca ya cerró. Si Orca no responde, bk lo dice, no lanza ni saca a
+  nadie del registro. El «pane» de bk es el handle de la terminal
+  (`term_…`): el hook de estado lo toma de `ORCA_TERMINAL_HANDLE`, así la sesión real reemplaza al pre-registro.
+- **`bk ls`** lista los agentes del registro que siguen vivos en Orca; **`bk go <agente>`** muestra su terminal
+  (`orca terminal focus`), por su nombre o por una parte del nombre si es el único; **`bk stop <agente>`** cierra
+  su terminal, cancela su tarea y limpia su estado. `bk stop` nunca cierra una terminal que no está en el registro.
+- **`bk open <proyecto|ruta>`** muestra el workspace de ese proyecto en Orca (`orca worktree activate`); sin
+  argumento lista los workspaces de Orca.
+
 ## Sesiones (`bk s` · `C-a s`)
 Selector estilo Orca (`lib/sessions.py`): arriba las sesiones abiertas (Enter salta a su pane; un agente que
 terminó se revive con `claude --resume` en el mismo pane), abajo las recientes de todas las carpetas
@@ -316,7 +344,7 @@ caída, así que la lista puede traer chats que cerraste a propósito: para eso 
   El panel «Perfiles de modelos y tareas» de `alt+k` los muestra agrupados por proveedor, y solo los proveedores con
   sesión iniciada (`bk models --providers`): claude y codex según sus cuentas (`bk account`), gemini si tiene clave
   (variable de entorno, `~/.gemini/oauth_creds.json` o el llavero; solo se mira que exista).
-- `--dry-run` en cualquier comando de agentes, y en `bk ws` y `bk chat` (también `--rama`, `--suelto` y `--desde`), muestra qué haría sin lanzar ni abrir nada.
+- `--dry-run` en cualquier comando de agentes, y en `bk ws` y `bk chat` (también `--rama`, `--suelto` y `--desde`), muestra qué haría sin lanzar ni abrir nada. Lo mismo `bk --dry-run stop <ventana>` (dice qué cerraría y qué tarea cancelaría) y `bk --dry-run clean --yes` (solo muestra).
 - Perfiles de Codex (`codex/`, `bk codex`): `bk codex install` copia a `~/.codex` tres perfiles que gastan menos tokens
   (`bk-orquestador`, `bk-implementador`, `bk-liviano`; las cuentas de `bk account` los ven por symlink) y `bk codex`
   dice si están al día. Un agente `codex` arranca con el de su rol (`codex --no-daemon -p bk-implementador -m <modelo>`: el modelo

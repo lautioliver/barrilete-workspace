@@ -1,6 +1,6 @@
 # Documentación de barrilete-workspace
 
-barrilete-workspace es `bk`, la herramienta de línea de comandos que maneja los chats y los agentes de Claude Code de los proyectos Barrilete Kit, sobre tmux o sobre Herdr. Todavía no tiene un ADR propio que lo defina: la spec es el [README](../README.md) y las decisiones que aplica son las del kit ([`decisions/kit/`](decisions/kit/)).
+barrilete-workspace es `bk`, la herramienta de línea de comandos que maneja los chats y los agentes de Claude Code de los proyectos Barrilete Kit, sobre tmux, Herdr u Orca. Todavía no tiene un ADR propio que lo defina: la spec es el [README](../README.md) y las decisiones que aplica son las del kit ([`decisions/kit/`](decisions/kit/)).
 
 Esta carpeta es el mapa. El código es la verdad de lo que corre; acá se dice **dónde leer** y **qué no mezclar**.
 

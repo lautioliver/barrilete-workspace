@@ -8,7 +8,7 @@ tap_begin "tests/test_herdr_approve.sh"
 TMP=$(cd "$(mktemp -d)" && pwd -P)
 # shellcheck disable=SC2016  # se expande al salir
 tap_at_exit 'rm -rf "$TMP"'
-unset TMUX TMUX_PANE HC_TERMINAL_ID BK_BACKEND BK_TASK_DIR BK_PROJECT BK_WS_NAME
+unset TMUX TMUX_PANE HC_TERMINAL_ID ORCA_TERMINAL_HANDLE BK_BACKEND BK_TASK_DIR BK_PROJECT BK_WS_NAME
 export HOME="$TMP/home" XDG_STATE_HOME="$TMP/state" HD_FAKE="$TMP/herdr" BK_FORCE=1 BK_BOT=0
 export BK_HC="$TMP/hc" BK_HERDR_APP="$TMP/herdr-app" BK_CONFIRM_LOG="$TMP/confirm.log"
 HWS="$TMP/bk"; mkdir -p "$HOME" "$HWS/bin" "$HWS/lib" "$HD_FAKE" "$TMP/repo"

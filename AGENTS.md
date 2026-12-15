@@ -4,7 +4,7 @@ Contexto rápido para agentes y devs que tocan este repo. Es la fuente de las re
 
 ## Qué es
 
-`bk`: la herramienta de línea de comandos que maneja los chats y los agentes de Claude Code (y Codex) de los proyectos [Barrilete Kit](https://github.com/lautioliver/barrilete-kit), sobre tmux o sobre la app Herdr (`bk backend tmux|herdr`). La decisión que lo define: `main` está protegido y varias sesiones trabajan a la vez, cada una en su worktree, y entran con `bk land --wait` (ver `README.md`, *main protegido*). Todavía no hay un ADR propio que lo diga; los que aplican hoy son los del kit en `docs/decisions/kit/` (sobre todo ADR-004 y ADR-005).
+`bk`: la herramienta de línea de comandos que maneja los chats y los agentes de Claude Code (y Codex) de los proyectos [Barrilete Kit](https://github.com/lautioliver/barrilete-kit), sobre tmux, sobre la app Herdr o sobre la app Orca (`bk backend tmux|herdr|orca`). La decisión que lo define: `main` está protegido y varias sesiones trabajan a la vez, cada una en su worktree, y entran con `bk land --wait` (ver `README.md`, *main protegido*). Todavía no hay un ADR propio que lo diga; los que aplican hoy son los del kit en `docs/decisions/kit/` (sobre todo ADR-004 y ADR-005).
 
 Índice de docs (humanos + LLMs): `docs/README.md`. Spec: `README.md`. Narrativa: `docs/development/vision.md`. Qué corre hoy: `docs/development/architecture.md`. Orden de trabajo: `docs/development/roadmap.md`. Largo plazo (no construir): `docs/development/horizon.md`.
 
@@ -13,10 +13,10 @@ Contexto rápido para agentes y devs que tocan este repo. Es la fuente de las re
 - CLI: bash (`bin/bk`, el punto de entrada; `lib/*.sh`: `herdr.sh`, `song.sh`, `agent_sound.sh`).
 - Lógica y pantallas: Python 3 solo con la biblioteca estándar (`lib/*.py`, `curses` para las pantallas de terminal). Sin dependencias que instalar.
 - Herdr: mods en JavaScript (`herdr/mods/*`), teclas (`herdr/keys.json`), layout `bk-lavanda` y temas (`herdr/layouts`, `herdr/themes`); los instala `lib/herdr_install.py` en `~/.config/herdr-app`.
-- Backend de terminal: tmux (`dotfiles/tmux.conf`) o Herdr (`herdr-app` y `hc`).
+- Backend de terminal: tmux (`dotfiles/tmux.conf`), Herdr (`herdr-app` y `hc`) u Orca (`orca`, `lib/orca.sh`).
 - Hooks: `hooks/agent_state.sh` y `lib/context_hook.py` (Claude Code), `githooks/reference-transaction` (git: protege `main`).
 - Sin base de datos: el estado vive en archivos (`~/.cache/bk/` —`tmp/` es el `TMPDIR` de cada agente—, `~/.cache/sketchybar/agents/`, `~/.local/state/bk/`, `~/.config/bk/`).
-- Tests: bash con salida TAP en `tests/test_*.sh` (con un Herdr falso, `tests/herdr_fake.py`; algunos usan `node`). `lib/checks.sh` corre todo. Los casos nuevos van con `scripts/agents/tap.sh` (ver *Convenciones que importan*).
+- Tests: bash con salida TAP en `tests/test_*.sh` (con un Herdr y un Orca falsos, `tests/herdr_fake.py` y `tests/orca_fake.py`; algunos usan `node`). `lib/checks.sh` corre todo. Los casos nuevos van con `scripts/agents/tap.sh` (ver *Convenciones que importan*).
 
 ## Comandos
 
