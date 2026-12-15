@@ -13,7 +13,7 @@ SOCK="bk-stop-dry-$$"
 REAL_TMUX=$(command -v tmux)
 # shellcheck disable=SC2016  # se expande al salir, no ahora
 tap_at_exit '"$REAL_TMUX" -L "$SOCK" kill-server 2>/dev/null; rm -rf "$TMP"'
-unset TMUX TMUX_PANE HC_TERMINAL_ID BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_TASK_DIR BK_PROJECT BK_WS_NAME
+unset XDG_STATE_HOME BK_TASKS_DIR TMUX TMUX_PANE HC_TERMINAL_ID BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_TASK_DIR BK_PROJECT BK_WS_NAME
 export HOME="$TMP/home" BK_BACKEND=tmux BK_SESSION=agents BK_FORCE=1 BK_BOT=0 PYTHONPYCACHEPREFIX="$TMP/pycache"
 export BK_STATE_DIR="$HOME/.cache/sketchybar/agents"
 mkdir -p "$HOME" "$BK_STATE_DIR" "$TMP/fake"
@@ -32,6 +32,9 @@ wins() { tmux list-windows -a -F '#{session_name}:#{window_name}'; }
 PANE=$(tmux list-panes -t agents:w137 -F '#{pane_id}')
 printf '{"pane": "%s"}' "$PANE" >"$BK_STATE_DIR/agente.json"
 
+# la tarea activa del agente: stop la cancela; con --dry-run solo la nombra
+tap_run TD 0 python3 "$ROOT/lib/tasks.py" create proj 137-implementer --role implementer --ref "#137" --repo "$TMP" --window w137
+
 out=$(bk --dry-run stop w137)
 wins | grep -qx agents:w137
 tap_check $? "bk --dry-run stop no cierra la ventana" "$out"
@@ -41,6 +44,12 @@ case "$out" in *dry-run*w137*) rc=0 ;; *) rc=1 ;; esac
 tap_check "$rc" "bk --dry-run stop dice qué ventana cerraría" "$out"
 case "$out" in *cerrada*) rc=1 ;; *) rc=0 ;; esac
 tap_check "$rc" "bk --dry-run stop no dice que cerró" "$out"
+
+case "$out" in *137-implementer*) rc=0 ;; *) rc=1 ;; esac
+tap_check "$rc" "bk --dry-run stop dice qué tarea cancelaría" "$out"
+st=$(jq -r .status "$TD/task.json")
+[ "$st" = in_progress ]
+tap_check $? "bk --dry-run stop no cancela la tarea" "$st"
 
 # clean --yes con --dry-run: solo muestra
 printf '{"pane": "%%99"}' >"$BK_STATE_DIR/muerto.json"
