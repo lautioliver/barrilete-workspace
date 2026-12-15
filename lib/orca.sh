@@ -99,21 +99,33 @@ or_resolve() {
   return 1
 }
 
+# or_fallback_wt: la carpeta de algún workspace que Orca conoce (el primero de su lista), para los chats que no son de ningún
+# proyecto (un chat suelto desde el home) cuando el ancla tampoco lo es. Vacío si Orca no lo dice.
+or_fallback_wt() { or_cli worktree list --json 2>/dev/null | jq -r '.result.worktrees[0].path // empty' 2>/dev/null || true; }
+
 # or_launch <ventana> <carpeta> <comando de shell> [-e VAR=valor …]: el agente (o el chat) en una terminal nueva de Orca, en el
-# workspace de su carpeta (si Orca no lo conoce, en el del proyecto, con cd). Imprime "handle<TAB>worktree de Orca".
+# workspace de su carpeta (si Orca no lo conoce, en el del proyecto, con cd; y si tampoco, en cualquiera que Orca conozca).
+# Imprime "handle<TAB>worktree de Orca".
 # La shell de la terminal queda abierta cuando el agente termina, para leer lo último, y --keep-open la deja viva
 # aunque se cierre la terminal de quien lanzó (un agente de Orca que corre bk run).
 or_launch() {
-  local win="$1" dir="$2" full="$3" kv envv=() cmd out h="" wt top; shift 3
+  local win="$1" dir="$2" full="$3" kv envv=() cmd out h="" wt fb tries; shift 3
   for kv in "$@"; do [ "$kv" = -e ] || envv+=("$(sq "$kv")"); done
   cmd="cd $(sq "$dir") && env BK_BACKEND=orca ${envv[*]+"${envv[*]}"} bash -c $(sq "$full")"
-  top="${OR_ANCHOR:-$(project_top "$dir")}"   # OR_ANCHOR: el workspace de respaldo, si la carpeta no es de un proyecto (chat suelto)
-  local tries=("$dir" "$top"); [ -z "${OR_ANCHOR:-}" ] || tries=("$top")   # con OR_ANCHOR la carpeta no es de ningún workspace
+  # OR_ANCHOR: el workspace de respaldo, si la carpeta no es de ningún workspace (chat suelto)
+  if [ -n "${OR_ANCHOR:-}" ]; then tries=("$OR_ANCHOR"); else tries=("$dir" "$(project_top "$dir")"); fi
   for wt in "${tries[@]}"; do
     out=$(or_cli terminal create --worktree "path:$wt" --title "${OR_TITLE:-$win}" --command "$cmd" --keep-open --json 2>/dev/null) || out=""
     h=$(jq -r '.result.terminal.handle // empty' <<<"$out" 2>/dev/null)
-    [ -z "$h" ] && [ "$wt" != "$top" ] || break
+    [ -z "$h" ] || break
   done
+  if [ -z "$h" ]; then
+    wt=$(or_fallback_wt)
+    if [ -n "$wt" ]; then
+      out=$(or_cli terminal create --worktree "path:$wt" --title "${OR_TITLE:-$win}" --command "$cmd" --keep-open --json 2>/dev/null) || out=""
+      h=$(jq -r '.result.terminal.handle // empty' <<<"$out" 2>/dev/null)
+    fi
+  fi
   [ -n "$h" ] || { printf 'bk: Orca no creó la terminal de %s: %s\n' "$win" "$(jq -r '.error.message // empty' <<<"$out" 2>/dev/null)" >&2; return 1; }
   printf '%s\t%s' "$h" "$wt"
 }
@@ -197,26 +209,36 @@ or_chat_term() {
   printf '%s' "$h"
 }
 
-# or_free <base>: el primer nombre de chat libre: <base>, <base>-2, <base>-3…
+# or_chat_term_dir <carpeta>: el handle del chat vivo abierto en esa carpeta (vacío si no hay)
+or_chat_term_dir() {
+  local rows h
+  rows=$(or_terms chat) || return 1
+  while IFS= read -r h; do
+    [ -n "$h" ] && [ "$(or_reg "$h" dir)" = "$1" ] && { printf '%s' "$h"; return 0; }
+  done < <(cut -f2 <<<"$rows")
+  return 0
+}
+
+# or_free <base>: el primer nombre de chat libre: <base>, <base>-2, <base>-3… Falla si Orca no responde: sin saber qué
+# chats hay, podría repetir un nombre.
 or_free() {
-  local wins k=2 n="$1"
-  wins=$(or_terms chat | cut -f1) || wins=""
+  local rows wins k=2 n="$1"
+  rows=$(or_terms chat) || return 1
+  wins=$(cut -f1 <<<"$rows")
   while grep -qxF -- "$n" <<<"$wins"; do n="$1-$k"; k=$((k + 1)); done
   printf '%s' "$n"
 }
 
 # or_chat <nombre> <carpeta> <proyecto>: un chat nuevo (el proveedor de BK_CHAT_PROVIDER, o WS_CHAT_CMD si quien llama trae
 # el comando) en una terminal de Orca, en el workspace de <carpeta> (o en el del proyecto, si Orca no la conoce).
-# BK_WS_NAME le pone nombre; OR_TITLE, el título de la pestaña si no hay nombre. 
+# BK_WS_NAME le pone nombre; OR_TITLE, el título de la pestaña si no hay nombre. OR_KEEP: la terminal toma un resumen
+# al arrancar, y si falla el registro no se cierra.
 or_chat() {
   local ws="$1" dir="$2" top="$3" provider="${BK_CHAT_PROVIDER:-cc}" ap="" launch="${WS_CHAT_CMD:-}" CTA=() kv envv=() out h="" wt acct="" title
   [ "$provider" != claude ] || provider=cc
   case "$provider" in cc) ap=claude ;; codex) ap=codex ;; esac
   [ -z "$ap" ] || account_args "$ap"
-  if [ -z "$launch" ]; then
-    launch=$(chat_provider_cmd "$provider") || { bad_chat_provider "$provider"; exit 1; }
-    launch="exec $launch"
-  fi
+  [ -n "$launch" ] || die "falta el comando del chat (bk chat lo elige con el proveedor)"   # choose_chat_provider lo deja siempre
   for kv in "${CTA[@]+"${CTA[@]}"}"; do envv+=(-e "$kv"); done
   [ -z "$ap" ] || acct=$(account_of "$ap")
   or_live >/dev/null || die "Orca no responde: no abro el chat $ws (podría quedar duplicado)"
@@ -225,6 +247,8 @@ or_chat() {
   h=${out%%$'\t'*}; wt=${out#*$'\t'}
   if ! or_reg_add "$h" chat "$ws" "$(project_of "$top")" chat "" "$acct" "$dir" "$wt" \
      || ! or_reg_edit '.[$h] += {provider: $p} + (if $n != "" then {name: $n} else {} end)' --arg h "$h" --arg p "$provider" --arg n "${BK_WS_NAME:-}"; then
+    # Con un resumen (OR_KEEP), la terminal ya lo tomó y se llevó el único archivo: cerrarla lo perdería
+    [ -z "${OR_KEEP:-}" ] || die "no pude anotar el chat $ws en el registro de bk: la terminal $h queda abierta, con el resumen. No la cierres"
     or_cli terminal close --terminal "$h" --json >/dev/null 2>&1 || true
     die "no pude abrir el chat $ws en Orca"
   fi
@@ -246,6 +270,7 @@ or_chat_cmd() {
     esac
   done
   need_orca
+  [ "${BK_PROJECT:-}" != "$HOME/.bk/chats" ] || loose=1   # desde un chat suelto, otro chat suelto
   if [ -n "$from" ]; then or_chat_from "$from"; return; fi
   choose_chat_provider || die "no se eligió proveedor para el chat"
   if [ -n "$dir" ]; then
@@ -253,8 +278,8 @@ or_chat_cmd() {
     [ -d "$dir" ] || die "no existe la carpeta $dir"
     dir=$(cd "$dir" && pwd -P); top=$(project_top "$dir"); name="$(project_of "$top")-$(basename "$dir")"
     [ "$DRY" -eq 1 ] && { info "(dry-run: abriría el chat $name en Orca, en $dir)"; return 0; }
-    local t; t=$(or_chat_term "$name") || exit 1
-    [ -z "$t" ] || { or_go "$t"; info "→ $name (ya estaba abierto)"; return; }
+    local t; t=$(or_chat_term_dir "$dir") || exit 1
+    [ -z "$t" ] || { or_go "$t"; info "→ $(or_reg "$t" win) (ya estaba abierto)"; return; }
     or_chat "$name" "$dir" "$top"; return
   fi
   if [ "$loose" = 1 ]; then
@@ -263,20 +288,25 @@ or_chat_cmd() {
     top="$HOME/.bk/chats"
     [ "$DRY" -eq 1 ] && { info "(dry-run: abriría un chat sin proyecto en $top)"; return 0; }
     mkdir -p "$top"
-    OR_ANCHOR=$(project_top "$PWD") or_chat "$(or_free suelto)" "$top" "$top"; return
+    # el ancla: el workspace de este chat (si es un chat de bk) o el del proyecto de acá
+    local anchor="" free; [ -z "${ORCA_TERMINAL_HANDLE:-}" ] || anchor=$(or_reg "$ORCA_TERMINAL_HANDLE" wt)
+    [ -n "$anchor" ] || anchor=$(project_top "$PWD")
+    free=$(or_free suelto) || exit 1
+    OR_ANCHOR="$anchor" or_chat "$free" "$top" "$top"; return
   fi
   top=$(project_top "${BK_PROJECT:-$PWD}"); name=$(project_of "$top")
   if [ "$want_branch" = 1 ]; then
     # Una rama aparte: su worktree y su chat (<proyecto>-<rama>), para varios cambios del proyecto sin pisarse
     chat_branch_wt "$top" "$branch"
     [ "$DRY" -eq 1 ] && { info "(dry-run: abriría el chat $name-$CHAT_SLUG en Orca, en $CHAT_WT)"; return 0; }
-    local t2; t2=$(or_chat_term "$name-$CHAT_SLUG") || exit 1
-    [ -z "$t2" ] || { or_go "$t2"; info "→ $name-$CHAT_SLUG (ya estaba abierto)"; return; }
+    local t2; t2=$(or_chat_term_dir "$CHAT_WT") || exit 1
+    [ -z "$t2" ] || { or_go "$t2"; info "→ $(or_reg "$t2" win) (ya estaba abierto)"; return; }
     or_chat "$name-$CHAT_SLUG" "$CHAT_WT" "$top"; return
   fi
   # Otro chat del proyecto: una terminal más en su workspace principal (proj, proj-2, proj-3…)
   [ "$DRY" -eq 1 ] && { info "(dry-run: abriría otro chat en el workspace de $name en Orca)"; return 0; }
-  or_chat "$(or_free "$name")" "$top" "$top"
+  local free; free=$(or_free "$name") || exit 1
+  or_chat "$free" "$top" "$top"
 }
 
 # shellcheck disable=SC2089,SC2090  # WS_CHAT_CMD es un comando de shell con comillas, para bash -c: no un array
@@ -306,8 +336,14 @@ or_chat_from() {
   [ -z "$oldt" ] || hand=$(or_reg "$oldt" name)
   { IFS= read -r title; IFS= read -r _status; } < <(python3 "$WS/lib/handoff.py" brief "$sid" 2>/dev/null) || true
   if [ -n "$hand" ] && [ -z "${BK_WS_NAME:-}" ]; then BK_WS_NAME="$hand"; elif [ -n "$title" ]; then OR_TITLE="$title"; fi
-  ws=$(or_free "$name")
-  or_chat "$ws" "$dir" "$top"
+  ws=$(or_free "$name") || exit 1
+  # Un chat suelto (su carpeta no es de ningún workspace de Orca): el nuevo va al workspace donde estaba el viejo
+  if [ "$dir" = "$HOME/.bk/chats" ]; then
+    OR_ANCHOR=""; [ -z "$oldt" ] || OR_ANCHOR=$(or_reg "$oldt" wt)
+    [ -n "$OR_ANCHOR" ] || OR_ANCHOR=$(project_top "$PWD")
+    export OR_ANCHOR
+  fi
+  OR_KEEP=1 or_chat "$ws" "$dir" "$top"
   info "→ $ws sigue desde ${old:-$sid}, con la cuenta $acct. El chat viejo queda abierto: cerralo cuando quieras"
 }
 
@@ -323,5 +359,5 @@ or_name() {
   fi
   or_cli terminal rename --terminal "$h" --title "$*" --json >/dev/null 2>&1 || die "Orca no renombró el chat"
   or_reg_edit '.[$h].name = $n' --arg h "$h" --arg n "$*" || die "no pude anotar el nombre del chat"
-  info "$(or_reg "$h" win) se llama «$*» (bk say/go $*)"
+  info "$(or_reg "$h" win) se llama «$*»"
 }

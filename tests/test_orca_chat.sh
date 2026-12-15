@@ -139,6 +139,48 @@ pane=$(jq -r '.pane // ""' "$STATE/cx1.json" 2>/dev/null) || pane=""
 [ "$pane" = term_77 ]; tap_check $? "hook de Codex: anota la terminal de Orca como pane" "$pane | $out"
 
 # --- la revisión del PR (#161) ---
+# (sin rojo propio: los de abajo esperan que bk salga con 1, o con el código viejo salen con 1 y el rojo no los admite)
+# 1. --desde: si falla el registro, la terminal nueva (que ya tomó el resumen) no se cierra
+printf '# Seguir desde s3: algo\n' >"$BK_HANDOFF_DIR/s3.md"
+cat >"$BK_HANDOFF_DIR/s3.json" <<JSON
+{"sid": "s3", "session": "proj-2", "ws": "", "name": "", "cwd": "$REPO", "branch": "main", "account": "default", "provider": "claude", "ts": 1}
+JSON
+: >"$OR_FAKE/log"; mkdir "$REG.lock"
+tap_run out 1 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" chat --desde s3
+rmdir "$REG.lock"
+n=$(cnt "terminal close")
+[ "$n" = 0 ]; tap_check $? "chat --desde: si falla el registro no cierra la terminal que tomó el resumen" "$(log) | $out"
+[[ "$out" == *"queda abierta"* ]]; tap_check $? "chat --desde: si falla el registro avisa que la terminal queda abierta" "$out"
+
+# 2. el handoff de un chat suelto: la carpeta de chats sueltos no es de Orca, el chat nuevo va al workspace del viejo
+mkdir -p "$TMP/fuera"; printf '%s\n' "$HOME/.bk/chats" "$TMP/fuera" >"$OR_FAKE/reject"
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" chat --suelto
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" chat --suelto
+cd "$TMP/fuera"   # el workspace del viejo, no la carpeta de acá, es el que vale
+mkdir -p "$HOME/.bk/chats"
+printf '# Seguir desde s4: suelto\n' >"$BK_HANDOFF_DIR/s4.md"
+cat >"$BK_HANDOFF_DIR/s4.json" <<JSON
+{"sid": "s4", "session": "suelto-2", "ws": "", "name": "", "cwd": "$HOME/.bk/chats", "branch": "", "account": "default", "provider": "claude", "ts": 1}
+JSON
+: >"$OR_FAKE/log"
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" chat --desde s4
+create=$(last "terminal create")
+[[ "$create" == "terminal create --worktree path:$REPO "* ]]; tap_check $? "chat --desde de un chat suelto: abre el chat nuevo en el workspace del viejo" "$create | $out"
+cd "$REPO"
+
+# 3. bk chat --suelto desde una carpeta que no es de Orca, y bk chat desde un chat suelto
+echo "[{\"path\": \"$REPO\", \"displayName\": \"proj\"}]" >"$OR_FAKE/worktrees.json"
+cd "$TMP/fuera"
+: >"$OR_FAKE/log"
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" chat --suelto
+create=$(last "terminal create")
+[[ "$create" == "terminal create --worktree path:$REPO "* ]]; tap_check $? "chat --suelto: fuera de un proyecto de Orca usa un workspace que Orca conoce" "$create | $out"
+: >"$OR_FAKE/log"
+tap_run out 0 env PATH="$TMP/fake:$PATH" BK_PROJECT="$HOME/.bk/chats" "$ROOT/bin/bk" chat
+create=$(last "terminal create")
+[[ "$create" == *"--title suelto"* && "$create" == "terminal create --worktree path:$REPO "* ]]; tap_check $? "chat: desde un chat suelto abre otro suelto" "$create | $out"
+cd "$REPO"
+
 # 4. --carpeta y --rama buscan el chat por su carpeta: el mismo worktree no abre un segundo chat
 tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" chat --rama login
 WTL="$TMP/proj-wt/chat-login"
@@ -149,6 +191,13 @@ n1=$(cnt "terminal create")
 tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" chat --rama login
 n2=$(cnt "terminal create")
 [ "$n1" = "$n2" ]; tap_check $? "chat --rama: repetida muestra el chat que ya está" "$n1 -> $n2 | $out"
+
+# 5. Orca falla una vez al buscar el nombre libre: no se registran dos chats con el mismo nombre
+: >"$OR_FAKE/log"; echo una-vez >"$OR_FAKE/list-falla"
+tap_run out 1 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" chat
+n=$(cnt "terminal create")
+[ "$n" = 0 ]; tap_check $? "chat: si Orca falla al buscar el nombre libre no abre otra terminal" "$(log) | $out"
+rm -f "$OR_FAKE/list-falla"
 
 # 6. bk name no manda a bk say/go: no encuentran chats en Orca
 tap_run out 0 env PATH="$TMP/fake:$PATH" ORCA_TERMINAL_HANDLE=term_3 "$ROOT/bin/bk" name "otro nombre"

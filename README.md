@@ -283,14 +283,19 @@ Todo pasa por la CLI de Orca (`orca`, `lib/orca.sh`).
 - **Los chats** (`kind: chat` en el registro): **`bk chat`** abre un chat en una terminal nueva del workspace principal
   del proyecto, titulada con el nombre del proyecto (`proj`, y `proj-2`, `proj-3`… si ya hay otro); lleva
   `BK_PROJECT`, la cuenta y el proveedor de siempre, y el registro anota el proveedor. `--nombre X` le pone ese
-  nombre a la pestaña; `--suelto` lo abre en `~/.bk/chats` (con `cd`, en el workspace del proyecto de acá);
-  `--rama X` y `--carpeta D` lo abren en el workspace de esa carpeta (`<proyecto>-<rama>`), y si ya hay un chat ahí
-  lo muestran. `--proveedor P` elige el proveedor. Si Orca no responde, no abre otro: podría quedar duplicado.
+  nombre a la pestaña; `--suelto` lo abre en `~/.bk/chats` (con `cd`, en el workspace del proyecto de acá, o en el
+  de este chat si ya es un chat suelto; fuera de un proyecto de Orca, en cualquier workspace que Orca conozca);
+  `--rama X` y `--carpeta D` lo abren en el workspace de esa carpeta (`<proyecto>-<rama>`), y si ya hay un chat en
+  esa carpeta (se busca por la carpeta del registro, no por el nombre) lo muestran. `--proveedor P` elige el
+  proveedor. Si Orca no responde, no abre otro: podría quedar duplicado. Los chats no los listan `bk ls` ni `bk go`
+  (son de los agentes): se llega a ellos por su pestaña de Orca, y `bk handoff <nombre>` los encuentra por su nombre.
   **`bk name "<nombre>"`** (desde un chat) renombra la terminal (`orca terminal rename`) y lo anota en el registro;
   sin nombre lo muestra, y `bk name -` vuelve al título automático. **`bk handoff [chat]`** pide el resumen al chat
   (por su nombre o el de esta terminal); cuando lo escribe, **`bk chat --desde <chat|sesión>`** abre el chat nuevo
   con el resumen como primer mensaje y, con `bk handoff --cerrar`, cierra el viejo (el aviso por clic es de Herdr:
-  con Orca el chat nuevo se abre solo si lo pidió la persona). El relanzado del chat al cambiar de cuenta llega con
+  con Orca el chat nuevo se abre solo si lo pidió la persona). El chat nuevo de un chat suelto se abre en el
+  workspace donde estaba el viejo. Si la terminal nueva ya tomó el resumen y falla el registro, queda abierta y
+  bk avisa: no la cierres, tiene el único ejemplar. El relanzado del chat al cambiar de cuenta llega con
   las cuentas (#155).
 
 ## Sesiones (`bk s` · `C-a s`)
