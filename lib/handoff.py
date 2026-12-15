@@ -52,7 +52,7 @@ def sh(*a):
 
 def origin(sid, pane=None, cwd=None):
     """De dónde viene: lo que bk sabe de la sesión (tmux, git, cuenta), sin preguntarle al agente."""
-    pane = pane or os.environ.get("TMUX_PANE", "") or os.environ.get("HC_TERMINAL_ID", "")
+    pane = pane or os.environ.get("TMUX_PANE", "") or os.environ.get("HC_TERMINAL_ID", "") or os.environ.get("ORCA_TERMINAL_HANDLE", "")
     session = ws = name = account = ""
     state_dir = os.environ.get("BK_AGENT_STATE_DIR", os.path.expanduser("~/.cache/sketchybar/agents"))
     try:

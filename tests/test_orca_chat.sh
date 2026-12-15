@@ -129,4 +129,13 @@ rm -f "$OR_FAKE/list-falla"
 out=$(python3 "$ROOT/lib/handoff.py" pedido --sid s7 --pane term_2 --cwd "$REPO" | grep -o 'sesión s7 · [^·]*' | head -1) || out=""
 [[ "$out" == *"sesión s7 · proj-2"* || "$out" == *"sesión s7 · mejoras"* ]]; tap_check $? "handoff.py: el pedido de un chat de Orca dice su ventana (del registro)" "$out"
 
+# sin --pane, el pedido toma la terminal de ORCA_TERMINAL_HANDLE
+out=$(ORCA_TERMINAL_HANDLE=term_2 python3 "$ROOT/lib/handoff.py" pedido --sid s8 --cwd "$REPO" | grep -o 'sesión s8 · [^·]*' | head -1) || out=""
+[[ "$out" == *"sesión s8 · proj-2"* || "$out" == *"sesión s8 · mejoras"* ]]; tap_check $? "handoff.py: sin --pane usa la terminal de ORCA_TERMINAL_HANDLE" "$out"
+# el hook de Codex anota la terminal de Orca como pane
+echo '{"hook_event_name": "SessionStart", "session_id": "cx1", "cwd": "/x"}' >"$TMP/ev.json"
+tap_run out 0 env ORCA_TERMINAL_HANDLE=term_77 BK_AGENT_STATE_DIR="$STATE" python3 "$ROOT/hooks/codex_handoff.py" <"$TMP/ev.json"
+pane=$(jq -r '.pane // ""' "$STATE/cx1.json" 2>/dev/null) || pane=""
+[ "$pane" = term_77 ]; tap_check $? "hook de Codex: anota la terminal de Orca como pane" "$pane | $out"
+
 tap_done
