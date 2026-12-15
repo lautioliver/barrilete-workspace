@@ -269,7 +269,8 @@ Todo pasa por la CLI de Orca (`orca`, `lib/orca.sh`).
 - **El registro de bk**: Orca no deja etiquetar terminales, así que bk anota las suyas en
   `~/.cache/bk/orca/terminals.json` (`{"<handle>": {kind, win, project, role, ref, account, dir, wt, ts}}`, con
   candado; `wt` es el workspace donde Orca la abrió). Una entrada cuenta solo si Orca tiene viva esa terminal en ese
-  mismo workspace, y al lanzar se sacan las que Orca ya cerró. El «pane» de bk es el handle de la terminal
+  mismo workspace, y al lanzar se sacan las que Orca ya cerró. Si Orca no responde, bk lo dice, no lanza ni saca a
+  nadie del registro. El «pane» de bk es el handle de la terminal
   (`term_…`): el hook de estado lo toma de `ORCA_TERMINAL_HANDLE`, así la sesión real reemplaza al pre-registro.
 - **`bk ls`** lista los agentes del registro que siguen vivos en Orca; **`bk go <agente>`** muestra su terminal
   (`orca terminal focus`), por su nombre o por una parte del nombre si es el único; **`bk stop <agente>`** cierra

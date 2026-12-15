@@ -24,7 +24,7 @@ if [ "${BK_TEST_STRICT:-}" = 1 ] && [ -z "${BK_BACKEND:-}" ] && [ -n "${BK_TEST_
   BACKEND=""
 fi
 if [ -z "$BACKEND" ] && [ "${BK_TEST_STRICT:-}" = 1 ]; then
-  printf 'bk: este test corre bk sin backend: fijá BK_BACKEND (tmux, herdr) o ~/.config/bk/backend en su HOME\n' >&2
+  printf 'bk: este test corre bk sin backend: fijá BK_BACKEND (tmux, herdr, orca) o ~/.config/bk/backend en su HOME\n' >&2
   exit 3
 fi
 case "$BACKEND" in herdr|orca) ;; *) BACKEND=tmux ;; esac
@@ -609,7 +609,7 @@ be_type() {
 # agent_wins: las ventanas de los agentes, una por línea
 agent_wins() {
   if [ "$BACKEND" = herdr ]; then hd_agents | cut -f1
-  elif [ "$BACKEND" = orca ]; then or_agents | cut -f1
+  elif [ "$BACKEND" = orca ]; then or_agents | cut -f1 || true
   else tmux list-windows -t "$SESSION" -F '#{window_name}' 2>/dev/null || true; fi
 }
 
@@ -728,7 +728,7 @@ launch() {
   [ "$DRY" -eq 1 ] && { info "(dry-run: no se lanzó nada)"; return 0; }
 
   mem_ok || exit 1
-  case "$BACKEND" in herdr) hd_up ;; orca) need_orca ;; *) need_tmux ;; esac
+  case "$BACKEND" in herdr) hd_up ;; orca) need_orca; or_live >/dev/null || die "Orca no responde: no lanzo $win (podría estar ya abierto)" ;; *) need_tmux ;; esac
   if has_window "$win"; then
     # Misma ventana en otro proyecto (#12 de abra y #12 del kit): prefijar con el proyecto
     local other mine

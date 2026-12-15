@@ -1,6 +1,6 @@
 # barrilete-workspace
 
-> `bk`, la línea de comandos que maneja los chats y agentes de Claude Code de los proyectos Barrilete Kit sobre tmux o Herdr; `main` protegido con worktrees y `bk land --wait`; bash (`bin/bk`) + Python estándar (`lib/`) + mods JS de Herdr (`herdr/`), tests bash en `tests/`.
+> `bk`, la línea de comandos que maneja los chats y agentes de Claude Code de los proyectos Barrilete Kit sobre tmux, Herdr u Orca; `main` protegido con worktrees y `bk land --wait`; bash (`bin/bk`) + Python estándar (`lib/`) + mods JS de Herdr (`herdr/`), tests bash en `tests/`.
 
 Instrucciones para modelos: leer este archivo y AGENTS.md. Spec aspiracional = /README.md. Narrativa = docs/development/vision.md. Código que corre = docs/development/architecture.md. Orden = docs/development/roadmap.md. Largo plazo (no implementar) = docs/development/horizon.md. Por qué = docs/decisions/. Reglas: no commitear ni editar `main` (worktree + `bk land --wait`); no correr `bk land --help` (corre el land); no matar tmux ni escribir en `~/.config/herdr-app` o `~/.config/bk` desde un test; Python sin dependencias externas; un cambio de comportamiento va también al README.
 

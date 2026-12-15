@@ -107,7 +107,8 @@ def stale_state(panes):
                     pane = (json.load(fh) or {}).get("pane") or ""
             except (OSError, ValueError, AttributeError):
                 continue
-            if pane and pane not in panes:
+            # solo los panes de tmux (%12): de una terminal de Herdr (t7) o de Orca (term_…) tmux no sabe nada
+            if pane.startswith("%") and pane not in panes:
                 out.append((f, f"pane {pane} cerrado"))
     return out
 

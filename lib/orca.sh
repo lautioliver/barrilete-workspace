@@ -7,7 +7,7 @@
 # Orca no deja etiquetar terminales: lo que en Herdr eran etiquetas bk.* vive en un registro propio,
 # ~/.cache/bk/orca/terminals.json: {"<handle>": {kind, win, project, role, ref, account, dir, ts}}. El "pane" de bk
 # es el handle de la terminal (term_…), el mismo que Orca pone en ORCA_TERMINAL_HANDLE.
-# Las consultas nunca cortan bk: si Orca no responde devuelven vacío.
+# Si Orca no responde, las consultas lo dicen y fallan: no es lo mismo que no tener agentes.
 OR_BIN="${BK_ORCA:-orca}"
 OR_REG="${BK_ORCA_REG:-$HOME/.cache/bk/orca/terminals.json}"
 
@@ -17,11 +17,18 @@ need_orca() {
   command -v "$OR_BIN" >/dev/null || die "falta orca, la CLI de Orca (abrí Orca, o volvé a tmux: bk backend tmux)"
 }
 
-# or_live: las terminales vivas de Orca, {handle: carpeta de su workspace} (un objeto de JSON; {} si Orca no responde)
+# or_live: las terminales vivas de Orca, {handle: carpeta de su workspace} (un objeto de JSON). Falla, sin imprimir nada,
+# si Orca no responde. Una terminal huérfana (Orca se reinició) viene con worktreePath vacío: su carpeta sale de
+# worktreeId ("<repo>::<carpeta>").
 or_live() {
-  local j; j=$(or_cli terminal list --json 2>/dev/null | jq -c '[.result.terminals[]? | {(.handle): (.worktreePath // "")}] | add // {}' 2>/dev/null) || j=""
-  printf '%s' "${j:-{\}}"
+  local j
+  j=$(or_cli terminal list --json 2>/dev/null) || return 1
+  jq -ce 'if .ok == true and (.result.terminals | type) == "array" then .result.terminals else error("sin lista") end
+          | [.[] | {(.handle): (if (.worktreePath // "") != "" then .worktreePath
+                                else ((.worktreeId // "") | if contains("::") then split("::") | last else "" end) end)}]
+          | add // {}' <<<"$j" 2>/dev/null
 }
+or_mute() { printf 'bk: Orca no responde (orca terminal list): no sé qué agentes siguen vivos\n' >&2; }
 
 # or_reg_edit <filtro de jq> [--arg …]: cambia el registro con candado (dos bk que lanzan a la vez no se pisan)
 or_reg_edit() {
@@ -44,12 +51,14 @@ or_reg_edit() {
 }
 
 # or_reg_add <handle> <kind> <ventana> <proyecto> <rol> <ref> <cuenta> <carpeta> <worktree de Orca>: lo anota y, de paso,
-# saca las terminales que Orca ya cerró. wt es el workspace donde Orca la abrió: con él se sabe que un handle sigue
-# siendo de esta terminal.
+# saca las terminales que Orca ya cerró (si Orca no responde no saca ninguna: no se sabe cuáles viven). wt es la carpeta
+# del workspace donde Orca la abrió, como la escribe Orca: con ella se sabe que un handle sigue siendo de esta terminal.
 or_reg_add() {
-  local live; live=$(or_live)
-  or_reg_edit 'with_entries(select(.key as $x | $live | has($x)))
-               | .[$h] = {kind: $k, win: $w, project: $p, role: $r, ref: $ref, account: $a, dir: $d, wt: $wt, ts: (now | floor)}' \
+  local live; live=$(or_live) || live=null
+  or_reg_edit '(if $live == null then . else with_entries(select(.key as $x | $live | has($x))) end)
+               | (($live // {})[$h] // "") as $seen
+               | .[$h] = {kind: $k, win: $w, project: $p, role: $r, ref: $ref, account: $a, dir: $d,
+                          wt: (if $seen != "" then $seen else $wt end), ts: (now | floor)}' \
     --argjson live "$live" --arg h "$1" --arg k "$2" --arg w "$3" --arg p "$4" --arg r "$5" --arg ref "$6" --arg a "$7" \
     --arg d "$8" --arg wt "$9"
 }
@@ -59,12 +68,14 @@ or_reg_del() { or_reg_edit 'del(.[$h])' --arg h "$1"; }
 or_reg() { jq -r --arg h "$1" --arg f "$2" '.[$h][$f] // empty' "$OR_REG" 2>/dev/null || true; }
 
 # or_agents: "ventana<TAB>handle<TAB>proyecto<TAB>rol<TAB>ref" de cada agente del registro que sigue vivo en Orca, en
-# el mismo workspace donde se abrió (un handle que ahora es de otra terminal no cuenta)
+# el mismo workspace donde se abrió (un handle que ahora es de otra terminal no cuenta). Falla y avisa si Orca no responde.
 or_agents() {
+  local live
   [ -s "$OR_REG" ] || return 0
-  jq -r --argjson live "$(or_live)" \
+  live=$(or_live) || { or_mute; return 1; }
+  jq -r --argjson live "$live" \
     'to_entries[] | select(.value.kind == "agent" and (.key as $h | $live | has($h))
-                           and ((.value.wt // "") == "" or $live[.key] == .value.wt))
+                           and ((.value.wt // "") == "" or $live[.key] == "" or $live[.key] == .value.wt))
      | [.value.win, .key, .value.project, .value.role, .value.ref] | @tsv' "$OR_REG" 2>/dev/null || true
 }
 
@@ -75,7 +86,7 @@ or_term_of_win() { or_agents | awk -F'\t' -v w="$1" '$1 == w {print $2; exit}'; 
 # Si no hay o hay varias, lo dice y falla.
 or_resolve() {
   local q="$1" wins hits n
-  wins=$(or_agents | cut -f1)
+  wins=$(or_agents | cut -f1) || return 1
   if grep -qxF -- "$q" <<<"$wins"; then printf '%s' "$q"; return 0; fi
   hits=$(grep -iF -- "$q" <<<"$wins" || true)
   n=$(grep -c . <<<"$hits" || true)
@@ -134,7 +145,7 @@ or_stop() {
 
 # or_ls: los agentes de bk en Orca (los del registro que siguen vivos)
 or_ls() {
-  local rows; rows=$(or_agents)
+  local rows; rows=$(or_agents 2>/dev/null) || { or_mute; return 0; }
   [ -n "$rows" ] || { echo "sin agentes en Orca"; return 0; }
   { printf 'VENTANA\tTERMINAL\tPROYECTO\tROL\tREF\n'; printf '%s\n' "$rows" | awk -F'\t' -v OFS='\t' '{for (i = 1; i <= 5; i++) if ($i == "") $i = "-"; print}'; } \
     | column -t -s $'\t'

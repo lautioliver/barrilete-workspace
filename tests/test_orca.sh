@@ -200,4 +200,28 @@ tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" clean
 [[ "$out" != *s90.json* ]]; tap_check $? "clean: no da por cerrada la terminal de un agente de Orca" "$out"
 [[ "$out" == *s9.json* ]]; tap_check $? "clean: el estado de un pane de tmux cerrado se sigue mostrando" "$out"
 
+# (sin rojo propio: esperan que bk salga con 1, o dependen de que el registro se haya escrito)
+# sin respuesta de Orca no se lanza: no se sabe si ese agente ya está abierto
+: >"$OR_FAKE/log"; rm -rf "$XDG_STATE_HOME/bk/tasks"; echo siempre >"$OR_FAKE/list-falla"
+tap_run out 1 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" run 7 --role implementer
+n=$(cnt "terminal create")
+[ "$n" = 0 ]; tap_check $? "run: si Orca no responde no abre otra terminal" "$(log) | $out"
+[[ "$out" == *"Orca no responde"* ]]; tap_check $? "run: si Orca no responde lo dice" "$out"
+tap_run out 1 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" stop i9
+[[ "$out" == *"Orca no responde"* && "$out" != *"ningún agente"* ]]; tap_check $? "stop: si Orca no responde lo dice, en vez de 'ningún agente'" "$out"
+
+# Orca deja de responder justo después de crear la terminal: se anota igual, y no se pierde ningún agente del registro
+echo '{"n": 90, "terminals": [{"handle": "term_90", "title": "i9", "worktreePath": "/a", "command": ""}]}' >"$OR_FAKE/state.json"
+rm -rf "$XDG_STATE_HOME/bk/tasks"; echo tras-create >"$OR_FAKE/list-falla"
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" run 7 --role implementer
+keys=$(jq -r 'keys | join(",")' "$REG")
+[ "$keys" = term_90,term_91 ]; tap_check $? "registro: si Orca no responde, no se saca a ningún agente" "$keys | $out"
+rm -f "$OR_FAKE/list-falla"
+
+# el registro guarda la carpeta como la escribe Orca, no como se la pasó bk
+echo '{}' >"$REG"; echo '{"n": 95, "terminals": [{"handle": "term_95", "title": "i5", "worktreePath": "/real/5", "command": ""}]}' >"$OR_FAKE/state.json"
+# shellcheck source=lib/orca.sh
+out=$(BK_ORCA="$TMP/fake/orca"; . "$ROOT/lib/orca.sh"; or_reg_add term_95 agent i5 proj implementer "#5" "" /link/5 /link/5; or_agents)
+[[ "$out" == i5* ]]; tap_check $? "registro: si Orca escribe la carpeta de otra forma, el agente sigue siendo suyo" "$out | $(cat "$REG")"
+
 tap_done
