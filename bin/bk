@@ -178,8 +178,9 @@ uso: bk [comando] [--dry-run]
   stop <agente>     cerrar la ventana del agente (el worktree queda; su tarea queda cancelada)
                     Con Herdr, un número de una o dos cifras es el de la ventana: bk stop 7 cierra el agente de
                     la ventana 7 (el del issue 7 es bk stop i7)
+                    Con --dry-run dice qué cerraría y qué tarea cancelaría, y no toca nada
   clean [--yes]     limpiar restos: claude, codex o scripts de bk sin padre (PPID 1) y estado de agentes de
-                    panes cerrados. No toca nada vivo ni tmux; sin --yes solo muestra
+                    panes cerrados. No toca nada vivo ni tmux; sin --yes (o con --dry-run) solo muestra
   sueltos [--dias N] [--codex]  avisar de lo que quedó fuera de lugar: en <repo>-wt, lo que no es develop/ ni
                     <N>/ y <N>-test/ de un issue abierto ni review-<pr>-<sufijo>/ de un PR abierto (modelo de
                     worktrees por épica; lo limpia cleanup.sh --delete del kit), worktrees de revisión al lado
@@ -1781,6 +1782,11 @@ stop() {
   local win="${1:?bk stop <ventana>}" panes
   win=$(resolve_win "$win") || exit 1
   case "$win" in chat:*) die "bk stop cierra agentes; un chat se cierra desde su workspace (/exit)" ;; esac
+  if [ "$DRY" -eq 1 ]; then   # dice qué cerraría y qué tarea cancelaría; no toca nada
+    local dtd; dtd=$(python3 "$TASKS" find --window "$win" 2>/dev/null || true)
+    info "(dry-run: cerraría $win${dtd:+ y cancelaría su tarea $(basename "$dtd")}; no se cerró nada)"
+    return 0
+  fi
   if [ "$BACKEND" = herdr ]; then hd_stop "$win"; return; fi
   # Si el agente está de visita en un workspace, en esta ventana quedó el chat de ese workspace:
   # devolverlo antes de cerrar, para no matarlo. || true: sin match grep sale con 1 y, con pipefail,
@@ -2234,7 +2240,12 @@ case "${1:-}" in
   say)         shift; python3 "$WS/lib/human_cli.py" say || exit 1; say "$@" ;;
   watch)       shift; watch "${1:-}" ;;
   stop)        shift; stop "${1:-}" ;;
-  clean)       shift; exec python3 "$WS/lib/clean.py" "$@" ;;
+  clean)       shift
+               if [ "$DRY" -eq 1 ]; then   # --dry-run: solo muestra, aunque venga --yes
+                 python3 "$WS/lib/clean.py" || exit $?
+                 info "(dry-run: no se limpió nada)"; exit 0
+               fi
+               exec python3 "$WS/lib/clean.py" "$@" ;;
   sueltos)     shift; exec python3 "$WS/lib/sueltos.py" "$@" ;;
   done)        shift; rc=0; python3 "$TASKS" done "$@" || rc=$?
                [ "$rc" -ne 0 ] || done_release
