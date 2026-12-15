@@ -109,7 +109,7 @@ or_fallback_wt() { or_cli worktree list --json 2>/dev/null | jq -r '.result.work
 # La shell de la terminal queda abierta cuando el agente termina, para leer lo último, y --keep-open la deja viva
 # aunque se cierre la terminal de quien lanzó (un agente de Orca que corre bk run).
 or_launch() {
-  local win="$1" dir="$2" full="$3" kv envv=() cmd out h="" wt fb tries; shift 3
+  local win="$1" dir="$2" full="$3" kv envv=() cmd out h="" wt tries; shift 3
   for kv in "$@"; do [ "$kv" = -e ] || envv+=("$(sq "$kv")"); done
   cmd="cd $(sq "$dir") && env BK_BACKEND=orca ${envv[*]+"${envv[*]}"} bash -c $(sq "$full")"
   # OR_ANCHOR: el workspace de respaldo, si la carpeta no es de ningún workspace (chat suelto)
