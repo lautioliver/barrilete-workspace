@@ -10,6 +10,8 @@ cada llamada, con sus argumentos separados por espacios, en $OR_FAKE/log. Imprim
   terminal read --terminal <h> [--screen]                                    su "pantalla" ($OR_FAKE/screen-<h>) en tail
   terminal send --terminal <h> --text <t> [--enter]                          ok si existe
   worktree set|activate …, worktree list                                     ok; list: $OR_FAKE/worktrees.json o []
+Con $OR_FAKE/list-falla, `terminal list` falla: si dice "siempre", siempre; si dice "tras-create", desde el próximo create.
+Una terminal huérfana (Orca se reinició) viene con worktreePath vacío y su ruta en worktreeId ("<repo>::<ruta>").
 Un worktree de $OR_FAKE/reject (una ruta por línea) hace fallar `terminal create` ahí (Orca no lo conoce).
 """
 import json, os, sys
@@ -33,6 +35,14 @@ def load():
 def save(st):
     with open(STATE, "w") as f:
         json.dump(st, f)
+
+
+def list_fails():
+    try:
+        with open(os.path.join(D, "list-falla")) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
 
 
 def ok(result):
@@ -64,8 +74,13 @@ def main(a):
              "command": opt(a, "--command") or ""}
         st["terminals"].append(t)
         save(st)
+        if list_fails() == "tras-create":
+            with open(os.path.join(D, "list-falla"), "w") as f:
+                f.write("siempre")
         ok({"terminal": {"handle": t["handle"]}})
     if a[:2] == ["terminal", "list"]:
+        if list_fails() == "siempre":
+            fail("runtime_unavailable")
         ok({"terminals": st["terminals"]})
     if a[:1] == ["terminal"] and a[1:2] and a[1] in ("close", "focus", "switch", "read", "send"):
         h = opt(a, "--terminal")

@@ -179,4 +179,25 @@ out=$(BK_ORCA="$TMP/fake/orca"; . "$ROOT/lib/orca.sh"; or_screen term_80)
 read_line=$(first "terminal read")
 [[ "$read_line" == *" --screen"* ]]; tap_check $? "pantalla: pide lo que se ve (--screen), no lo acumulado" "$read_line"
 
+# --- segunda revisión de #151 (PR #158) ---
+# si Orca no responde, bk ls lo dice: no es lo mismo que no tener agentes
+echo '{"term_90": {"kind": "agent", "win": "i9", "project": "proj", "role": "implementer", "ref": "#9", "account": "", "dir": "/a", "wt": "/a", "ts": 1}}' >"$REG"
+echo '{"n": 90, "terminals": [{"handle": "term_90", "title": "i9", "worktreePath": "/a", "command": ""}]}' >"$OR_FAKE/state.json"
+echo siempre >"$OR_FAKE/list-falla"
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" ls
+[[ "$out" == *"Orca no responde"* && "$out" != *"sin agentes"* ]]; tap_check $? "ls: si Orca no responde lo dice, en vez de 'sin agentes'" "$out"
+rm -f "$OR_FAKE/list-falla"
+
+# una terminal huérfana de Orca sigue viva: worktreePath viene vacío y la ruta está en worktreeId
+echo '{"n": 90, "terminals": [{"handle": "term_90", "title": null, "orphaned": true, "worktreePath": "", "worktreeId": "b108::/a"}]}' >"$OR_FAKE/state.json"
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" ls
+[[ "$out" == *i9* ]]; tap_check $? "ls: una terminal huérfana de Orca (worktreePath vacío) sigue siendo el agente" "$out"
+
+# bk clean mira los panes de tmux: el estado de un agente de Orca no es de un pane cerrado
+echo '{"pane": "term_90"}' >"$STATE/s90.json"; echo '{"pane": "%9"}' >"$STATE/s9.json"
+printf '#!/bin/sh\necho "%%1"\n' >"$TMP/fake/tmux"
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" clean
+[[ "$out" != *s90.json* ]]; tap_check $? "clean: no da por cerrada la terminal de un agente de Orca" "$out"
+[[ "$out" == *s9.json* ]]; tap_check $? "clean: el estado de un pane de tmux cerrado se sigue mostrando" "$out"
+
 tap_done
