@@ -12,6 +12,7 @@ No hay base de datos: todo es archivos en la máquina de la persona.
 | Tareas de los agentes | `~/.local/state/bk/tasks/<proyecto>/<id>/task.json` y `events.jsonl` | `lib/tasks.py`, los hooks del kit |
 | Resúmenes para seguir (handoff) | `~/.local/state/bk/handoffs/<session_id>.md` (y `.json`, `.cerrar`) | el agente, con el formato de `lib/handoff.py` |
 | Cuentas | `~/.local/state/bk/accounts/<nombre>/` | `lib/accounts.py` |
+| Mensajes entre sesiones (#147) | `${XDG_STATE_HOME:-~/.local/state}/bk/mensajes.jsonl` (los últimos 500) y `.lock` | `lib/mensajes.py`, desde el `bk say` de un agente |
 | Claims de `bk land` | `~/.local/state/bk/claims/` (`BK_CLAIMS_DIR`) | `lib/land.py`, el hook de `.claude/settings.json` |
 | Ramas que entraron | `~/.cache/bk/landed.json` | `lib/land.py` |
 | Caché de PRs de checkpoints | `~/.cache/bk/checkpoints_prs.json` | `bk _prs` |

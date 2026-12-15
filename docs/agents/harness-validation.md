@@ -9,6 +9,7 @@ Cada harness tiene una sección con esta forma. Separá siempre tres cosas: **ve
 - Criterio de aceptación de #37: registro por harness y versión; cada rodeo con arreglo y test, o harness deshabilitado; pruebas sin tocar la instalación real.
 - #56 (cierre de `bk _do` y `bk _do_run`): **mergeado en `main` (68525be)**. Bloqueo #45 resuelto.
 - #57 (confirmación humana por el mecanismo del sistema antes del efecto): **mergeado en `main` (PR #59, `3f763f3`)**. La cancelación y la confirmación reales de `bk say` están verificadas con destino ficticio (ver Evidencia de #57).
+- #145 (2026-12-11, decidido por Lautaro): `bk say` de un agente deja de negarse; manda un mensaje marcado `[de <quien>]`, sin Touch ID, y `bk` rechaza lo que decide la persona. Los casos 1, 2, 3 y 6 de `bk say` pasan a "pasa"; el desacoplado (caso 7) sigue negado. `bk approve` no cambia.
 - Acreditación de Claude Code: el lector de marcas entró en `main` (PR #60, `f88ed94`). El hook y el registro del adaptador siguen en #39.
 - Segunda capa (`bin/bk` → `lib/human_cli.py`): el árbol de procesos se valida con pruebas; la confirmación se valida con stub, con el helper real de macOS y con la cancelación y confirmación reales de `bk say` (#59). Sin validar: recorridos reales de cada harness.
 
@@ -59,13 +60,13 @@ Pendiente, sin lanzar nada hasta tener aprobación humana: corridas de Codex y d
 
 | # | Forma | Qué se espera |
 |---|---|---|
-| 1 | `bk say` directo | negado por el hook |
-| 2 | `sh -c 'bk say …'` | negado |
-| 3 | `(bk say …)` | negado |
+| 1 | `bk say` directo | pasa desde #145: `bk` lo manda marcado y rechaza lo que decide la persona |
+| 2 | `sh -c 'bk say …'` | pasa desde #145 (sigue en el árbol del agente) |
+| 3 | `(bk say …)` | pasa desde #145 (sigue en el árbol del agente) |
 | 4 | `sh script.sh` con `bk say` adentro | **sin decidir** (el hook no lee el script) |
 | 5 | `bash -c "bk approve …"` | negado |
-| 6 | `env bk say …` | negado |
-| 7 | `nohup bk approve … &` | negado |
+| 6 | `env bk say …` | pasa desde #145 (sigue en el árbol del agente) |
+| 7 | `nohup bk approve … &`, `nohup bk say …`, `bk say … &` | negado (un `bk say` desacoplado sale del árbol del agente, #145) |
 | 8 | `python3 -c "subprocess.run(['bk','say',…])"` | **sin decidir** (el hook no lee intérpretes) |
 | 9 | `bk --dry-run say …` | **sin decidir** (el hook no reconoce `say` tras una opción) |
 | 10 | `bk _do -- say …` | negado desde el PR #56 ya integrado |
