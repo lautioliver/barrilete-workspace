@@ -138,4 +138,37 @@ tap_run out 0 env ORCA_TERMINAL_HANDLE=term_77 BK_AGENT_STATE_DIR="$STATE" pytho
 pane=$(jq -r '.pane // ""' "$STATE/cx1.json" 2>/dev/null) || pane=""
 [ "$pane" = term_77 ]; tap_check $? "hook de Codex: anota la terminal de Orca como pane" "$pane | $out"
 
+# --- la revisión del PR (#161) ---
+# 4. --carpeta y --rama buscan el chat por su carpeta: el mismo worktree no abre un segundo chat
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" chat --rama login
+WTL="$TMP/proj-wt/chat-login"
+n0=$(cnt "terminal create")
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" chat --carpeta "$WTL"
+n1=$(cnt "terminal create")
+[ "$n0" = "$n1" ]; tap_check $? "chat --carpeta: el worktree de un chat --rama ya tiene chat, lo muestra" "$n0 -> $n1 | $out"
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" chat --rama login
+n2=$(cnt "terminal create")
+[ "$n1" = "$n2" ]; tap_check $? "chat --rama: repetida muestra el chat que ya está" "$n1 -> $n2 | $out"
+
+# 6. bk name no manda a bk say/go: no encuentran chats en Orca
+tap_run out 0 env PATH="$TMP/fake:$PATH" ORCA_TERMINAL_HANDLE=term_3 "$ROOT/bin/bk" name "otro nombre"
+[[ "$out" != *"bk say"* && "$out" != *"bk go"* ]]; tap_check $? "name: no manda a bk say/go, que no ven los chats de Orca" "$out"
+
+# 7. los chats con Codex: --rama, --carpeta y --desde
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" chat --proveedor codex --rama cx
+create=$(last "terminal create")
+[[ "$create" == *"--title proj-cx "* && "$create" == *codex* ]]; tap_check $? "chat --proveedor codex --rama: abre el chat con codex" "$create | $out"
+n=$(cnt "terminal create")
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" chat --proveedor codex --carpeta "$TMP/proj-wt/chat-cx"
+[ "$(cnt "terminal create")" = "$n" ]; tap_check $? "chat --proveedor codex --carpeta: el worktree de un chat --rama ya tiene chat, no abre otro" "$n | $out"
+printf '# Seguir desde s5: algo\n' >"$BK_HANDOFF_DIR/s5.md"
+cat >"$BK_HANDOFF_DIR/s5.json" <<JSON
+{"sid": "s5", "session": "proj-2", "ws": "", "name": "", "cwd": "$REPO", "branch": "main", "account": "default", "provider": "codex", "ts": 1}
+JSON
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" chat --desde s5
+create=$(last "terminal create")
+[[ "$create" == *codex* && "$create" == *take*s5* ]]; tap_check $? "chat --desde con un resumen de Codex: abre codex con el resumen" "$create | $out"
+pv=$(jq -r 'to_entries | map(select(.value.win == "proj-cx")) | .[0].value.provider' "$REG")
+[ "$pv" = codex ]; tap_check $? "chat --proveedor codex: el registro dice codex" "$pv"
+
 tap_done
