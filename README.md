@@ -266,6 +266,9 @@ Todo pasa por la CLI de Orca (`orca`, `lib/orca.sh`).
   --parent-worktree …`; `bk fix` lo vincula al issue de la rama del PR, nunca al número del PR): así se ve en la
   barra de Orca y el panel Épicas lo reconoce. La shell queda abierta cuando el agente termina, y la terminal sigue
   aunque se cierre la de quien lo lanzó (`--keep-open`).
+  Orca puede tener ocultos los worktrees que no creó (es una preferencia de cada proyecto): ahí el agente corre igual,
+  pero no sale en la barra ni en el panel. bk avisa al lanzar y da el comando para mostrarlos
+  (`orca repo set --repo path:<proyecto> --external-worktree-visibility show`); no la cambia.
 - **El registro de bk**: Orca no deja etiquetar terminales, así que bk anota las suyas en
   `~/.cache/bk/orca/terminals.json` (`{"<handle>": {kind, win, project, role, ref, account, dir, wt, ts}}`, con
   candado; `wt` es el workspace donde Orca la abrió). Una entrada cuenta solo si Orca tiene viva esa terminal en ese

@@ -124,6 +124,11 @@ or_link() {
   [[ "$n" =~ ^[0-9]+$ ]] && args+=(--issue "$n")
   args+=(--parent-worktree "path:$top" --json)
   or_cli "${args[@]}" >/dev/null 2>&1 || info "(Orca no vinculó el workspace de $dir a su issue)"
+  # La preferencia es de la persona: bk avisa, no la cambia
+  if [ "$(or_cli repo show --repo "path:$top" --json 2>/dev/null | jq -r '.result.repo.externalWorktreeVisibility // empty' 2>/dev/null)" = hide ]; then
+    info "(Orca oculta los worktrees que no creó: no vas a ver este en la barra ni en el panel Épicas. Se muestran con esto:)"
+    info "  orca repo set --repo $(sq "path:$top") --external-worktree-visibility show"
+  fi
 }
 
 # or_go <handle>: mostrar esa terminal en Orca
