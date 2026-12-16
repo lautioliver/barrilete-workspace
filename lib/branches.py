@@ -165,29 +165,43 @@ def in_use(path, busy):
 
 
 # ---------- GitHub y bk land ----------
+def gh_pr_list(slug, state, limit):
+    """Los PRs de gh pr list, o None si no se pudo consultar."""
+    try:
+        p = subprocess.run(["gh", "pr", "list", "-R", slug, "--state", state, "--limit", str(limit), "--json",
+                            "number,state,headRefName,headRefOid,url,title"], capture_output=True, text=True,
+                           timeout=GH_TIMEOUT)
+        rows = json.loads(p.stdout) if p.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    return rows if isinstance(rows, list) else None
+
+
+def pr_entry(r):
+    return {"n": r.get("number"), "state": (r.get("state") or "").lower(), "sha": r.get("headRefOid") or "",
+            "url": r.get("url") or "", "title": r.get("title") or ""}
+
+
 def prs(slug, fresh=False):
-    """{rama: el PR más nuevo de esa rama} de los últimos 200 (abiertos, cerrados y mergeados). Se guarda PR_TTL s.
-    Sin conexión: lo último guardado, o {}."""
+    """{rama: su PR} de los últimos 200 (abiertos, cerrados y mergeados; el más nuevo de cada rama) más todos los
+    abiertos (hasta 1000), y un PR abierto gana siempre. Se guarda PR_TTL s. Si falla alguna de las dos consultas:
+    lo último guardado, o {}, y True (no se pudo consultar).""" 
     if not slug:
         return {}, False
     path = os.path.join(cache_dir(), "hub", "branches-prs-" + re.sub(r"[^A-Za-z0-9._-]", "_", slug) + ".json")
     old = read_json(path)
     if isinstance(old, dict) and not fresh and 0 <= time.time() - old.get("ts", 0) < PR_TTL:
         return old.get("data") or {}, False
-    try:
-        p = subprocess.run(["gh", "pr", "list", "-R", slug, "--state", "all", "--limit", "200", "--json",
-                            "number,state,headRefName,headRefOid,url,title"], capture_output=True, text=True,
-                           timeout=GH_TIMEOUT)
-        rows = json.loads(p.stdout) if p.returncode == 0 else None
-    except (OSError, subprocess.SubprocessError, ValueError):
-        rows = None
-    if not isinstance(rows, list):
+    rows = gh_pr_list(slug, "all", 200)
+    opened = gh_pr_list(slug, "open", 1000)    # los abiertos aparte: un PR viejo no puede quedar fuera de los últimos 200
+    if rows is None or opened is None:
         return ((old or {}).get("data") or {}), True
     data = {}
     for r in sorted(rows, key=lambda r: r.get("number", 0)):
-        data[r.get("headRefName") or ""] = {"n": r.get("number"), "state": (r.get("state") or "").lower(),
-                                            "sha": r.get("headRefOid") or "", "url": r.get("url") or "",
-                                            "title": r.get("title") or ""}
+        data[r.get("headRefName") or ""] = pr_entry(r)
+    for r in sorted(opened, key=lambda r: r.get("number", 0)):    # un PR abierto gana siempre sobre otro de la misma rama
+        if (r.get("state") or "").upper() == "OPEN":
+            data[r.get("headRefName") or ""] = pr_entry(r)
     write_json(path, {"ts": time.time(), "data": data})
     return data, False
 
