@@ -176,4 +176,48 @@ tap_run out 1 "$BK" watch --all
 t=$(grep -c '^tmux' "$TMP/otros.log" || true)
 [ "$t" = 0 ]; tap_check $? "say, peek y watch: con Orca no llaman a tmux ni cuando fallan" "$(cat "$TMP/otros.log")"
 
+# --- pantalla que no se pudo leer (revisión del PR #166): sin leerla no se escribe, el Enter podría elegir una opción ---
+tap_run out 0 "$TMP/hook.sh" term_1 Stop
+: >"$OR_FAKE/log"; : >"$OR_FAKE/read-falla"
+tap_run out 1 "$BK" say i7 "sin leer"
+[ "$(cnt 'terminal send')" = 0 ]; tap_check $? "say: si Orca no deja leer la pantalla no escribe" "$(cat "$OR_FAKE/log")"
+[[ "$out" == *"no pude leer la pantalla"* ]]; tap_check $? "say: si no pudo leer la pantalla lo dice" "$out"
+# lo encolado no se escribe ni se pierde: sigue en la cola para el próximo turno
+tap_run out 0 "$TMP/hook.sh" term_1 UserPromptSubmit
+tap_run out 0 "$BK" say i7 "guardado"
+: >"$OR_FAKE/log"
+tap_run out 0 "$BK" _drain "$TD" term_1
+[ "$(cnt 'terminal send')" = 0 ]; tap_check $? "drain: si no pudo leer la pantalla no escribe lo encolado" "$(cat "$OR_FAKE/log")"
+q=""; [ ! -f "$TD/queue.jsonl" ] || q=$(jq -r '.msg' "$TD/queue.jsonl")
+[ "$q" = "guardado" ]; tap_check $? "drain: si no pudo leer la pantalla el mensaje sigue en la cola" "got '$q'"
+rm -f "$OR_FAKE/read-falla"
+tap_run out 0 "$BK" _drain "$TD" term_1
+[ "$(cnt 'terminal send --terminal term_1 --text guardado')" = 1 ]; tap_check $? "drain: con la pantalla legible escribe lo que quedó en la cola" "$(cat "$OR_FAKE/log")"
+tap_run out 0 "$TMP/hook.sh" term_1 Stop
+# tail y tailRows con distinto largo: las filas no se pueden unir, un pie de menú partido no se reconocería
+printf 'Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Esc to \n~~cancel\n' >"$OR_FAKE/screen-term_1"
+echo '[{"wrapped": false, "trailingSpaces": 0}]' >"$OR_FAKE/rawrows-term_1"
+: >"$OR_FAKE/log"
+tap_run out 1 "$BK" say i7 "con filas de menos"
+[ "$(cnt 'terminal send')" = 0 ]; tap_check $? "say: con tail y tailRows de distinto largo no escribe" "$(cat "$OR_FAKE/log")"
+# lo mismo si la pantalla no es una lista de filas
+rm -f "$OR_FAKE/rawrows-term_1"; echo 'null' >"$OR_FAKE/rawtail-term_1"
+tap_run out 1 "$BK" say i7 "con una pantalla rara"
+[ "$(cnt 'terminal send')" = 0 ]; tap_check $? "say: si la pantalla no es una lista de filas no escribe" "$(cat "$OR_FAKE/log")"
+rm -f "$OR_FAKE/rawtail-term_1"
+printf 'línea uno\nlínea dos\n' >"$OR_FAKE/screen-term_1"
+# una fila cortada vacía no agrega los espacios de la anterior
+printf 'abc   \n~~\n' >"$OR_FAKE/screen-term_1"
+tap_run out 0 "$BK" peek i7
+[ "$out" = abc ]; tap_check $? "peek: una fila cortada vacía no agrega los espacios de la anterior" "got '$out'"
+printf 'línea uno\nlínea dos\n' >"$OR_FAKE/screen-term_1"
+
+# --- sin agentes ---
+echo '{}' >"$REG"
+tap_run out 0 "$BK" peek
+[[ "$out" == *"sin agentes en Orca"* ]]; tap_check $? "peek sin agentes: con Orca lo dice" "got '$out'"
+: >"$OR_FAKE/log"
+tap_run out 1 "$BK" say "hola"
+[[ "$out" == *"sin agentes en Orca"* ]]; tap_check $? "say sin agentes: con Orca lo dice" "got '$out'"
+
 tap_done

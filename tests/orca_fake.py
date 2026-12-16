@@ -15,7 +15,8 @@ Con $OR_FAKE/list-falla, `terminal list` falla: si dice "siempre", siempre; si d
 si dice "una-vez", solo la próxima consulta.
 En la pantalla, una línea que empieza con "~~" es la continuación de la anterior (una fila cortada al ancho de la terminal):
 sale con tailRows[i].wrapped = true, como Orca, y cada fila sin sus espacios del final (trailingSpaces). Con
-$OR_FAKE/rawtail-<h>, su contenido (JSON) es el tail tal cual (null, un número…).
+$OR_FAKE/rawtail-<h>, su contenido (JSON) es el tail tal cual (null, un número…); con $OR_FAKE/rawrows-<h>, el de tailRows.
+Con $OR_FAKE/read-falla, `terminal read` falla (Orca no responde).
 Una terminal huérfana (Orca se reinició) viene con worktreePath vacío y su ruta en worktreeId ("<repo>::<ruta>").
   repo show --repo path:<dir>                                                si muestra los worktrees que no creó Orca:
                                                                              $OR_FAKE/visibilidad (show, hide) o show
@@ -103,6 +104,9 @@ def main(a):
             st["terminals"] = [t for t in st["terminals"] if t["handle"] != h]
             save(st)
         if a[1] == "read":   # como Orca: las líneas en tail (con --screen, lo que se ve)
+            if os.path.exists(os.path.join(D, "read-falla")):
+                sys.stderr.write("orca: no responde\n")
+                sys.exit(1)
             try:
                 text = open(os.path.join(D, f"screen-{h}")).read()
             except OSError:
@@ -117,6 +121,10 @@ def main(a):
             try:
                 term["tail"] = json.load(open(os.path.join(D, f"rawtail-{h}")))
                 del term["tailRows"]
+            except (OSError, ValueError):
+                pass
+            try:
+                term["tailRows"] = json.load(open(os.path.join(D, f"rawrows-{h}")))
             except (OSError, ValueError):
                 pass
             ok({"terminal": term})
