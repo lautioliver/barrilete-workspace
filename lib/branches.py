@@ -185,7 +185,7 @@ def pr_entry(r):
 def prs(slug, fresh=False):
     """{rama: su PR} de los últimos 200 (abiertos, cerrados y mergeados; el más nuevo de cada rama) más todos los
     abiertos (hasta 1000), y un PR abierto gana siempre. Se guarda PR_TTL s. Si falla alguna de las dos consultas:
-    lo último guardado, o {}, y True (no se pudo consultar).""" 
+    lo último guardado, o {}, y True (no se pudo consultar)."""
     if not slug:
         return {}, False
     path = os.path.join(cache_dir(), "hub", "branches-prs-" + re.sub(r"[^A-Za-z0-9._-]", "_", slug) + ".json")
