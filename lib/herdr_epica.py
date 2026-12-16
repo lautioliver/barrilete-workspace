@@ -2,11 +2,14 @@
 """La épica de un chat, su avance y sus sub-issues, para la sección ÉPICAS de la barra y su popup (herdr/mods/agentes).
 
   herdr_epica.py <carpeta> [rama] [texto] [terminal]        (bk _epica …)
-  herdr_epica.py --json '[[carpeta, rama, texto, terminal], …]'   (varios chats: una lista de respuestas, en orden)
+  herdr_epica.py --json '[[carpeta, rama, texto, terminal, sesión], …]'   (varios chats: una lista de respuestas, en orden)
+
+`sesión` (opcional) es el id de la conversación de Claude del chat, cuando no hay una terminal de Herdr que lo diga (el
+panel Épicas de Orca lo saca de agents.list); `texto` puede ser `#N`, el issue vinculado del workspace de Orca.
 
 El issue del chat sale, en este orden:
   1. de la carpeta, si el chat está en un worktree <repo>-wt/1152 (o <repo>-wt/1152-algo);
-  2. de la conversación de Claude de esa terminal: el último worktree <repo>-wt/N o `prepare.sh N` en los comandos
+  2. de la conversación de Claude de esa terminal (o de la sesión que viene en la consulta): el último worktree <repo>-wt/N o `prepare.sh N` en los comandos
      que corrió (un chat abierto en el checkout principal implementa en un worktree sin mover su carpeta, y la
      rama del checkout puede ser de otro chat);
   3. de la rama (claude/1152-algo, claude/feat/1152-algo);
@@ -206,11 +209,11 @@ def resolve(queries):
     states = AG.states() if any(q[3] for q in queries) else {}
     seen = load(SESSIONS)
     seen_before = json.dumps(seen, sort_keys=True)
-    for cwd, branch, text, terminal in queries:
+    for cwd, branch, text, terminal, sid in queries:
         session = None
-        if terminal and not worktree_issue(cwd) and cwd and os.path.isdir(cwd):
+        if (terminal or sid) and not worktree_issue(cwd) and cwd and os.path.isdir(cwd):
             top = AG.sh("git", "-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()
-            path = transcript((states.get(terminal) or {}).get("_sid"))
+            path = transcript(sid if re.fullmatch(r"[\w-]+", sid or "") else (states.get(terminal) or {}).get("_sid"))
             if top and path:
                 session = session_issue(path, os.path.dirname(top.rstrip("/")), seen)
         num = issue_of(cwd, branch, text, session)
@@ -310,12 +313,12 @@ def with_subs(out, main_dirs):
 def main(argv):
     if argv[:1] == ["--json"]:
         try:
-            qs = [(list(q) + ["", "", "", ""])[:4] for q in json.loads(argv[1])]
+            qs = [(list(q) + ["", "", "", "", ""])[:5] for q in json.loads(argv[1])]
         except (IndexError, ValueError, TypeError):
             sys.exit("bk _epica --json '[[carpeta, rama, texto, terminal], …]'")
         print(json.dumps(resolve([[str(x or "") for x in q] for q in qs]), ensure_ascii=False))
         return
-    print(json.dumps(resolve([(argv + ["", "", "", ""])[:4]])[0], ensure_ascii=False))
+    print(json.dumps(resolve([(argv + ["", "", "", "", ""])[:5]])[0], ensure_ascii=False))
 
 
 if __name__ == "__main__":

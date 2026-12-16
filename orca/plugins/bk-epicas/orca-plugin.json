@@ -1,0 +1,40 @@
+{
+  "manifestVersion": 2,
+  "execution": "trusted-worker",
+  "id": "bk-epicas",
+  "name": "bk: Épicas",
+  "version": "0.2.0",
+  "description": "Las épicas de los workspaces de Orca con sus sub-issues (hechos, con agente, libres, bloqueados), vía bk _epica (el issue sale del issue vinculado del workspace, de su rama o carpeta, o de la conversación de su agente); lanza un libre con bk run N en una terminal de Orca.",
+  "engines": {
+    "orca": ">=1.4.300"
+  },
+  "pluginApi": 1,
+  "main": "main.mjs",
+  "contributes": {
+    "panels": [
+      {
+        "id": "epicas",
+        "title": "Épicas",
+        "icon": "layers",
+        "entry": "panel/index.html"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "workspace:write"
+    },
+    {
+      "kind": "terminal:send"
+    },
+    {
+      "kind": "storage:own"
+    }
+  ]
+}

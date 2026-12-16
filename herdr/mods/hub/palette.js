@@ -9,6 +9,9 @@ import { run, openOverlay, focused, notify } from "herdr";
 import { Panel, rank, bk, bin, launch, goto, termPopup, chips, keyOf, lit, cwd, lastLine } from "./kit.js";
 
 const view = (name) => (p) => goto(`bk-${name}`);
+const CERRAR = { kind: "dialog", width: 540, height: 400 };   // el SIZE de herdr/mods/cerrar
+// Todos los chats y terminales abiertos, para marcar varios y cerrarlos juntos (herdr/mods/cerrar con many)
+const cerrarVarios = () => goto("bk-cerrar", { props: { many: true }, overlay: CERRAR });
 const bitacora = (topic) => {
   const to = focused()?.terminal;
   bk(["bitacora", ...(to ? ["--to", to] : []), ...(topic ? [topic] : [])]).then((r) => notify(r.code === 0
@@ -52,6 +55,7 @@ const NATIVE = [
     run: (text) => { p.close(); bitacora(text); } })],
   ["new", "Chats", "Nuevo… (rama, suelto, otro proyecto)", "bk new", "mod.open:bk-new", "workspace abrir proyecto worktree", view("new")],
   ["sessions", "Chats", "Sesiones: saltar o retomar", "bk s", "mod.open:bk-sessions", "resume recientes orca", view("sessions")],
+  ["close-many", "Chats", "Cerrar varios chats y terminales…", "", null, "cerrar limpiar borrar sesiones terminales varios muchos abiertos viejos", cerrarVarios],
   ["account-claude", "Sesión", "Agregar una cuenta de Claude…", "bk account new claude", null, "cuenta login anthropic usuario mail nueva sumar", nuevaCuenta("claude", "Claude")],
   ["account-codex", "Sesión", "Agregar una cuenta de Codex…", "bk account new codex", null, "cuenta login openai chatgpt usuario nueva sumar", nuevaCuenta("codex", "Codex")],
   ["account-login", "Sesión", "Volver a iniciar sesión en una cuenta…", "bk account login", null, "cuenta login sesión vencida credenciales",

@@ -178,9 +178,9 @@ pisan con los del repo (se editan acá).
   | `alt+e` | Te esperan: tareas y aprobaciones. Enter lanza el reviewer propuesto o va a la pestaña del agente; Tab suma el historial | `bk approve` |
   | `alt+p` | La épica del chat que mirás (si no tiene y hay varias, una lista para elegir): sus sub-issues por estado, quién espera a quién y el camino más largo. Enter va al agente o, sobre uno libre, lo lanza con confirmación. En un repo donde no se puede lanzar (sin barrilete-kit 2 o más nuevo, como uno con el kit 0.9) no ofrece «Lanzar»: dice por qué, lo mismo que diría `bk run` (`lib/kit_check.py`); `g` abre GitHub | `bk run <n>` |
   | `alt+t` | El panel derecho en la pestaña TODO: los pasos del issue que trabaja el chat que mirás (el issue sale como en `alt+p`), las casillas `- [ ]` de su cuerpo por sección, tildadas o no. Solo lee; el clic en el issue lo abre en GitHub. Otra vez `alt+t` vuelve a Estado | `bk _todo` |
-  | `alt+a` | Agentes: los que te esperan arriba y, al lado, lo último de la terminal del elegido. Enter va a su pestaña, Tab le escribe, ctrl+x dos veces lo cierra, ctrl+o lo espía | `bk say`, `bk stop` |
+  | `alt+a` | Agentes: los que te esperan arriba y, al lado, lo último de la terminal del elegido. Enter va a su pestaña, Tab le escribe, ctrl+x dos veces lo cierra, ctrl+shift+x abre «Cerrar chats y terminales» (ver abajo), ctrl+o lo espía | `bk say`, `bk stop` |
   | `alt+n` | Nuevo: chat, chat en una rama, chat con nombre, el resumen de este chat para seguir en uno nuevo (abre `alt+h`), terminal, chat suelto, otro proyecto (o una ruta) y seguir desde un resumen listo. Los chats preguntan después con qué proveedor abrir: Claude Code, Codex, Antigravity o Cursor Agent (escape vuelve) | `bk chat … --proveedor P`, `bk open` |
-  | `alt+s` | Sesiones: saltar a una abierta o retomar una reciente en un chat nuevo; ctrl+x dos veces cierra una abierta (una que siguió de otros chats abiertos: ctrl+x una vez abre el popup de su cadena «antes») | `bk _hub session-go`, `bk stop` |
+  | `alt+s` | Sesiones: saltar a una abierta o retomar una reciente en un chat nuevo; ctrl+x dos veces cierra una abierta (una que siguió de otros chats abiertos: ctrl+x una vez abre el popup de su cadena «antes»); ctrl+shift+x abre «Cerrar chats y terminales» | `bk _hub session-go`, `bk stop` |
   | `alt+h` | Resumen y seguir en un chat nuevo: se lo pide al chat que mirás, dejándolo abierto o cerrándolo cuando el nuevo abre. Abajo, los resúmenes listos | `bk handoff --term <t> [--cerrar]`, `bk chat --desde` |
   | `alt+g` | El panel derecho en la pestaña Cambios: lo sin commitear del proyecto y de los worktrees de los agentes. El clic en un archivo abre su diff en un popup (esc lo cierra). Otra vez `alt+g` vuelve a Estado | |
   | `alt+b` | Ramas de todos los proyectos, separadas por proyecto (el que mirás primero): si ya entró (PR mergeado o `bk land`), su PR, su worktree y lo sin commitear. Enter abre un chat en su worktree (o le crea uno); ctrl+x dos veces la borra, solo si no se pierde nada; ctrl+o abre su PR | `bk chat --carpeta`, `bk _hub branch-rm` |
@@ -207,6 +207,14 @@ pisan con los del repo (se editan acá).
   listo») y `bk-pop` (abre en una terminal sobre la ventana lo que pide un panel que ya se cerró: «Monitor de agentes»
   y «Ver un subagente» de `alt+k`, la radio a pantalla completa, el editor de perfiles). El rastro de `alt+0` y la adopción los lleva el mod `bk-barra`, que está en `bk-lavanda`: en un layout
   que no lo tenga, `alt+0` no tiene a dónde volver y adoptar queda para `bk _adopt <terminal>` o `bk handoff --term`.
+- **Cerrar varios chats y terminales** (`herdr/mods/cerrar` con `many`; «Cerrar varios chats y terminales…» de `alt+k`, o
+  ctrl+shift+x en `alt+s` y `alt+a`): un popup con todos los chats y terminales abiertos en una pestaña, sin nada marcado.
+  Espacio o clic marca, `a` marca o desmarca todos y Enter cierra los marcados (cada uno como ctrl+x: su pestaña si es
+  lo único que tiene, si no su pane); ctrl+enter acá no cierra todo. Arriba van los quietos y las terminales sin agente,
+  después los listos, los que te esperan y los que trabajan, del más viejo al más nuevo, con su espacio, estado y hace
+  cuánto. No entran los agentes del kit (se cierran con `bk stop` desde `alt+a`, porque cancelan su tarea), Piola, los
+  sub-agentes ni los fijados. Al cerrarlos dejan de contar en la barra de abajo («te esperan», «listos»). La
+  conversación de un chat queda en recientes de `alt+s`. Tests: `tests/test_herdr_cerrar_varios.sh`.
 - **Ramas que se borran solas**: una rama que ya entró a la principal (su PR se mergeó en el mismo commit al que
   apunta, o la entró `bk land`) se borra sola con su worktree y, si apunta al mismo commit, la de GitHub. Lo hace
   `lib/branches.py` (`bk _hub branch-sweep`), que la barra de estado dispara cada 10 min como mucho, en todos los
@@ -250,7 +258,7 @@ pisan con los del repo (se editan acá).
   adopción y `bk handoff --term/--cerrar`; `tests/test_herdr_remoto.sh`, `bk ls`, `say`, `peek` y `go` entre varias
   máquinas (nombres repetidos, encolado remoto, menú abierto y máquina caída); `tests/test_side.sh`, los datos del lado derecho; `tests/test_hub.sh`,
   los de los paneles. Partes de algunos mods corren en `node`, sin Herdr (`tests/test_herdr_subagents.sh`,
-  `tests/test_herdr_tasks.sh`, `tests/test_herdr_lineage.sh`, `tests/test_herdr_cerrar.sh`, `tests/test_herdr_epica.sh`, `tests/test_herdr_apv.sh`). Lo que no está probado: apretar las teclas. macOS no deja mandarle teclas a Herdr
+  `tests/test_herdr_tasks.sh`, `tests/test_herdr_lineage.sh`, `tests/test_herdr_cerrar.sh`, `tests/test_herdr_epica.sh`, `tests/test_orca_epicas.sh`, `tests/test_herdr_apv.sh`). Lo que no está probado: apretar las teclas. macOS no deja mandarle teclas a Herdr
   desde un script, así que ninguna prueba recorre tecla → mod → acción dentro de la app.
 
 ## Orca en vez de tmux (`bk backend orca`)
@@ -865,9 +873,9 @@ clic) va al agente de los de AHORA, `g` abre GitHub, `esc` cierra. ⏎ sobre un 
 confirmación mostrando `bk run N · en <carpeta>` y el segundo ⏎ lo lanza ahí, suelto (`bk _do`: sigue aunque se
 cierre el popup y avisa al terminar, con el error si falló; el rol lo decide bk). Los datos los deja la barra en `shared("bk.epics")`.
 
-`bk _epica <carpeta> [rama] [texto] [terminal]` (`lib/herdr_epica.py`; `bk _epica --json '[[carpeta, rama, texto,
-terminal], …]'` para todos los chats en una llamada) saca el issue de la carpeta (un worktree `<repo>-wt/1152` o `<repo>-wt/1152-algo`), de
-la conversación de Claude de esa terminal (el último `<repo>-wt/N` o `prepare.sh N` en los comandos que corrió: un
+`bk _epica <carpeta> [rama] [texto] [terminal] [sesión]` (`lib/herdr_epica.py`; `bk _epica --json '[[carpeta, rama, texto,
+terminal, sesión], …]'` para todos los chats en una llamada) saca el issue de la carpeta (un worktree `<repo>-wt/1152` o `<repo>-wt/1152-algo`), de
+la conversación de Claude de esa terminal o de la `sesión` (el id de la conversación) que viene en la consulta (el último `<repo>-wt/N` o `prepare.sh N` en los comandos que corrió: un
 chat abierto en el checkout principal implementa en un worktree sin mover su carpeta, y la rama del checkout
 puede ser de otro chat), de la rama (`claude/1152-…`, `claude/<tipo>/1152-…`) o de un `#1152` en el nombre del
 chat; el repo, del remoto `origin` (o del único remoto de GitHub). La épica es su padre en GitHub (puede estar en
@@ -877,6 +885,16 @@ lanzar los de cada repo: el checkout principal de sus chats, si no `~/<nombre de
 vez por issue y por épica, en paralelo, y lo guarda cinco minutos en `~/.cache/bk/epica.json` y
 `~/.cache/bk/epica-subs.json`: la barra pregunta cuando cambian los chats y cada minuto, nunca en cada dibujo. Sin
 red, lo último guardado.
+
+**En Orca**, el panel **Épicas** de la barra lateral derecha es el plugin `orca/plugins/bk-epicas` (se instala
+copiándolo a `~/.local/share/orca-plugins/bk-epicas`). Su worker le pide a `bk _epica --json` las épicas de los
+workspaces locales de Orca. Orca no pone el número del issue en la carpeta ni en la rama de sus workspaces
+(`~/orca/workspaces/<repo>/<nombre>`, `lautioliver/<slug>`), así que el worker le pasa, de cada uno, su issue vinculado
+(`linkedIssue` de `orca worktree list --json`, como `#N`) y, por cada agente con sesión (`agents.list`, permiso
+`agent:read`), una consulta con esa sesión. Un workspace sin issue (ni vinculado, ni en la rama, ni en su
+conversación) no aporta épica: el panel muestra solo las de los chats que trabajan en un sub-issue. Cada sub-issue
+lleva el color de su estado, en la barra y en la lista, con los colores de los temas de bk: hecho en verde (✓), con
+agente en violeta (●), libre con solo el borde (○) y bloqueado en ámbar (⧗).
 
 La cabecera de Lavanda muestra **BK** y el barrilete de la marca, que cambia según haya quien te espere, quien
 trabaje o nadie (`herdr/mods/marca/bk-wait.svg`, `bk-fly.svg`, `bk-rest.svg`). El mod propio `bk-marca` conserva
