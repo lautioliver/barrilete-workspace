@@ -26,10 +26,10 @@
           "id": "sidebar",
           "type": "column",
           "size": {
-            "px": 288
+            "px": 248
           },
           "min": 76,
-          "max": 420,
+          "max": 480,
           "background": "chrome",
           "resizable": false,
           "children": [
@@ -37,7 +37,7 @@
               "id": "brand",
               "type": "block",
               "size": {
-                "px": 40
+                "px": 36
               },
               "window_drag": true,
               "content": {
@@ -75,7 +75,7 @@
               "id": "tabs",
               "type": "block",
               "size": {
-                "px": 40
+                "px": 36
               },
               "window_drag": true,
               "content": {
@@ -90,14 +90,14 @@
                   "id": "main",
                   "type": "block",
                   "padding": [
-                    8,
+                    6,
                     0
                   ],
                   "content": {
                     "tab": "active",
                     "pane": {
-                      "gap": 8,
-                      "radius": 10,
+                      "gap": 6,
+                      "radius": 6,
                       "background": "background",
                       "lone": true,
                       "border": {
@@ -106,13 +106,13 @@
                       },
                       "focus": {
                         "width": 1,
-                        "color": "input"
+                        "color": "accent"
                       },
                       "header": {
                         "content": {
                           "mod": "bk-cabecera"
                         },
-                        "height": 30,
+                        "height": 28,
                         "position": "top",
                         "reveal": "always"
                       }
@@ -152,7 +152,7 @@
                     }
                   ],
                   "padding": [
-                    8,
+                    6,
                     0
                   ]
                 },
@@ -160,7 +160,7 @@
                   "id": "lado",
                   "type": "block",
                   "size": {
-                    "px": 304
+                    "px": 300
                   },
                   "min": 240,
                   "max": 520,
@@ -171,9 +171,9 @@
               ],
               "padding": [
                 0,
-                8
+                6
               ],
-              "gap": 8
+              "gap": 6
             }
           ]
         }
@@ -183,7 +183,7 @@
       "id": "status",
       "type": "block",
       "size": {
-        "px": 26
+        "px": 24
       },
       "content": {
         "mod": "bk-barra"
