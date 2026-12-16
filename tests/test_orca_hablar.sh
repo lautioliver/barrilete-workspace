@@ -161,10 +161,18 @@ tap_run out 1 "$BK" say i7 "un texto"
 [ "$(cnt 'terminal send')" = 0 ]; tap_check $? "say: con un menú abierto no escribe un texto" "$(cat "$OR_FAKE/log")"
 [[ "$out" == *"menú abierto"* ]]; tap_check $? "say: con un menú abierto avisa y pide el número" "$out"
 printf 'línea uno\nlínea dos\n' >"$OR_FAKE/screen-term_1"
+# el mismo pie partido en dos filas: bk say lo reconoce como menú y no manda el texto (su Enter elegiría la opción marcada)
+printf 'Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Esc to \n~~cancel\n' >"$OR_FAKE/screen-term_1"
+: >"$OR_FAKE/log"
+tap_run out 1 "$BK" say i7 "otra cosa"
+[ "$(cnt 'terminal send')" = 0 ]; tap_check $? "say: un pie de menú partido en dos filas se reconoce y no escribe el texto" "$(cat "$OR_FAKE/log")"
+printf 'línea uno\nlínea dos\n' >"$OR_FAKE/screen-term_1"
 tap_run out 1 "$BK" say i99 "hola"
 [ "$(cnt 'terminal send')" = 0 ]; tap_check $? "say: un agente que no existe no escribe en ninguna terminal" "$(cat "$OR_FAKE/log")"
 tap_run out 1 "$BK" watch
 [[ "$out" == *"bk go"* ]]; tap_check $? "watch sin agente: con Orca dice que es de tmux y manda a bk go" "$out"
+tap_run out 1 "$BK" watch --all
+[[ "$out" == *"bk go"* ]]; tap_check $? "watch --all: con Orca dice que es de tmux y manda a bk go" "$out"
 t=$(grep -c '^tmux' "$TMP/otros.log" || true)
 [ "$t" = 0 ]; tap_check $? "say, peek y watch: con Orca no llaman a tmux ni cuando fallan" "$(cat "$TMP/otros.log")"
 

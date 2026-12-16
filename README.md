@@ -295,7 +295,7 @@ Todo pasa por la CLI de Orca (`orca`, `lib/orca.sh`).
   (`orca terminal send --text … --enter`) después de la confirmación de una persona, como siempre. Si el agente está
   trabajando (su estado, `working`, sale del hook), el mensaje se encola en su tarea y el hook lo escribe al terminar el turno
   (`bk say --now` lo escribe ya). Con un menú abierto en su pantalla, solo pasa un número. **`bk peek [agente] [n]`**
-  muestra su pantalla (`orca terminal read --screen`; sin agente, un resumen de cada uno), y **`bk watch <agente>`** muestra
+  muestra su pantalla (`orca terminal read --screen`, con las filas cortadas al ancho unidas, así un pie de menú partido se reconoce; solo lo que se ve: `n` no trae historia; sin agente, un resumen de cada uno), y **`bk watch <agente>`** muestra
   su terminal en Orca, como `bk go` (el espejo en vivo sin agente es del workspace de tmux). **`bk review <pr>`** y
   **`bk fix <pr> "…"`** lanzan el reviewer (`pr<n>`) y el implementer (`f<n>`, en el worktree de la rama del PR) como
   cualquier agente de Orca, y se les habla igual.
