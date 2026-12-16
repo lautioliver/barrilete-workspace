@@ -72,6 +72,58 @@ tap_run out 0 env PATH="$TMP/fake:$PATH" python3 "$ROOT/lib/agents.py" waiting -
 n=$(awk 'index($0, "terminal list") == 1 {c++} END {print c + 0}' "$OR_FAKE/log")
 [ "$n" = 1 ]; tap_check $? "agents.py: pide terminal list una sola vez por consulta" "$n llamadas: $(cat "$OR_FAKE/log")"
 
+# bk monitor corre gather() en cada refresco, en el mismo proceso: la lista de terminales de Orca se vuelve a pedir en cada uno
+cat >"$TMP/gather2.py" <<EOP
+import sys, json, os
+sys.path.insert(0, "$ROOT/lib")
+import agents as AG
+def wins(): return sorted(a["win"] for a in AG.gather(fetch_titles=False, look=False))
+fake = os.environ["OR_FAKE"] + "/state.json"
+st = json.load(open(fake))
+before = wins()
+st["terminals"] = [t for t in st["terminals"] if t["handle"] != "term_1"]
+json.dump(st, open(fake, "w"))
+after = wins()
+open(os.environ["OR_FAKE"] + "/list-falla", "w").write("una-vez")
+fallo = wins()
+vuelve = wins()
+print(json.dumps([before, after, fallo, vuelve]))
+EOP
+cp "$OR_FAKE/state.json" "$TMP/state.orig"
+tap_run out 0 env PATH="$TMP/fake:$PATH" python3 "$TMP/gather2.py"
+[ "$out" = '[["i7", "i8"], ["i8"], [], ["i8"]]' ]; tap_check $? "gather: cada refresco vuelve a pedir las terminales a Orca (se va una, falla una, se recupera)" "$out"
+cp "$TMP/state.orig" "$OR_FAKE/state.json"; rm -f "$OR_FAKE/list-falla"
+
+# una fila cortada al ancho de la terminal (tailRows.wrapped) se une con la siguiente, como tmux con -J
+cat >"$TMP/text.py" <<EOP
+import sys
+sys.path.insert(0, "$ROOT/lib")
+import agents as A
+try:
+    print(repr(A.pane_text("term_2")))
+except Exception as e:   # un tail raro no tiene que tumbar la lectura
+    print("crash", type(e).__name__)
+EOP
+printf '¿Querés que siga con \n~~el PR?\n' >"$OR_FAKE/screen-term_2"
+tap_run out 0 env PATH="$TMP/fake:$PATH" python3 "$ROOT/lib/agents.py" waiting --json
+q=$(jq -r '.[0].question // empty' <<<"$out" 2>/dev/null)
+[ "$q" = "¿Querés que siga con el PR?" ]; tap_check $? "agents.py: une las filas cortadas al ancho de la terminal" "got '$q'"
+printf 'Do you want \n~~to proceed?\n' >"$OR_FAKE/screen-term_2"
+tap_run out 0 env PATH="$TMP/fake:$PATH" python3 "$TMP/text.py"
+[ "$out" = "'Do you want to proceed?'" ]; tap_check $? "pane_text: una pregunta de permiso partida en dos filas sale en una" "got $out"
+
+# un tail que no es una lista de líneas (null, un número) no tumba la lectura
+echo null >"$OR_FAKE/rawtail-term_2"
+tap_run out 0 env PATH="$TMP/fake:$PATH" python3 "$TMP/text.py"
+[ "$out" = "''" ]; tap_check $? "pane_text: un tail null se toma como vacío" "got $out"
+echo 5 >"$OR_FAKE/rawtail-term_2"
+tap_run out 0 env PATH="$TMP/fake:$PATH" python3 "$TMP/text.py"
+[ "$out" = "''" ]; tap_check $? "pane_text: un tail numérico se toma como vacío" "got $out"
+echo '{"a": 1}' >"$OR_FAKE/rawtail-term_2"
+tap_run out 0 env PATH="$TMP/fake:$PATH" python3 "$TMP/text.py"
+[ "$out" = "''" ]; tap_check $? "pane_text: un tail que es un objeto se toma como vacío" "got $out"
+rm -f "$OR_FAKE/rawtail-term_2"
+
 # --- bk ls ---
 tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" ls
 l7=$(awk '/i7/' <<<"$out"); l8=$(awk '/i8/' <<<"$out")
