@@ -68,7 +68,7 @@ _HC_LABELS = {}   # dirección -> etiquetas bk.* de la terminal
 
 
 def backend():
-    """tmux o herdr: lo mismo que decide bin/bk (BK_BACKEND; si no, ~/.config/bk/backend)."""
+    """tmux, herdr u orca: lo mismo que decide bin/bk (BK_BACKEND; si no, ~/.config/bk/backend)."""
     b = os.environ.get("BK_BACKEND", "")
     real = os.environ.get("BK_TEST_REAL_HOME", "") if os.environ.get("BK_TEST_STRICT") == "1" else ""
     home = os.path.expanduser("~")
@@ -82,12 +82,60 @@ def backend():
         print("bk: este test corre lib/agents.py sin backend: fijá BK_BACKEND (tmux, herdr) o ~/.config/bk/backend en su HOME",
               file=sys.stderr)
         sys.exit(3)
-    return "herdr" if b == "herdr" else "tmux"
+    return b if b in ("herdr", "orca") else "tmux"
 
 
 def pane_machine(pane):
     """Nombre de la otra máquina de Herdr si la terminal es <máquina>/<t>; "" si corre en esta."""
     return pane.split("/", 1)[0] if backend() == "herdr" and "/" in (pane or "") else ""
+
+
+# Con Orca (bk backend orca, lib/orca.sh) Orca no deja etiquetar terminales: bk anota las suyas en un registro
+# ({handle: {kind, win, project, role, ref, dir, wt…}}) y su "pane" es el handle (term_…), el de ORCA_TERMINAL_HANDLE.
+OR_BIN = os.environ.get("BK_ORCA") or "orca"
+OR_REG = os.environ.get("BK_ORCA_REG") or os.path.expanduser("~/.cache/bk/orca/terminals.json")
+
+
+def or_live():
+    """{handle: carpeta de su workspace} de las terminales vivas de Orca, o None si Orca no responde (como or_live de lib/orca.sh)."""
+    try:
+        j = json.loads(sh(OR_BIN, "terminal", "list", "--json") or "{}")
+        ts = j["result"]["terminals"]
+        if j.get("ok") is not True or not isinstance(ts, list):
+            return None
+        out = {}
+        for t in ts:
+            wt = t.get("worktreePath") or ""
+            if not wt:
+                wid = t.get("worktreeId") or ""
+                wt = wid.split("::")[-1] if "::" in wid else ""
+            out[t["handle"]] = wt
+        return out
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def or_terms(kind):
+    """Terminales de Orca del registro de bk con ese tipo que siguen vivas en su workspace: [(handle, entrada)].
+    Vacío si Orca no responde (no se sabe cuáles viven)."""
+    try:
+        reg = json.load(open(OR_REG))
+    except (OSError, ValueError):
+        return []
+    live = or_live()
+    if not isinstance(reg, dict) or live is None:
+        return []
+    out = []
+    for h, e in reg.items():
+        if not isinstance(e, dict) or e.get("kind") != kind or h not in live or not e.get("win"):
+            continue
+        if (e.get("wt") or "") != "" and live[h] != "" and live[h] != e["wt"]:   # un handle que ahora es de otra terminal
+            continue
+        _HC_CWD[h] = e.get("dir") or ""
+        _HC_LABELS[h] = {"bk.win": e["win"], "bk.role": e.get("role") or "", "bk.ref": e.get("ref") or "",
+                         "bk.name": e.get("name") or ""}
+        out.append((h, e))
+    return out
 
 
 def hc_terms(kind):
@@ -116,7 +164,13 @@ def hc_terms(kind):
 
 
 def pane_text(pane, lines=40):
-    """Lo último que se ve en el pane (tmux) o en la terminal (Herdr)."""
+    """Lo último que se ve en el pane (tmux) o en la terminal (Herdr, Orca)."""
+    if backend() == "orca":
+        try:
+            tail = json.loads(sh(OR_BIN, "terminal", "read", "--terminal", pane, "--screen", "--json") or "{}")["result"]["terminal"]["tail"]
+        except (ValueError, KeyError, TypeError):
+            return ""
+        return "\n".join(str(x) for x in tail[-lines:])
     if backend() == "herdr":
         if "/" in (pane or ""):   # que una máquina remota tarde no marca como colgado al Herdr local
             try:
@@ -130,7 +184,7 @@ def pane_text(pane, lines=40):
 
 
 def pane_cwd(pane):
-    if backend() == "herdr":
+    if backend() in ("herdr", "orca"):
         return _HC_CWD.get(pane, "")
     return sh("tmux", "display-message", "-p", "-t", pane, "#{pane_current_path}").strip()
 
@@ -302,6 +356,10 @@ def chats(sts):
     """Los chats de los workspaces (bk-<proyecto>, bk-<proyecto>-2…): {sesión: (pane, nombre, wid)}.
     Con Herdr: las terminales con bk.kind=chat, por su nombre (<proyecto>, o <máquina>/<proyecto> si corre en otra)."""
     out = {}
+    if backend() == "orca":
+        for h, e in or_terms("chat"):
+            out.setdefault(e["win"], (h, e.get("name") or "", ""))
+        return out
     if backend() == "herdr":
         for addr, labels in hc_terms("chat"):
             m = addr.split("/", 1)[0] if "/" in addr else ""
@@ -337,6 +395,10 @@ def windows():
     """{ventana: pane del agente}. Si el agente está de visita en un workspace (alt+shift+N), su pane real.
     Con Herdr: las terminales con bk.kind=agent, por bk.win (<máquina>/<bk.win> si es de otra máquina)."""
     out = {}
+    if backend() == "orca":
+        for h, e in or_terms("agent"):
+            out.setdefault(e["win"], h)
+        return out
     if backend() == "herdr":
         for addr, labels in hc_terms("agent"):
             m = addr.split("/", 1)[0] if "/" in addr else ""
@@ -542,7 +604,7 @@ def gather(fetch_titles=True, look=True, chats_too=True):
         machine = pane_machine(pane)
         win = key.split("/", 1)[1] if machine and "/" in key else key
         target = f"{machine}/{win}" if machine else win
-        lab = _HC_LABELS.get(pane, {}) if backend() == "herdr" else {}
+        lab = _HC_LABELS.get(pane, {}) if backend() in ("herdr", "orca") else {}
         st = sts.get(pane, {})
         m = WIN_RE.match(win)
         kind, num = (m.group(1), m.group(2)) if m else ("", "")
@@ -583,7 +645,7 @@ def gather(fetch_titles=True, look=True, chats_too=True):
             machine = pane_machine(pane)
             ws = key.split("/", 1)[1] if machine and "/" in key else key
             target = f"chat:{machine}/{ws}" if machine else f"chat:{ws}"
-            lab = _HC_LABELS.get(pane, {}) if backend() == "herdr" else {}
+            lab = _HC_LABELS.get(pane, {}) if backend() in ("herdr", "orca") else {}
             st = sts.get(pane, {})
             state = st.get("state", "")
             why = ""

@@ -283,7 +283,11 @@ Todo pasa por la CLI de Orca (`orca`, `lib/orca.sh`).
   mismo workspace, y al lanzar se sacan las que Orca ya cerró. Si Orca no responde, bk lo dice, no lanza ni saca a
   nadie del registro. El «pane» de bk es el handle de la terminal
   (`term_…`): el hook de estado lo toma de `ORCA_TERMINAL_HANDLE`, así la sesión real reemplaza al pre-registro.
-- **`bk ls`** lista los agentes del registro que siguen vivos en Orca; **`bk go <agente>`** muestra su terminal
+- **`bk ls`** lista los agentes del registro que siguen vivos en Orca, con su estado (`working`, `waiting`, `done`…: el hook
+  `hooks/agent_state.sh` anota la sesión con el handle de la terminal, `ORCA_TERMINAL_HANDLE`, como pane; `-` si todavía no
+  hay sesión). `lib/agents.py` (`waiting`, `resolve`, `state`, el selector) lee el mismo registro y la pantalla de cada
+  terminal (`orca terminal read --screen`); con Orca sin responder no lista ninguno. `context_hook.py` manda a `bk handoff`
+  para seguir en un chat nuevo; **`bk go <agente>`** muestra su terminal
   (`orca terminal focus`), por su nombre o por una parte del nombre si es el único; **`bk stop <agente>`** cierra
   su terminal, cancela su tarea y limpia su estado. `bk stop` nunca cierra una terminal que no está en el registro.
 - **`bk open <proyecto|ruta>`** muestra el workspace de ese proyecto en Orca (`orca worktree activate`); sin

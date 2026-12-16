@@ -37,7 +37,7 @@ def bucket(tokens, U):
 
 
 def next_chat():
-    """Cómo seguir en un chat nuevo: con Herdr, alt+h (pide el resumen y abre el chat nuevo solo); con tmux, alt+n.
+    """Cómo seguir en un chat nuevo: con Herdr, alt+h (pide el resumen y abre el chat nuevo solo); con Orca, bk handoff; con tmux, alt+n.
     El backend como lo decide bin/bk: BK_BACKEND; si no, ~/.config/bk/backend."""
     b = os.environ.get("BK_BACKEND", "")
     if not b:
@@ -46,6 +46,8 @@ def next_chat():
                 b = f.read().strip()
         except OSError:
             b = ""
+    if b == "orca":   # sin teclas propias: el resumen lo pide bk handoff
+        return "en un chat nuevo con su resumen (bk handoff)"
     return "en un chat nuevo con su resumen (alt+h)" if b == "herdr" else "en un chat nuevo (alt+n)"
 
 

@@ -167,12 +167,16 @@ or_stop() {
   info "cerrada $win (el worktree, si había, queda: cleanup.sh lo limpia cuando el issue cierre)"
 }
 
-# or_ls: los agentes de bk en Orca (los del registro que siguen vivos)
+# or_ls: los agentes de bk en Orca (los del registro que siguen vivos), con su estado según el hook (pane_state de bin/bk:
+# working, waiting, done…; "-" si todavía no hay sesión)
 or_ls() {
-  local rows; rows=$(or_agents 2>/dev/null) || { or_mute; return 0; }
+  local rows line h st out=""; rows=$(or_agents 2>/dev/null) || { or_mute; return 0; }
   [ -n "$rows" ] || { echo "sin agentes en Orca"; return 0; }
-  { printf 'VENTANA\tTERMINAL\tPROYECTO\tROL\tREF\n'; printf '%s\n' "$rows" | awk -F'\t' -v OFS='\t' '{for (i = 1; i <= 5; i++) if ($i == "") $i = "-"; print}'; } \
-    | column -t -s $'\t'
+  while IFS= read -r line; do
+    h=$(cut -f2 <<<"$line"); st=$(pane_state "$h"); [ -n "$st" ] || st=-
+    out+="$(awk -F'\t' -v OFS='\t' -v s="$st" '{for (i = 1; i <= 5; i++) if ($i == "") $i = "-"; print $0, s}' <<<"$line")"$'\n'
+  done <<<"$rows"
+  { printf 'VENTANA\tTERMINAL\tPROYECTO\tROL\tREF\tESTADO\n'; printf '%s' "$out"; } | column -t -s $'\t'
 }
 
 # or_open [proyecto|ruta]: el workspace de ese proyecto en Orca. Sin argumento: los workspaces de Orca.
