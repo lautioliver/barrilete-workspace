@@ -16,9 +16,6 @@ __pycache__
 # Store local de aprendizaje del proyecto (ADR-007, scripts/agents/learning.py)
 .barrilete/learning/
 
-# Bitácora de agentes (scripts/agents/bitacora.py, #339): se genera, no se versiona
-.barrilete/bitacora.html
-
 # OpenCode local runtime artifacts (if any)
 .opencode/node_modules/
 .opencode/**/node_modules/

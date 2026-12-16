@@ -84,6 +84,23 @@ Reglas de la spec:
 
 > **Decisión a tomar:** ¿usamos los alias cortos (`feat/`, `fix/`) o los largos (`feature/`, `bugfix/`)? Recomendado: **cortos**, porque coinciden con los tipos de commit.
 
+### Worktrees
+
+Modelo objetivo, aceptado en ADR-008: rige cuando `prepare.sh`, `cleanup.sh` y `reviewer.md` lo adopten (#376–#378); hasta entonces siguen los worktrees de arriba (`<repo>-wt/<n>`, `<n>-<descripcion>`). Los agentes trabajan en worktrees dentro de `<repo>-wt/`, con nombres fijos (ADR-008, `decisions/kit/ADR-008-worktrees-per-epic-develop-and-test.md`):
+
+| Carpeta | Para | Se borra |
+|---|---|---|
+| `develop/` | Issues sueltas y hotfix, una a la vez; el PR va a la rama base (el hotfix, a `main`) | Nunca |
+| `<N>/` | La épica #N, sus sub-issues en serie | Al cerrar la épica |
+| `<N>-test/` | La suite completa de la épica #N | Al cerrar la épica |
+| `review-<pr>-<sufijo>/` | Revisar un PR | Al terminar la revisión (el revisor) |
+
+Lo demás en `<repo>-wt/` va a ser suelto y se va a limpiar. Lo descartable va en `$TMPDIR`.
+
+`prepare.sh` ya lo sigue (#376): `--worktree` crea o cambia de rama `develop/` (con `--hotfix`, rama `claude/hotfix/<n>-<descripcion>` desde `main`) y `<N>/`, `--test` crea `<N>-test/` desde `<N>/` y `--done` deja `develop/` con HEAD suelto sobre `origin/<base>`. Una rama que ya está en un `<repo>-wt/<n>` viejo se retoma ahí.
+
+`cleanup.sh` también lo sigue (#377): nunca borra `develop/`; borra `<N>/` y `<N>-test/` cuando cierra la épica #N, `review-<pr>-<sufijo>/` cuando cierra su PR y cualquier otro worktree registrado (suelto) salvo que su rama tenga un PR abierto. Nunca borra uno con cambios sin commitear, con commits que no están en origin (salvo que sean la cabeza de uno de sus PRs cerrados o mergeados) o con el candado de un agente vivo, lo vuelve a mirar justo antes de sacar cada uno, y lo que no es un worktree registrado solo lo lista.
+
 ---
 
 ## 2. Commits
