@@ -204,7 +204,7 @@ cmd_step() {
 }
 
 # ---------- historial ----------
-# Anota el tema si cambió (lo llaman bar-status y now, que el riel y bk song ui ya consultan seguido)
+# Anota el tema si cambió (lo llaman bar-status y now, que bk song ui ya consulta seguido)
 note_title() {
   local station="$1" title="$2" last=""
   [ -n "$title" ] || return 0
@@ -243,7 +243,7 @@ cmd_hist() {
   tail -n "$n" "$HIST" | awk -F'\t' '{ printf "\033[2m%s\033[0m  %s  \033[2m· %s\033[0m\n", $1, $3, $2 }'
 }
 
-# Para el riel y bk song ui: "estado<TAB>estación<TAB>tema" (estado: playing | paused | off)
+# Para bk song ui: "estado<TAB>estación<TAB>tema" (estado: playing | paused | off)
 cmd_bar_status() {
   if ! running; then
     # mpv murió solo (se cortó el stream): no dejar un socket viejo

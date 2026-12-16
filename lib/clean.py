@@ -3,10 +3,10 @@
 
 Restos:
   - procesos sin dueño: claude, codex o un lib/*.py de bk cuyo padre ya no existe (PPID 1). Quedan así
-    cuando se cerró la terminal o el pane sin que el proceso se enterara, y siguen ocupando memoria.
-  - estado de agentes (BK_STATE_DIR/*.json) de panes de tmux que ya no existen, y *.json.tmp viejos.
+    cuando se cerró la terminal sin que el proceso se enterara, y siguen ocupando memoria.
+  - estado de agentes (BK_STATE_DIR/*.json) de terminales de Orca que ya no existen, y *.json.tmp viejos.
 
-Nunca toca: tmux (el server se ve en ps como "tmux new-session …"), lo que tiene padre vivo (los chats de
+Nunca toca: lo que tiene padre vivo (los chats de
 otras terminales, los agentes), ghapp.py keep (se va solo) ni bk song (mpv). Sin --yes solo muestra.
 
   clean.py [--yes]
@@ -18,6 +18,9 @@ import signal
 import subprocess
 import sys
 import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import agents as AG   # noqa: E402  (las terminales vivas de Orca)
 
 WS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATE_DIR = os.environ.get("BK_STATE_DIR") or os.path.expanduser("~/.cache/sketchybar/agents")
@@ -41,13 +44,11 @@ def what(cmd):
     if not argv:
         return None
     name = os.path.basename(argv[0])
-    if name == "tmux" or "tmux" in name:
-        return None
     if name in ("claude", "codex"):
         if "--chrome-native-host" in argv:   # lo lanza Chrome, no bk
             return None
         return name
-    # python3 /…/lib/rail.py, …: un script de bk; el binario de python en macOS se llama Python
+    # python3 /…/lib/monitor.py, …: un script de bk; el binario de python en macOS se llama Python
     if re.match(r"(?i)python[\d.]*$", name):
         for a in argv[1:3]:
             if a.startswith(os.path.join(WS, "lib") + os.sep) and a.endswith(".py"):
@@ -75,18 +76,7 @@ def orphans(rows):
     return out
 
 
-def live_panes():
-    """Los panes vivos de tmux, o None si no se pudo preguntar (sin tmux no se borra estado)."""
-    try:
-        r = subprocess.run(["tmux", "list-panes", "-a", "-F", "#{pane_id}"], capture_output=True, text=True)
-    except OSError:
-        return None
-    if r.returncode != 0:
-        return None
-    return {l.strip() for l in r.stdout.splitlines() if l.strip()}
-
-
-def stale_state(panes):
+def stale_state():
     out = []
     try:
         names = sorted(os.listdir(STATE_DIR))
@@ -101,15 +91,14 @@ def stale_state(panes):
                     out.append((f, "escritura que no terminó"))
             except OSError:
                 pass
-        elif n.endswith(".json") and panes is not None:
+        elif n.endswith(".json"):
             try:
                 with open(f) as fh:
                     pane = (json.load(fh) or {}).get("pane") or ""
             except (OSError, ValueError, AttributeError):
                 continue
-            # solo los panes de tmux (%12): de una terminal de Herdr (t7) o de Orca (term_…) tmux no sabe nada
-            if pane.startswith("%") and pane not in panes:
-                out.append((f, f"pane {pane} cerrado"))
+            if AG.closed(pane):
+                out.append((f, f"terminal {pane} cerrada"))
     return out
 
 
@@ -156,8 +145,7 @@ def main(argv):
         return 2
     yes = bool(argv)
     procs_ = orphans(procs())
-    panes = live_panes()
-    state = stale_state(panes)
+    state = stale_state()
 
     if not procs_ and not state:
         print("nada para limpiar")
@@ -171,8 +159,8 @@ def main(argv):
         print(f"estado de agentes viejo ({len(state)}):")
         for f, why in state:
             print(f"  {os.path.basename(f)}  ({why})")
-    if panes is None:
-        print("(sin tmux: el estado de agentes de panes cerrados no se revisó)")
+    if AG.or_live() is None:
+        print("(Orca no responde: el estado de agentes de terminales cerradas no se revisó)")
     if not yes:
         print("Para limpiarlos: bk clean --yes")
         return 0

@@ -2,27 +2,27 @@
 """Resumen para seguir en un chat nuevo (handoff): siempre el mismo formato, en un archivo.
 
 Cuando un chat carga mucho contexto (el aviso rojo de context_hook.py) o se lo pedís a mano (bk handoff), el agente
-escribe ~/.local/state/bk/handoffs/<session_id>.md con la plantilla de abajo. `bk chat --desde <ws|sesión>` (o
-"Seguir desde ws N" en alt+n) abre un workspace nuevo con la misma cuenta y carpeta, le manda ese archivo como
-primer mensaje y lo borra.
+escribe ~/.local/state/bk/handoffs/<session_id>.md con la plantilla de abajo. `bk chat --desde <chat|sesión>` (o
+"Seguir desde" en bk new) abre un chat nuevo con la misma cuenta y carpeta, le manda ese archivo como primer
+mensaje y lo borra.
 
-Al lado del .md queda <session_id>.json con de dónde viene (workspace, número, carpeta, rama y cuenta). Lo escribe
-bk al pedir el resumen, no el agente: así `--desde 5` encuentra el archivo y la cuenta sin depender de lo que el
+Al lado del .md queda <session_id>.json con de dónde viene (chat, carpeta, rama y cuenta). Lo escribe
+bk al pedir el resumen, no el agente: así `--desde abra-2` encuentra el archivo y la cuenta sin depender de lo que el
 agente haya copiado. BK_HANDOFF_DIR cambia la carpeta (los tests).
 
 El .json anota también quién pidió el resumen (`via`): "persona" si fue con bk handoff, "aviso" si fue el aviso
 rojo. Cuando el agente guarda el .md, context_hook.py corre `bk handoff --listo <session_id>`: si lo pidió la
-persona, bk abre solo el chat nuevo; si fue el aviso, con Herdr sale un aviso que lo abre al hacerle clic.
+persona, bk abre solo el chat nuevo; si fue el aviso, queda listo hasta que alguien lo tome.
 
   handoff.py pedido [--sid S] [--pane P] [--cwd D]   el pedido al agente, con la plantilla (y deja el .json)
-  handoff.py find <ws|sesión|session_id>            "sid<TAB>carpeta<TAB>cuenta<TAB>sesión" del resumen listo
+  handoff.py find <chat|session_id>                 "sid<TAB>carpeta<TAB>cuenta<TAB>sesión" del resumen listo
   handoff.py take <session_id>                      imprime el resumen y lo borra (.md y .json)
   handoff.py brief <session_id>                     el título y el estado del resumen, en dos líneas (el nombre del chat nuevo)
-  handoff.py list                                   los resumenes listos: "sid<TAB>ws<TAB>sesión<TAB>nombre"
+  handoff.py list                                   los resumenes listos: "sid<TAB>chat<TAB>nombre"
   handoff.py listo <session_id>                     "via<TAB>de dónde" la primera vez que el resumen está escrito
   handoff.py dir                                    la carpeta de los resumenes
 
-La tira (sidebar.py) y bk s (sessions.py) marcan con ↪ el chat cuya sesión dejó un resumen listo.
+bk s (sessions.py) marca con ↪ el chat cuya sesión dejó un resumen listo.
 """
 import glob, json, os, subprocess, sys, time
 
@@ -51,9 +51,9 @@ def sh(*a):
 
 
 def origin(sid, pane=None, cwd=None):
-    """De dónde viene: lo que bk sabe de la sesión (tmux, git, cuenta), sin preguntarle al agente."""
-    pane = pane or os.environ.get("TMUX_PANE", "") or os.environ.get("HC_TERMINAL_ID", "") or os.environ.get("ORCA_TERMINAL_HANDLE", "")
-    session = ws = name = account = ""
+    """De dónde viene: lo que bk sabe de la sesión (su terminal, git, cuenta), sin preguntarle al agente."""
+    pane = pane or os.environ.get("ORCA_TERMINAL_HANDLE", "")
+    session = name = account = ""
     state_dir = os.environ.get("BK_AGENT_STATE_DIR", os.path.expanduser("~/.cache/sketchybar/agents"))
     try:
         with open(os.path.join(state_dir, os.path.basename(sid) + ".json")) as f:
@@ -62,16 +62,8 @@ def origin(sid, pane=None, cwd=None):
         agent = {}
     provider = agent.get("provider") or "claude"
     account = agent.get("account", "")
-    if pane.startswith("%"):
-        session = sh("tmux", "display-message", "-p", "-t", pane, "#{session_name}")
-        # La carpeta del chat (donde arrancó claude), no la del Bash del agente, que puede haber hecho cd
-        cwd = cwd or sh("tmux", "display-message", "-p", "-t", pane, "#{pane_current_path}")
-        if session.startswith("bk"):
-            ws = sh("tmux", "show-options", "-qv", "-t", f"={session}:", "@bk_id")
-            name = sh("tmux", "show-options", "-qv", "-t", f"={session}:", "@bk_name")
-        account = account or sh("tmux", "show-options", "-qv", "-t", f"={session}:", f"@bk_account_{provider}")
-    elif pane.startswith("term_"):
-        # Orca (bk backend orca): el pane es el handle de la terminal y el chat se conoce por el registro de bk
+    if pane:
+        # El pane es el handle de la terminal de Orca y el chat se conoce por el registro de bk
         # (~/.cache/bk/orca/terminals.json): su ventana, su nombre y su cuenta
         try:
             with open(os.environ.get("BK_ORCA_REG") or os.path.expanduser("~/.cache/bk/orca/terminals.json")) as f:
@@ -81,29 +73,16 @@ def origin(sid, pane=None, cwd=None):
         session, name = reg.get("win", ""), reg.get("name", "")
         account = reg.get("account", "") or account
         cwd = cwd or reg.get("dir", "")
-    elif pane:
-        # Herdr (bk backend herdr): el pane es la dirección de la terminal (t7) y el chat se conoce por sus
-        # etiquetas: bk.win es su nombre (lo que toma bk chat --desde) y no hay número de workspace
-        try:
-            g = json.loads(sh(os.environ.get("BK_HC") or "hc", "get", pane, "--json") or "{}")
-        except ValueError:
-            g = {}
-        labels = g.get("labels") or {}
-        session, name = labels.get("bk.win", ""), labels.get("bk.name", "")
-        account = labels.get("bk.account", "") or account   # la etiqueta manda; sin ella, la del hook de estado
-        # La carpeta del proceso de adelante (claude), no la de la shell de la terminal: si la terminal se abrió en
-        # otro proyecto y después se hizo cd, la de la shell es la del otro
-        cwd = cwd or (g.get("foreground") or {}).get("cwd") or g.get("cwd") or ""
     cwd = cwd or os.getcwd()
     account = account or os.environ.get(f"BK_ACCOUNT_{provider.upper()}", "") or "default"
     top = sh("git", "-C", cwd, "rev-parse", "--show-toplevel") or cwd
     branch = sh("git", "-C", cwd, "branch", "--show-current")
-    return {"sid": sid, "session": session, "ws": ws, "name": name, "cwd": top, "branch": branch,
+    return {"sid": sid, "session": session, "name": name, "cwd": top, "branch": branch,
             "account": account, "provider": provider, "ts": int(time.time())}
 
 
 def origin_line(o):
-    where = f"ws {o['ws']} ({o['session']})" if o.get("ws") else (o.get("session") or "fuera de un workspace")
+    where = o.get("session") or "fuera de un chat de bk"
     if o.get("name"):
         where += f" «{o['name']}»"
     branch = f"rama {o['branch']} en {o['cwd']}" if o.get("branch") else o["cwd"]
@@ -111,7 +90,7 @@ def origin_line(o):
 
 
 def template(o):
-    return f"""# Seguir desde {f"ws {o['ws']}" if o.get('ws') else o['sid'][:8]}: <en qué andabas, en pocas palabras>
+    return f"""# Seguir desde {o['sid'][:8]}: <en qué andabas, en pocas palabras>
 {origin_line(o)}
 
 ## Hecho
@@ -133,13 +112,13 @@ def template(o):
 
 def pedido(o):
     path = md_path(o["sid"]).replace(os.path.expanduser("~"), "~", 1)
-    desde = f"`bk chat --desde {o.get('ws') or o['sid']}`"
+    desde = f"`bk chat --desde {o['sid']}`"
     if o.get("via") == "persona":
         after = (f"Al guardarlo, bk abre solo el chat nuevo con este resumen: decile a la persona que siga ahí "
-                 f"(si no se abrió: {desde}, o «Seguir desde» en alt+n).")
+                 f"(si no se abrió: {desde}, o «Seguir desde» en bk new).")
     else:
-        after = (f"Después decile a la persona que siga con {desde} (o «Seguir desde» en alt+n, o con un clic en "
-                 f"el aviso de Herdr), que abre el chat nuevo con este resumen.")
+        after = (f"Después decile a la persona que siga con {desde} (o «Seguir desde» en bk new), "
+                 f"que abre el chat nuevo con este resumen.")
     return (f"Dejá el resumen para seguir en un chat nuevo: escribilo en {path} (con la herramienta de escritura de archivos o un comando de shell), con esta plantilla. "
             f"Las seis secciones siempre, en este orden; reemplazá lo que está entre <> y no cambies la línea "
             f"«De dónde». Viñetas cortas, como mucho {MAX_LINES} líneas: es el primer mensaje del chat nuevo, que no "
@@ -199,7 +178,7 @@ def ready():
 
 
 def ready_sids():
-    """Las sesiones de Claude que dejaron un resumen listo (la tira y bk s las marcan con ↪)."""
+    """Las sesiones de Claude que dejaron un resumen listo (bk s las marca con ↪)."""
     try:
         return {m["sid"] for _, m in ready()}
     except OSError:
@@ -208,10 +187,8 @@ def ready_sids():
 
 def find(q):
     q = q.strip().lstrip("#")
-    if q.startswith("ws"):
-        q = q[2:].strip()
     for _, m in ready():
-        if q and (q in (m.get("sid"), m.get("session"), str(m.get("ws") or "")) or (len(q) >= 8 and m["sid"].startswith(q))):
+        if q and (q in (m.get("sid"), m.get("session")) or (len(q) >= 8 and m["sid"].startswith(q))):
             return m
     return None
 
@@ -233,7 +210,7 @@ def listo(sid):
 
 def brief(sid, limit=70):
     """(título, estado) del resumen, para nombrar el chat nuevo antes de que diga nada: el título sale de la
-    primera línea («# Seguir desde ws 5: <título>») y el estado, del primer paso de «Falta». Lo que quedó como
+    primera línea («# Seguir desde <sesión>: <título>») y el estado, del primer paso de «Falta». Lo que quedó como
     <placeholder> de la plantilla no cuenta."""
     try:
         with open(md_path(sid)) as f:
@@ -303,7 +280,7 @@ def main(argv):
         m = listo(argv[1])
         if not m:
             sys.exit(1)
-        where = (f"ws {m['ws']}" if m.get("ws") else m.get("session") or m["sid"][:8]) + (f" «{m['name']}»" if m.get("name") else "")
+        where = (m.get("session") or m["sid"][:8]) + (f" «{m['name']}»" if m.get("name") else "")
         print("\t".join([m["via"], where]))
     elif cmd == "brief" and len(argv) > 1:
         print("\n".join(brief(argv[1])))
@@ -311,7 +288,7 @@ def main(argv):
         print(folder())
     elif cmd == "list":
         for _, m in ready():
-            print("\t".join([m["sid"], str(m.get("ws") or ""), m.get("session") or "", m.get("name") or ""]))
+            print("\t".join([m["sid"], m.get("session") or "", m.get("name") or ""]))
     else:
         sys.exit(__doc__)
 

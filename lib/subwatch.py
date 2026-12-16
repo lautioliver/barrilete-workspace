@@ -20,8 +20,9 @@ import time
 import tty
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-from sidebar import PROJECTS  # noqa: E402
 import gentle as G  # noqa: E402
+
+PROJECTS = os.path.expanduser("~/.claude/projects")
 
 R, DIM, BOLD = "\033[0m", "\033[2m", "\033[1m"
 ROSE, IRIS, AMBER, GREEN, RED = G.ROSE, G.IRIS, G.AMBER, G.GREEN, G.RED

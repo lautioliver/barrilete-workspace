@@ -1,40 +1,14 @@
 """Estilo compartido de las vistas de bk, a lo Gentle Shell 4.
 
 Un solo estilo de tarjeta: marco redondeado con título (neon, como Gentle Shell 3).
-Header y tema se eligen con bk customize (alt+,) y se guardan en ~/.config/bk/ui.json.
 Los colores siguen al tema de Ghostty que maneja `bk theme` (day = lavanda claro, night = violeta oscuro).
 """
 import json, os, re, subprocess, unicodedata
 
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
-UI_FILE = os.path.expanduser("~/.config/bk/ui.json")
 GHOSTTY = os.path.expanduser("~/Library/Application Support/com.mitchellh.ghostty/config.ghostty")
-DEFAULTS = {"rail": "right", "header": "top"}
-LAYOUT_FILE = os.path.join(os.path.dirname(os.path.realpath(__file__)), "layout.conf")
-
-
-def layout():
-    """Las proporciones de lib/layout.conf (NOMBRE=número; bin/bk lo carga con `source`): SIDE_W, RAIL_PCT, RAIL_MIN…"""
-    out = {}
-    with open(LAYOUT_FILE, encoding="utf-8") as f:
-        for l in f:
-            m = re.match(r"([A-Z_]+)=(\d+)", l)
-            if m:
-                out[m.group(1)] = int(m.group(2))
-    return out
-
-
-LAYOUT = layout()
-SIDE_W, RAIL_PCT, RAIL_MIN = LAYOUT["SIDE_W"], LAYOUT["RAIL_PCT"], LAYOUT["RAIL_MIN"]
 # Margen horizontal de una tarjeta: │ y un espacio a cada lado
 CARD_PAD = 4
-
-
-def ui():
-    try:
-        return {**DEFAULTS, **json.load(open(UI_FILE))}
-    except (OSError, ValueError, TypeError):   # TypeError: un ui.json que no es un objeto
-        return dict(DEFAULTS)
 
 
 def save_json(path, data, **kw):
@@ -49,10 +23,6 @@ def save_json(path, data, **kw):
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
-
-
-def save_ui(conf):
-    save_json(UI_FILE, conf, indent=1)
 
 
 def is_day():
@@ -84,16 +54,6 @@ NIGHT = {"rose": "F095C8", "petal": "D7A0B8", "iris": "A99CF5", "amber": "E6B450
 DAY = {"rose": "8E4F75", "petal": "7A6070", "iris": "5A5596", "amber": "76601E", "green": "3D6A4C",
        "red": "9C3F58", "text": "2E2A36", "muted": "6F6880", "frame": "BDB4CC", "tint": "EEEBF2"}
 P = DAY if is_day() else NIGHT
-# Color fijo de cada número de workspace (@bk_id), en xterm-256: lo usan la tira (curses) y el header
-# (tmux "colourN"). De noche pasteles; de día más oscuros, que se lean sobre el fondo claro.
-# Nueve: del 1 al 9 (los de alt+N) todos distintos; desde el 10 se repiten (el 10 como el 1).
-ID_NIGHT = [210, 222, 150, 117, 183, 218, 116, 216, 105]
-ID_DAY = [160, 130, 28, 25, 91, 162, 30, 94, 62]
-
-
-def id_colour(n, day=None):
-    pal = ID_DAY if (is_day() if day is None else day) else ID_NIGHT
-    return pal[(int(n) - 1) % len(pal)] if str(n).isdigit() and int(n) > 0 else None
 ROSE, PETAL, IRIS, AMBER = fg(P["rose"]), fg(P["petal"]), fg(P["iris"]), fg(P["amber"])
 GREEN, RED, TEXT, MUTED, FRAME = fg(P["green"]), fg(P["red"]), fg(P["text"]), fg(P["muted"]), fg(P["frame"])
 
@@ -130,17 +90,11 @@ def ramp(n, lo="tint", hi="rose", pal=None):
 CURSES_NAMES = ("rose", "petal", "iris", "amber", "green", "red", "text", "muted")
 
 
-# Contexto alto de una sesión (▪ en la tira), en xterm-256: ámbar y rojo más fuertes que los de la paleta
-CTX_NIGHT = {"warn": 214, "high": 203}
-CTX_DAY = {"warn": 136, "high": 160}
-
-
-def curses_attrs(base=20, shades=0, ids=False):
+def curses_attrs(base=20, shades=0):
     """Inicia pares de curses con la paleta del tema y devuelve {nombre: atributo}.
 
     Las vistas curses piden los colores acá en vez de tener sus números 256: así siguen el tema
-    día/noche igual que el riel. Con `shades`, suma "shade0".."shadeN" (tint → rose, para mapas de calor).
-    Con `ids`, suma "id0".."id8" (el color de cada número de workspace) y "warn"/"high" (contexto alto).
+    día/noche. Con `shades`, suma "shade0".."shadeN" (tint → rose, para mapas de calor).
     """
     import curses
     out, n = {}, base
@@ -148,13 +102,6 @@ def curses_attrs(base=20, shades=0, ids=False):
         curses.init_pair(n, to256(P[name]), -1)
         out[name] = curses.color_pair(n)
         n += 1
-    if ids:
-        day = P is DAY
-        extra = [(f"id{i}", c) for i, c in enumerate(ID_DAY if day else ID_NIGHT)]
-        for name, c in extra + list((CTX_DAY if day else CTX_NIGHT).items()):
-            curses.init_pair(n, c, -1)
-            out[name] = curses.color_pair(n)
-            n += 1
     for i, h in enumerate(ramp(shades)):
         curses.init_pair(n, to256(h), -1)
         out[f"shade{i}"] = curses.color_pair(n)
@@ -163,10 +110,10 @@ def curses_attrs(base=20, shades=0, ids=False):
 
 
 
-# Estados de un agente o chat: una sola tabla para la tira, el riel, el monitor y los overlays.
+# Estados de un agente o chat: una sola tabla para el monitor y los selectores.
 # glifo, texto y nombre de color de la paleta. Cada estado tiene su propio glifo: no se distinguen solo por color.
 STATES = {
-    "working":    ("●", "trabajando", "iris"),     # la tira y el riel lo animan con un spinner
+    "working":    ("●", "trabajando", "iris"),
     "background": ("◐", "en 2º plano", "iris"),
     "waiting":    ("!", "te espera", "red"),
     "permission": ("!", "pide permiso", "red"),

@@ -24,6 +24,7 @@ Salida de land: 0 entró · 3 espera a otra rama · 4 choque en el rebase (resol
 import fcntl
 import json
 import os
+import shlex
 import subprocess
 import sys
 import time
@@ -38,7 +39,7 @@ def context_hint():
     """Después de entrar a main, si el chat que corrió bk land ya carga mucho contexto: sugerir cortar. Cada
     llamada vuelve a leer todo el contexto, así que lo próximo sale más barato en una sesión nueva. Nunca
     frena ni rompe el land: ante cualquier duda, no dice nada."""
-    pane = os.environ.get("TMUX_PANE", "")
+    pane = os.environ.get("ORCA_TERMINAL_HANDLE", "")
     if not pane:
         return ""
     try:
@@ -56,7 +57,7 @@ def context_hint():
     if not U.ctx_level(tokens):
         return ""
     return (f"este chat lleva {U.human_ctx(tokens)} de contexto y cada llamada lo vuelve a leer: para lo próximo, "
-            "/clear o un chat nuevo (alt+n)")
+            "/clear o un chat nuevo (bk chat)")
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 STATE = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
@@ -213,7 +214,7 @@ def land(args):
     announced = set()
     while True:
         with Store(main) as st:
-            st.claim(branch, wt, files, os.environ.get("TMUX_PANE", ""))
+            st.claim(branch, wt, files, os.environ.get("ORCA_TERMINAL_HANDLE", ""))
             ahead = [] if force else st.ahead_of(branch, files)
         if not ahead:
             break
@@ -250,13 +251,13 @@ def land(args):
         sha = out("rev-parse", "--short", MAIN_BRANCH, cwd=main)
         with Store(main) as st:
             st.data.pop(branch, None)
-        try:   # la limpieza sola (lib/branches.py) borra el worktree y la rama cuando nadie trabaja ahí
+        try:   # así lib/branches.py sabe que entró y deja borrarla
             import branches as BR
             BR.note_landed(main, branch, out("rev-parse", branch, cwd=main))
         except Exception:
             pass
-        say(f"{branch} entró a main ({sha}). bk borra el worktree y la rama solos cuando cierres lo que corre"
-            " ahí (o ya: ctrl+x en alt+b)")
+        say(f"{branch} entró a main ({sha}). Para borrar el worktree y la rama, cuando cierres lo que corre ahí:"
+            f" python3 {os.path.join(HERE, 'branches.py')} rm {shlex.quote(main)} {shlex.quote(branch)}")
         hint = context_hint()
         if hint:
             say(hint)
@@ -297,7 +298,7 @@ def claim_cmd(args):
     main, wt, branch = info
     files = [rel(main, wt, os.path.abspath(f)) or f for f in args]
     with Store(main) as st:
-        st.claim(branch, wt, files, os.environ.get("TMUX_PANE", ""))
+        st.claim(branch, wt, files, os.environ.get("ORCA_TERMINAL_HANDLE", ""))
         ahead = st.ahead_of(branch, files)
     for b, shared in ahead:
         print(f"{b} también modifica {', '.join(shared)} y empezó antes: entra primero")
@@ -350,7 +351,7 @@ def hook():
     if not f:
         return 0
     with Store(main) as st:
-        st.claim(branch, wt, [f], os.environ.get("TMUX_PANE", ""))
+        st.claim(branch, wt, [f], os.environ.get("ORCA_TERMINAL_HANDLE", ""))
         ahead = [(b, s) for b, s in st.ahead_of(branch, [f]) if f in s]
     if ahead:
         who = ", ".join(b for b, _ in ahead)

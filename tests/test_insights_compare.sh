@@ -19,8 +19,7 @@ cleanup() { rm -rf "$TMP"; }
 tap_begin "tests/test_insights_compare.sh"
 tap_at_exit cleanup
 
-unset TMUX TMUX_PANE BK_ACCOUNT BK_BACKEND BK_TASK_DIR CODEX_HOME
-export BK_BACKEND=tmux   # su backend, no el de por defecto (lib/checks.sh corre con BK_TEST_STRICT=1, #150)
+unset BK_ACCOUNT BK_TASK_DIR CODEX_HOME
 export PYTHONPYCACHEPREFIX="$TMP/pycache" TZ=America/Argentina/Buenos_Aires ROOT TMP
 INS="$ROOT/lib/insights.py"
 NOTICE="Correlación, no causalidad: que dos períodos difieran no prueba que el cambio marcado lo causó. Este informe no saca conclusiones."

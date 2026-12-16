@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""La épica de un chat, su avance y sus sub-issues, para la sección ÉPICAS de la barra y su popup (herdr/mods/agentes).
+"""La épica de un chat, su avance y sus sub-issues, para el panel Épicas de Orca (orca/plugins/bk-epicas).
 
-  herdr_epica.py <carpeta> [rama] [texto] [terminal]        (bk _epica …)
-  herdr_epica.py --json '[[carpeta, rama, texto, terminal, sesión], …]'   (varios chats: una lista de respuestas, en orden)
+  epica.py <carpeta> [rama] [texto] [terminal]        (bk _epica …)
+  epica.py --json '[[carpeta, rama, texto, terminal, sesión], …]'   (varios chats: una lista de respuestas, en orden)
 
-`sesión` (opcional) es el id de la conversación de Claude del chat, cuando no hay una terminal de Herdr que lo diga (el
+`sesión` (opcional) es el id de la conversación de Claude del chat, cuando la terminal no lo dice (el
 panel Épicas de Orca lo saca de agents.list); `texto` puede ser `#N`, el issue vinculado del workspace de Orca.
 
 El issue del chat sale, en este orden:

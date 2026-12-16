@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # #72: los agentes que lanza bk escriben lo descartable en una carpeta propia (TMPDIR de su sesión) y
 # `bk sueltos` avisa de lo que quedó fuera de lugar, sin borrar ni mover nada.
-# Aislado: HOME, la carpeta de descartables y ~/Documents/Codex en una carpeta temporal; tmux falso que anota lo
+# Aislado: HOME, la carpeta de descartables y ~/Documents/Codex en una carpeta temporal; Orca falso que anota lo
 # que le piden. La carpeta es corta a propósito (un socket de Unix no pasa de ~104 bytes de ruta).
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
@@ -11,22 +11,13 @@ tap_begin "tests/test_sueltos.sh"
 TMP=$(cd "$(mktemp -d /tmp/bkt.XXXXXX)" && pwd -P)
 # shellcheck disable=SC2016  # se expande al salir
 tap_at_exit 'rm -rf "$TMP"'
-unset TMUX TMUX_PANE BK_BACKEND BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_TASK_DIR BK_PROJECT BK_TMP_ROOT TMPDIR
-export BK_BACKEND=tmux   # su backend, no el de por defecto (lib/checks.sh corre con BK_TEST_STRICT=1, #150)
-export HOME="$TMP/h" XDG_STATE_HOME="$TMP/state" BK_FORCE=1 BK_BOT=0 BK_NO_WARM=1 LOG="$TMP/log" LOCK_SAYS=released
-export LAYOUT_LOCK="$HOME/.cache/bk/locks/bk-layout-bkzz.lock" BK_CODEX_DIR="$TMP/codex"
+unset BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_TASK_DIR BK_PROJECT BK_TMP_ROOT TMPDIR
+export HOME="$TMP/h" XDG_STATE_HOME="$TMP/state" BK_FORCE=1 BK_BOT=0 BK_NO_WARM=1 LOCK_SAYS=released
+export BK_CODEX_DIR="$TMP/codex"
 mkdir -p "$HOME" "$TMP/fake" "$BK_CODEX_DIR/2026-11-29"
-cat >"$TMP/fake/tmux" <<'SH'
-#!/bin/sh
-echo "$*" >> "$LOG"
-case "$1" in
-  has-session) exit 1 ;;
-  new-session|new-window) echo "%1" ;;
-  display-message) [ -d "$LAYOUT_LOCK" ] && echo locked >> "$LOG.lock" ;;
-esac
-exit 0
-SH
-chmod +x "$TMP/fake/tmux"
+# shellcheck source=/dev/null
+. "$HERE/orca_fake.sh"; orca_fake "$TMP/fake"
+ORL="$OR_FAKE/log"
 # gh falso que siempre falla: bk sueltos mira GitHub para los worktrees (#80) y la prueba nunca sale a la red
 printf '#!/bin/sh\nexit 4\n' >"$TMP/fake/gh"; chmod +x "$TMP/fake/gh"
 bk() { PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" "$@"; }
@@ -47,8 +38,8 @@ chmod +x "$REPO/.claude/skills/implement-issue/prepare.sh" "$REPO/scripts/agents
 git -C "$REPO" add -A; git -C "$REPO" -c user.email=t@t -c user.name=t commit -q -m init
 
 # --- TMPDIR de cada agente ---
-: >"$LOG"; (cd "$REPO" && bk run 7 --role implementer >/dev/null 2>&1) || true
-T1=$(grep -o 'TMPDIR=[^ ]*' "$LOG" | head -1 | cut -d= -f2- || true)
+: >"$ORL"; (cd "$REPO" && bk run 7 --role implementer >/dev/null 2>&1) || true
+T1=$(grep -o 'TMPDIR=[^ ]*' "$ORL" | head -1 | tr -d "'" | cut -d= -f2- || true)
 ROOT_TMP="$HOME/.cache/bk/tmp"
 case "$T1" in "$ROOT_TMP"/?*) rc=0 ;; *) rc=1 ;; esac
 tap_check "$rc" "bk run: el agente arranca con TMPDIR dentro de la carpeta de descartables" "$T1"
@@ -58,8 +49,8 @@ tap_check "$c" "bk run: la subcarpeta de la sesión existe al lanzar"
 modo=$([ -n "$T1" ] && stat -f %Lp "$T1" 2>/dev/null || true)
 c=0; [ "$modo" = 700 ] || c=1
 tap_check "$c" "bk run: la subcarpeta es solo del usuario (700)" "$modo"
-rm -rf "$XDG_STATE_HOME"; : >"$LOG"; (cd "$REPO" && bk run 7 --role implementer >/dev/null 2>&1) || true
-T2=$(grep -o 'TMPDIR=[^ ]*' "$LOG" | head -1 | cut -d= -f2- || true)
+rm -rf "$XDG_STATE_HOME" "$OR_FAKE/state.json"; : >"$ORL"; (cd "$REPO" && bk run 7 --role implementer >/dev/null 2>&1) || true
+T2=$(grep -o 'TMPDIR=[^ ]*' "$ORL" | head -1 | tr -d "'" | cut -d= -f2- || true)
 distinta=no; [ -n "$T2" ] && [ "$T1" != "$T2" ] && distinta=sí
 c=0; [ "$distinta" = sí ] || c=1
 tap_check "$c" "bk run: cada sesión tiene su propia subcarpeta" "$T1 vs $T2"
@@ -83,11 +74,11 @@ fi
 
 # Si la ruta no deja margen para un socket, no se cambia TMPDIR (y se dice)
 LARGO="$TMP/$(printf 'x%.0s' $(seq 90))"
-rm -rf "$XDG_STATE_HOME"; : >"$LOG"
+rm -rf "$XDG_STATE_HOME" "$OR_FAKE/state.json"; : >"$ORL"
 raw=$(trap - ERR; cd "$REPO" && BK_TMP_ROOT="$LARGO" bk run 7 --role implementer 2>&1) || true; out=$(strip <<<"$raw")
-c=0; [ "$(grep -c 'TMPDIR=' "$LOG")" = 0 ] || c=1
+c=0; [ "$(grep -c 'TMPDIR=' "$ORL")" = 0 ] || c=1
 tap_check "$c" "bk run con una ruta demasiado larga: no cambia TMPDIR"
-c=0; [ "$(grep -c '^new-session' "$LOG")" = 1 ] || c=1
+c=0; [ "$(orca_creates)" = 1 ] || c=1
 tap_check "$c" "bk run con una ruta demasiado larga: lanza al agente igual"
 c=0; [ "$(grep -c 'TMPDIR' <<<"$out")" -ge 1 ] || c=1
 tap_check "$c" "bk run con una ruta demasiado larga: lo dice"
@@ -95,7 +86,7 @@ c=0; [ ! -e "$LARGO" ] || c=1
 tap_check "$c" "bk run con una ruta demasiado larga: no crea la carpeta"
 
 # Un lanzamiento que no sigue (ya hay una tarea activa) no deja una subcarpeta vacía
-rm -rf "$HOME/.cache/bk/tmp" "$XDG_STATE_HOME"; (cd "$REPO" && bk run 7 --role implementer >/dev/null 2>&1) || true
+rm -rf "$HOME/.cache/bk/tmp" "$XDG_STATE_HOME" "$OR_FAKE/state.json"; (cd "$REPO" && bk run 7 --role implementer >/dev/null 2>&1) || true
 antes_n=$(ls "$HOME/.cache/bk/tmp" 2>/dev/null | wc -l | tr -d ' ')
 rc=0; (cd "$REPO" && bk run 7 --role implementer >/dev/null 2>&1) || rc=$?
 despues_n=$(ls "$HOME/.cache/bk/tmp" 2>/dev/null | wc -l | tr -d ' ')
@@ -109,12 +100,6 @@ rm -rf "$HOME/.cache/bk/tmp" "$XDG_STATE_HOME"
 (cd "$REPO" && bk --dry-run run 7 --role implementer >/dev/null 2>&1) || true
 c=0; [ ! -e "$HOME/.cache/bk/tmp" ] || c=1
 tap_check "$c" "bk --dry-run run: no crea la carpeta de descartables"
-
-# El lock del layout no sigue al TMPDIR del agente (si no, dos agentes ya no se excluyen)
-mkdir -p "$TMP/otro"; : >"$LOG"; rm -f "$LOG.lock"
-TMPDIR="$TMP/otro" bk _layout bkzz >/dev/null 2>&1 || true
-c=0; [ -f "$LOG.lock" ] || c=1
-tap_check "$c" "bk _layout: el lock está en ~/.cache/bk/locks aunque TMPDIR sea otro"
 
 # --- bk sueltos ---
 R2="$TMP/p2"; W2="$TMP/p2-wt"

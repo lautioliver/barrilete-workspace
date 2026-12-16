@@ -1,10 +1,10 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2016  # los filtros de jq van entre comillas simples: sus $h, $k… son de jq, no de bash
-# bk sobre Orca en vez de tmux o Herdr (lo carga bin/bk; se elige con `bk backend orca`, épica #149).
+# Los chats y los agentes de bk en la app Orca (lo carga bin/bk).
 # Cada agente es una terminal de Orca en el workspace de su worktree (<repo>-wt/N), vinculado a su issue y colgado
 # del workspace principal; así se ve en la barra de Orca y el panel Épicas lo reconoce. Todo pasa por la CLI de Orca
 # (`orca terminal create|list|read|send|close|focus`, `orca worktree set|activate`), con --json.
-# Orca no deja etiquetar terminales: lo que en Herdr eran etiquetas bk.* vive en un registro propio,
+# Orca no deja etiquetar terminales: lo que bk sabe de cada una vive en un registro propio,
 # ~/.cache/bk/orca/terminals.json: {"<handle>": {kind, win, project, role, ref, account, dir, ts}}. El "pane" de bk
 # es el handle de la terminal (term_…), el mismo que Orca pone en ORCA_TERMINAL_HANDLE.
 # Si Orca no responde, las consultas lo dicen y fallan: no es lo mismo que no tener agentes.
@@ -14,7 +14,7 @@ OR_REG="${BK_ORCA_REG:-$HOME/.cache/bk/orca/terminals.json}"
 or_cli() { "$OR_BIN" "$@"; }
 
 need_orca() {
-  command -v "$OR_BIN" >/dev/null || die "falta orca, la CLI de Orca (abrí Orca, o volvé a tmux: bk backend tmux)"
+  command -v "$OR_BIN" >/dev/null || die "falta orca, la CLI de Orca (abrí Orca)"
 }
 
 # or_live: las terminales vivas de Orca, {handle: carpeta de su workspace} (un objeto de JSON). Falla, sin imprimir nada,
@@ -111,7 +111,7 @@ or_fallback_wt() { or_cli worktree list --json 2>/dev/null | jq -r '.result.work
 or_launch() {
   local win="$1" dir="$2" full="$3" kv envv=() cmd out h="" wt tries; shift 3
   for kv in "$@"; do [ "$kv" = -e ] || envv+=("$(sq "$kv")"); done
-  cmd="cd $(sq "$dir") && env BK_BACKEND=orca ${envv[*]+"${envv[*]}"} bash -c $(sq "$full")"
+  cmd="cd $(sq "$dir") && env ${envv[*]+"${envv[*]}"} bash -c $(sq "$full")"
   # OR_ANCHOR: el workspace de respaldo, si la carpeta no es de ningún workspace (chat suelto)
   if [ -n "${OR_ANCHOR:-}" ]; then tries=("$OR_ANCHOR")
   else tries=("$dir"); [ "$(project_top "$dir")" = "$dir" ] || tries+=("$(project_top "$dir")"); fi
@@ -196,7 +196,7 @@ or_open() {
 }
 
 # or_screen <handle>: lo que muestra su pantalla, con las filas cortadas al ancho de la terminal (tailRows[i].wrapped) unidas
-# a la anterior, como tmux con -J (igual que _or_unwrap de lib/agents.py): un pie de menú partido en dos filas se sigue
+# a la anterior (igual que _or_unwrap de lib/agents.py): un pie de menú partido en dos filas se sigue
 # reconociendo (open_menu de bk say). Falla, sin imprimir nada, si no se pudo leer bien: Orca no responde, la pantalla no
 # es una lista de filas, o tail y tailRows no tienen el mismo largo (no se pueden unir). Una pantalla en blanco es legible.
 # or_type <handle> <texto>: escribirlo y Enter.

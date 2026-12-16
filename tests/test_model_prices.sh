@@ -11,8 +11,7 @@ tap_begin "tests/test_model_prices.sh"
 tap_at_exit cleanup
 check_eq() { local r=0; [ "$1" = "$2" ] || r=1; tap_check "$r" "$3" "got '$1', want '$2'"; }   # el id es el tercero, literal
 
-unset TMUX TMUX_PANE BK_ACCOUNT BK_BACKEND BK_TASK_DIR
-export BK_BACKEND=tmux   # su backend, no el de por defecto (lib/checks.sh corre con BK_TEST_STRICT=1, #150)
+unset BK_ACCOUNT BK_TASK_DIR
 export PYTHONPYCACHEPREFIX="$TMP/pycache" ROOT
 export HOME="$TMP/home" XDG_STATE_HOME="$TMP/state"
 mkdir -p "$HOME" "$XDG_STATE_HOME"
@@ -166,27 +165,20 @@ open(base + "/s.jsonl", "w").write(json.dumps({"type": "assistant", "timestamp":
 import subprocess
 subprocess.run([sys.executable, os.path.join(os.environ["ROOT"], "lib", "insights.py"), "ingest"], capture_output=True)   # el pie lee del store (#129)
 try:
-    import herdr_side
-    r = herdr_side.usage("nd")
-    print(r["here_tokens"], r["here_cost"])
+    import usage
+    r = usage.summarize_store()["by_project"]["nd"]
+    print(r["tokens"], r["cost"])
 except Exception as e:
     print("err:", type(e).__name__)
 PY
 tap_run out 0 python3 "$TMP/side.py"
-r=0; [ "$out" = "10 None" ] || r=1; tap_check "$r" "sin tarifa: herdr_side.usage manda el costo del proyecto como null (N/D), no 0" "got '$out', want '10 None'"
+r=0; [ "$out" = "10 None" ] || r=1; tap_check "$r" "sin tarifa: el costo de un proyecto es null (N/D), no 0" "got '$out', want '10 None'"
 
-# ---- 5c. N/D, nunca $0.00: el hub, bk stats y los mods de Herdr ----
+# ---- 5c. N/D, nunca $0.00: bk stats ----
 tap_run out 0 python3 "$TMP/p.py" statsnd
 r=0; [ "$out" = "None None None None" ] || r=1; tap_check "$r" "N/D: bk stats, un día y un proyecto solo con modelos sin tarifa son None" "got '$out', want 'None None None None'"
 tap_run out 0 python3 "$TMP/p.py" statsmix
 r=0; [ "$out" = "4.00 4.00 4.00" ] || r=1; tap_check "$r" "N/D: bk stats, un día con un modelo con tarifa suma lo que la tiene" "got '$out', want '4.00 4.00 4.00'"
-tap_run out 0 python3 -c 'import re,sys;t=open(sys.argv[1]).read();print(sum(1 for m in re.finditer(r"toFixed\(2\)", t)))' "$ROOT/herdr/mods/lado/main.js"
-tap_run want 0 python3 -c 'import sys;t=open(sys.argv[1]).read();print(t.count("N/D"))' "$ROOT/herdr/mods/lado/main.js"
-case "$want" in 0) r=1 ;; *) r=0 ;; esac
-tap_check "$r" "N/D: el mod lado muestra N/D cuando el costo es null" "N/D en lado/main.js: $want"
-tap_run want 0 python3 -c 'import sys;t=open(sys.argv[1]).read();print(t.count("N/D"))' "$ROOT/herdr/mods/hub/stats.js"
-case "$want" in 0) r=1 ;; *) r=0 ;; esac
-tap_check "$r" "N/D: el hub (stats.js) muestra N/D cuando el costo es null" "N/D en hub/stats.js: $want"
 
 # ---- 6. la etiqueta es siempre «≈ API» ----
 tap_run out 0 python3 "$ROOT/lib/usage.py"
@@ -194,7 +186,7 @@ case "$out" in *"≈ API"*) r=0 ;; *) r=1 ;; esac
 tap_check "$r" "etiqueta: bk tokens dice «≈ API»" "got '$out'"
 tap_run n 0 python3 -c 'import glob,sys;print(sum(open(f).read().count("≈API") for f in glob.glob(sys.argv[1] + "/lib/*.py")))' "$ROOT"
 check_eq "$n" "0" "etiqueta: ningún lib/*.py escribe «≈API» sin el espacio"
-tap_run n 0 python3 -c 'import glob,sys;print(sum(open(f).read().count("equivalente en API") for f in glob.glob(sys.argv[1] + "/herdr/mods/*/*.js") + glob.glob(sys.argv[1] + "/lib/*.py")))' "$ROOT"
-r=0; [ "$n" = "0" ] || r=1; tap_check "$r" "etiqueta: ni los mods de herdr/ ni lib/ dicen «costo equivalente en API» en vez de «≈ API»" "got '$n', want '0'"
+tap_run n 0 python3 -c 'import glob,sys;print(sum(open(f).read().count("equivalente en API") for f in glob.glob(sys.argv[1] + "/lib/*.py")))' "$ROOT"
+r=0; [ "$n" = "0" ] || r=1; tap_check "$r" "etiqueta: ningún lib/*.py dice «costo equivalente en API» en vez de «≈ API»" "got '$n', want '0'"
 
 tap_done

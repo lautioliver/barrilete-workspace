@@ -1,7 +1,7 @@
 # Perfiles de modelos: un juego de provider/modelo por rol, para cambiar todos de una vez.
-# Se elige con `bk profile <nombre>` o desde alt+k («Perfil: …»); el elegido vale para todos los proyectos.
+# Se elige con `bk profile <nombre>`; el elegido vale para todos los proyectos.
 #
-# Este archivo trae los de fábrica. Al editar un perfil (bk profile set, bk profile new, el panel de alt+k)
+# Este archivo trae los de fábrica. Al editar un perfil (bk profile set, bk profile new)
 # bk copia este archivo a ~/.config/bk/profiles.yml y desde ahí lee y escribe: tus cambios no tocan el repo.
 #
 # Formato:

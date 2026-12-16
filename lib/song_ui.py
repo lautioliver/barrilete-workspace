@@ -58,7 +58,7 @@ def use_palette(name):
 
 def terminal_background(fd, out):
     """Le pregunta a la terminal su color de fondo (OSC 11). "light", "dark" o None si no contesta.
-    BK_SONG_THEME=light|dark lo fuerza (p. ej. si tmux no pasa la pregunta)."""
+    BK_SONG_THEME=light|dark lo fuerza (p. ej. si la terminal no contesta la pregunta)."""
     forced = os.environ.get("BK_SONG_THEME", "")
     if forced in PALETTES:
         return forced
@@ -256,7 +256,7 @@ def main():
     signal.signal(signal.SIGTERM, on_term)
     signal.signal(signal.SIGHUP, on_term)
     tty.setcbreak(fd)
-    # Sin respuesta (terminal vieja o tmux sin passthrough): claro, que es el tema de Ghostty en este setup
+    # Sin respuesta (una terminal que no contesta): claro, que es el tema de Ghostty en este setup
     use_palette(terminal_background(fd, out) or "light")
     out.write("\033[?1049h\033[?25l")
     try:

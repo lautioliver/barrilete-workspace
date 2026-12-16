@@ -6,7 +6,7 @@
   --accent: var(--orca-primary, #8ab4f8);
   --bad: var(--orca-destructive, #e06c75);
   --r: var(--orca-radius, 6px);
-  /* Orca no trae colores de estado (su primary es casi blanco): los de los temas de bk en Herdr (bk-neon, bk-dia). */
+  /* Orca no trae colores de estado (su primary es casi blanco): los de los temas de bk (bk-neon, bk-dia). */
   --done: #8ccb8a;
   --work: #c49bff;
   --wait: #e6b450;

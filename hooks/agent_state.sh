@@ -1,5 +1,5 @@
 #!/bin/bash
-# Hook de Claude Code -> estado de los agentes (lo leen bk ls, la tira, el riel, bk monitor y Herdr).
+# Hook de Claude Code -> estado de los agentes (lo leen bk ls, bk s y bk monitor).
 # Lee el JSON del hook por stdin y actualiza ~/.cache/sketchybar/agents/<session>.json.
 # Nunca bloquea ni imprime nada (no altera a Claude).
 # La carpeta conserva el nombre de cuando el estado era de la barra de Sketchybar (ya no hay barra): las sesiones
@@ -12,16 +12,15 @@
 #   ref    issue/PR (#N): de /implement-issue N, /review-pr N, $BARRILETE_ISSUE o la rama
 #   role   planner | implementer | reviewer | orchestrator, o $BARRILETE_ROLE
 #   model  $BARRILETE_MODEL, o el último modelo que respondió (transcript)
-#   pane   $TMUX_PANE si la sesión corre dentro de tmux; en Herdr, la dirección de la terminal ($HC_TERMINAL_ID)
+#   pane   la terminal de Orca donde corre la sesión ($ORCA_TERMINAL_HANDLE)
 
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 DIR="$HOME/.cache/sketchybar/agents"
 mkdir -p "$DIR" 2>/dev/null || exit 0
 
 INPUT=$(cat)
-# Dónde corre la sesión: el pane de tmux (%12), la terminal de Herdr (t7, bk backend herdr) o la de Orca (term_…,
-# bk backend orca: ORCA_TERMINAL_HANDLE, el handle que anota bk run). bk lo usa igual.
-PANE="${TMUX_PANE:-${HC_TERMINAL_ID:-${ORCA_TERMINAL_HANDLE:-}}}"
+# Dónde corre la sesión: la terminal de Orca (term_…, el handle que anota bk run)
+PANE="${ORCA_TERMINAL_HANDLE:-}"
 # Todos los campos con placeholder "-": con IFS=tab, bash colapsa campos vacíos.
 IFS=$'\t' read -r SID EVENT CWD TOOL NTYPE PCMD PARG PLANNER TRANSCRIPT < <(
   printf '%s' "$INPUT" | jq -r '
@@ -200,7 +199,7 @@ jq --arg state "$STATE" --arg cwd "$CWD" --arg tool "$TOOL_ARG" \
 SOUND="$HOME/barrilete-workspace/lib/agent_sound.sh"
 [ -x "$SOUND" ] && "$SOUND" "$PREV_STATE" "$(jq -r '.state // ""' "$F" 2>/dev/null)" "$(jq -r '.wait // ""' "$F" 2>/dev/null)"
 
-# bk say encolado mientras el agente trabajaba (ADR-005 D8 del kit): al terminar el turno, escribirlo en su pane.
+# bk say encolado mientras el agente trabajaba (ADR-005 D8 del kit): al terminar el turno, escribirlo en su terminal.
 # Solo en "done" (el turno terminó y el chat espera texto): en un permiso o una pregunta, lo tipeado
 # respondería otra cosa. En segundo plano y con un segundo de margen, para no frenar a Claude Code.
 if [ -n "${BK_TASK_DIR:-}" ] && [ -n "$PANE" ] && [ -s "$BK_TASK_DIR/queue.jsonl" ] \
@@ -208,9 +207,4 @@ if [ -n "${BK_TASK_DIR:-}" ] && [ -n "$PANE" ] && [ -s "$BK_TASK_DIR/queue.jsonl
   (sleep "${BK_DRAIN_DELAY:-1}"; "$HOME/barrilete-workspace/bin/bk" _drain "$BK_TASK_DIR" "$PANE") </dev/null >/dev/null 2>&1 &
 fi
 
-# Nombres vivos (lib/names.py): al terminar un turno en una terminal de Herdr, el título de la pestaña y el estado
-# de la barra se rehacen con lo último del chat. Espera a que el chat se quede quieto y sale solo si no es un chat.
-if [ "$EVENT" = Stop ] && [ -n "${HC_TERMINAL_ID:-}" ] && [ "$TRANSCRIPT" != "-" ] && [ "${BK_NAMES_OFF:-}" != 1 ]; then
-  ( python3 "${BK_NAMES_PY:-$HOME/barrilete-workspace/lib/names.py}" update "$SID" "$TRANSCRIPT" "$HC_TERMINAL_ID" ) </dev/null >/dev/null 2>&1 &
-fi
 exit 0

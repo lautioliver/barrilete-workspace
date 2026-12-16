@@ -4,25 +4,24 @@ Contexto rápido para agentes y devs que tocan este repo. Es la fuente de las re
 
 ## Qué es
 
-`bk`: la herramienta de línea de comandos que maneja los chats y los agentes de Claude Code (y Codex) de los proyectos [Barrilete Kit](https://github.com/lautioliver/barrilete-kit), sobre tmux, sobre la app Herdr o sobre la app Orca (`bk backend tmux|herdr|orca`). La decisión que lo define: `main` está protegido y varias sesiones trabajan a la vez, cada una en su worktree, y entran con `bk land --wait` (ver `README.md`, *main protegido*). Todavía no hay un ADR propio que lo diga; los que aplican hoy son los del kit en `docs/decisions/kit/` (sobre todo ADR-004 y ADR-005).
+`bk`: la herramienta de línea de comandos que maneja los chats y los agentes de Claude Code (y Codex) de los proyectos [Barrilete Kit](https://github.com/lautioliver/barrilete-kit), sobre la app Orca. La decisión que lo define: `main` está protegido y varias sesiones trabajan a la vez, cada una en su worktree, y entran con `bk land --wait` (ver `README.md`, *main protegido*). Todavía no hay un ADR propio que lo diga; los que aplican hoy son los del kit en `docs/decisions/kit/` (sobre todo ADR-004 y ADR-005).
 
 Índice de docs (humanos + LLMs): `docs/README.md`. Spec: `README.md`. Narrativa: `docs/development/vision.md`. Qué corre hoy: `docs/development/architecture.md`. Orden de trabajo: `docs/development/roadmap.md`. Largo plazo (no construir): `docs/development/horizon.md`.
 
 ## Stack
 
-- CLI: bash (`bin/bk`, el punto de entrada; `lib/*.sh`: `herdr.sh`, `song.sh`, `agent_sound.sh`).
+- CLI: bash (`bin/bk`, el punto de entrada; `lib/*.sh`: `orca.sh`, `song.sh`, `agent_sound.sh`).
 - Lógica y pantallas: Python 3 solo con la biblioteca estándar (`lib/*.py`, `curses` para las pantallas de terminal). Sin dependencias que instalar.
-- Herdr: mods en JavaScript (`herdr/mods/*`), teclas (`herdr/keys.json`), layout `bk-lavanda` y temas (`herdr/layouts`, `herdr/themes`); los instala `lib/herdr_install.py` en `~/.config/herdr-app`.
-- Backend de terminal: tmux (`dotfiles/tmux.conf`), Herdr (`herdr-app` y `hc`) u Orca (`orca`, `lib/orca.sh`).
+- Terminales: la app Orca, por su CLI (`orca`, `lib/orca.sh`); el panel Épicas es un plugin en JavaScript (`orca/plugins/bk-epicas`).
 - Hooks: `hooks/agent_state.sh` y `lib/context_hook.py` (Claude Code), `githooks/reference-transaction` (git: protege `main`).
 - Sin base de datos: el estado vive en archivos (`~/.cache/bk/` —`tmp/` es el `TMPDIR` de cada agente—, `~/.cache/sketchybar/agents/`, `~/.local/state/bk/`, `~/.config/bk/`).
-- Tests: bash con salida TAP en `tests/test_*.sh` (con un Herdr y un Orca falsos, `tests/herdr_fake.py` y `tests/orca_fake.py`; algunos usan `node`). `lib/checks.sh` corre todo. Los casos nuevos van con `scripts/agents/tap.sh` (ver *Convenciones que importan*).
+- Tests: bash con salida TAP en `tests/test_*.sh` (con un Orca falso, `tests/orca_fake.py`, que cargan con `tests/orca_fake.sh`; algunos usan `node`). `lib/checks.sh` corre todo. Los casos nuevos van con `scripts/agents/tap.sh` (ver *Convenciones que importan*).
 
 ## Comandos
 
 ```bash
 # instalar
-ln -sf ~/barrilete-workspace/bin/bk ~/.local/bin/bk && brew install tmux mpv
+ln -sf ~/barrilete-workspace/bin/bk ~/.local/bin/bk && brew install mpv
 git config core.hooksPath githooks            # el hook que protege main
 # checks (lo mismo que corre bk land): sintaxis de bash, py_compile, check_test_fns y tests/test_*.sh
 bash lib/checks.sh
@@ -36,18 +35,15 @@ bk land --wait
 
 No se corren desde un agente (o solo con un sí de la persona):
 - `bk land --help`: no tiene ayuda, corre el land de verdad. Para ver el uso, leé `bin/bk`.
-- `bk backend herdr` o `lib/herdr_install.py` sin una carpeta temporal: escriben en `~/.config/herdr-app`, la instalación en uso.
-- `tmux kill-server`, o matar procesos de tmux por PID o por nombre: tiran todos los agentes y chats (lo frena `lib/tmux_guard.py`). Un test con tmux usa su propio servidor (`-L`/`-S`).
+- `orca terminal create|send|close` contra la app real para probar algo: abren, escriben o cierran terminales de la persona. Usá el Orca falso.
 - Los comandos que lanzan o cierran agentes (`bk run`, `review`, `fix`, `stop`, `clean --yes`) para probar algo: usá `--dry-run`.
 
 ## Convenciones que importan
 
 - `main` no se commitea ni se edita: cada sesión trabaja en `git worktree add -b <rama> ../barrilete-workspace-wt/<rama> main` y entra con `bk land --wait` (sin PR para lo propio). El hook de git rechaza cualquier otro cambio de `main`.
-- Los tests nunca tocan lo real: fijan su backend (`export BK_BACKEND=tmux`; `lib/checks.sh` corre con `BK_TEST_STRICT=1` y `bk` sale con 3 si falta), apuntan rutas y config (`~/.config/bk`, `~/.cache/bk`, Herdr) a una carpeta temporal antes de escribir, y corren el `bk` del repo con su función de test, nunca a través de `env`, `command`, `exec`, `xargs` o `sh -c` (lo revisa `lib/check_test_fns.py`).
+- Los tests nunca tocan lo real: usan el Orca falso (`. tests/orca_fake.sh; orca_fake <carpeta>`; `lib/checks.sh` pone en el PATH un `orca` que falla y marca como fallido al test que lo llama), apuntan rutas y config (`~/.config/bk`, `~/.cache/bk`) a una carpeta temporal antes de escribir, y corren el `bk` del repo con su función de test, nunca a través de `env`, `command`, `exec`, `xargs` o `sh -c` (lo revisa `lib/check_test_fns.py`).
 - Un caso nuevo de `tests/test_*.sh`, o uno que cambia, se escribe con `tap_check $? "id literal"` (o `tap_ok`/`tap_fail`) de `scripts/agents/tap.sh`, en un archivo que lo carga, nunca con el `check_eq` que define cada archivo. `red.sh` reconoce un caso solo por la línea `tap_*` que lo define (kit/ADR-002 D3): un `check_eq` que falla no cuenta como rojo, y uno que imprime su TAP con `echo` ni siquiera sale en el reporte. Para comparar: `[ "$out" = "x" ]; tap_check $? "id" "got '$out'"`. Los `check_eq` que ya existen se quedan como están.
-- Un test de tmux usa su propio servidor (`-L`/`-S` o sin `TMUX`): con `TMUX` definida, `TMUX_TMPDIR` no aísla.
-- Los mods de Herdr no pueden importar de otra carpeta: las piezas de `kit.js` van copiadas en cada mod y un test falla si dejan de ser iguales. Se editan en `herdr/`, no en `~/.config/herdr-app`.
-- Los colores y los estados salen de una sola fuente: `lib/gentle.py` (`STATES`) y, en Herdr, el tema; las proporciones del workspace, de `lib/layout.conf`.
+- Los colores y los estados salen de una sola fuente: `lib/gentle.py` (`STATES`).
 - Python sin dependencias fuera de la biblioteca estándar.
 - Un cambio de comportamiento se cuenta en `README.md` (la spec) en el mismo cambio, y en la ayuda de `bin/bk` si es un comando.
 

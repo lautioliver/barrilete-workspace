@@ -4,7 +4,7 @@
 #   modelo:   lo que acepte el CLI (claude: haiku, sonnet, opus o un id completo)
 #   modo:     cómo lo lanza el orquestador (bk mode <rol>):
 #               main  la sesión principal (no se lanza)
-#               bk    agente propio en una ventana de tmux: te puede preguntar en el momento
+#               bk    agente propio en una terminal de Orca: te puede preguntar en el momento
 #               sub   subagente del orquestador (herramienta Agent): devuelve su resultado al orquestador
 #             Criterio: bk para los roles que pueden necesitar una decisión tuya (business-logic, ADR, CI);
 #             sub para los que solo devuelven un resultado. Sin modo: bk.

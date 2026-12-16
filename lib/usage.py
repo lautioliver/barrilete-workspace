@@ -4,7 +4,7 @@
 Con suscripción no se paga por token: el costo es una referencia de "cuánto saldría por API".
 Los números salen del store de Insights (lib/insights_store.py, ADR-004). Cada mensaje se cuenta una vez por
 message.id (el streaming lo repite en varias líneas). El día es el local. Sin flag (una persona) ingiere antes de leer;
---json (el pie de tmux, el riel, el hub) lee el store sin ingerir.
+--json lee el store sin ingerir.
 
 Uso: usage.py [--json]      (sin flag: tabla para la terminal)
 Sin caché propia (#111): lo que no está en el store no existe. Si el store no se puede leer (ausente, roto, tomado o de
@@ -42,7 +42,7 @@ def context_tokens(u):
 
 
 # Desde cuánto contexto avisar: ámbar y rojo (la persona eligió dos niveles, 2026-11-05). El rojo es el umbral:
-# ahí el agente deja el resumen y bk abre el chat nuevo. Lo elige la persona con `bk context <n>` (o alt+h) y queda
+# ahí el agente deja el resumen y bk abre el chat nuevo. Lo elige la persona con `bk context <n>` y queda
 # en ~/.config/bk/context (BK_CONTEXT_FILE lo cambia, para los tests); sin archivo, 200k, la ventana estándar de
 # contexto de Claude. El ámbar (sugerir /clear o un chat nuevo al terminar) va en 3/4 del umbral.
 CTX_DEFAULT = 200_000
@@ -120,23 +120,6 @@ def context_of(sid=None, path=None):
     return tokens
 
 
-def context_of_cwd(cwd):
-    """El contexto de la sesión de Claude Code más reciente de esa carpeta: {"tokens", "level", "limit"} o None.
-    Claude guarda los transcripts en PROJECTS/<ruta con "-" en todo lo que no es letra o número>; una carpeta
-    sin sesiones (o un worktree, que tiene su propia ruta) da None."""
-    if not cwd:
-        return None
-    d = os.path.join(PROJECTS, re.sub(r"[^A-Za-z0-9]", "-", os.path.abspath(cwd)))
-    try:
-        files = [(os.path.getmtime(f), f) for f in glob.glob(os.path.join(d, "*.jsonl"))]
-    except OSError:
-        return None
-    if not files:
-        return None
-    tokens = context_of(path=max(files)[1])
-    return {"tokens": tokens, "level": ctx_level(tokens), "limit": ctx_limit()} if tokens else None
-
-
 def _last_turn(path, start):
     """El contexto del último turno del asistente (no de un subagente) desde `start` hasta el final."""
     with open(path, "rb") as f:
@@ -174,7 +157,7 @@ _ROOTS = {}
 
 def repo_root(cwd):
     """La carpeta con .git (repo o worktree) que contiene a cwd; cwd mismo si no hay o ya no existe.
-    Un chat que hizo cd a lib/ o herdr/mods contaba como los proyectos «lib» y «mods» en bk stats."""
+    Un chat que hizo cd a lib/ o docs/guides contaba como los proyectos «lib» y «guides» en bk stats."""
     if cwd not in _ROOTS:
         d, root = cwd.rstrip("/") or "/", cwd
         while d and d != "/" and d != os.path.expanduser("~"):
@@ -269,8 +252,8 @@ def human(n):
 
 
 def main():
-    # Los números salen del store (decisión 1 del ADR-004). Una persona (la tabla) ingiere antes; el pie, el riel y el
-    # hub piden --json y leen lo que ya está: la ingesta no corre en ellos (decidido por @lautioliver, 2026-12-02).
+    # Los números salen del store (decisión 1 del ADR-004). Una persona (la tabla) ingiere antes; quien
+    # pide --json lee lo que ya está: la ingesta no corre ahí (decidido por @lautioliver, 2026-12-02).
     if "--json" not in sys.argv:
         import argparse
         import insights as I

@@ -15,7 +15,7 @@ Teclas: ↑↓ elegir agente · enter ver su pantalla · tab pasar a los desvío
         s sonido on/off (al prenderlo suena) · q salir. `bk monitor --clear` limpia sin abrirlo: lo anterior no vuelve
         aunque el monitor relea los transcripts del día.
 Suenan solo los graves (⚠): force push, otra credencial, CI en verde falso, el mismo error repetido y agente trabado 20 min.
-Solo lee: transcripts de Claude Code, el estado del hook y tmux. Los desvíos propios quedan en
+Solo lee: transcripts de Claude Code, el estado del hook y las terminales de Orca. Los desvíos propios quedan en
 ~/.cache/bk/monitor-events.jsonl (para reabrir el monitor sin perderlos).
 """
 import glob
@@ -324,7 +324,7 @@ class Monitor:
             self.checkpoints = []
         live = set()
         for a in self.agents:
-            who = a.get("short") if a["kind"] == "chat" else a["win"]
+            who = a["ws"] if a["kind"] == "chat" else a["win"]
             st = AG.states().get(a["pane"], {})
             sid = st.get("_sid")
             files = glob.glob(os.path.join(AG.PROJECTS, "*", f"{sid}.jsonl")) if sid else []
@@ -351,7 +351,7 @@ class Monitor:
         for f in list(self.tails):
             if f not in live:
                 del self.tails[f]
-        # Memoria: con poca memoria libre macOS mata procesos y se puede llevar a tmux con todo (2026-11-04)
+        # Memoria: con poca memoria libre macOS mata procesos y se puede llevar a los agentes
         free = mem_free()
         self.mem_free = free
         if free is not None and free < 15 and not getattr(self, "_mem_warned", False):
@@ -411,7 +411,7 @@ def since(iso):
 
 
 def name_of(a):
-    return a.get("short") if a["kind"] == "chat" else a["win"]
+    return a["ws"] if a["kind"] == "chat" else a["win"]
 
 
 def state_of(a, mon=None):
@@ -420,7 +420,7 @@ def state_of(a, mon=None):
         g = a["note"][:1] if a["note"][:1] in "✓⚠✕" else "✓"
         return g, (AMBER if g == "⚠" else RED if g == "✕" else MUTED), "terminó"
 
-    def tok(k, text=None):   # glifo, color y texto de gentle.STATES (la misma tabla que la tira y el riel)
+    def tok(k, text=None):   # glifo, color y texto de gentle.STATES (la tabla de estados)
         g, t, c = G.state_ansi(k)
         return g, c, text or t
     if a["asks"]:
@@ -651,7 +651,7 @@ def headline(mon):
              f"{len(chats)} chat{'s' if len(chats) != 1 else ''}"]
     parts.append(f"{AMBER}{BOLD}{waits} te espera{'n' if waits != 1 else ''}{RST}{MUTED}" if waits else f"{GREEN}nadie te espera{RST}{MUTED}")
     parts.append(f"{money((mon.today or {}).get('cost_usd', 0))} hoy")
-    free = getattr(mon, "mem_free", None)   # con poca memoria libre macOS se puede llevar a tmux con todo
+    free = getattr(mon, "mem_free", None)   # con poca memoria libre macOS se puede llevar a los agentes
     parts.append(f"{RED}{BOLD}memoria libre {free}%{RST}{MUTED}" if free is not None and free < 15
                  else f"memoria libre {free if free is not None else '?'}%")
     parts.append(f"sonido {'on' if sound_on() else 'off'}")
@@ -758,7 +758,7 @@ def main():
                 focus = "events" if focus == "agents" else "agents"
             elif k in ("\r", "\n") and focus == "agents" and mon.agents:
                 a = mon.agents[sel]
-                name = a.get("short") if a["kind"] == "chat" else a["win"]
+                name = a["ws"] if a["kind"] == "chat" else a["win"]
                 overlay = (f"{name} · {AG.label(a, 60)}", peek(a["pane"]), a["pane"])
             elif k in ("d", "D", "\r", "\n") and focus == "events" and mon.events:
                 e = list(reversed(mon.events))[min(esel, len(mon.events) - 1)]
@@ -785,7 +785,7 @@ def main():
 
 
 def peek(pane):
-    out = AG.sh("tmux", "capture-pane", "-p", "-J", "-t", pane, "-S", "-60")
+    out = AG.pane_text(pane, 60)
     return [l for l in out.splitlines() if l.strip()][-60:]
 
 

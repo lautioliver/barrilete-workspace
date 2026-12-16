@@ -1,8 +1,0 @@
-{
-  "place": "none",
-  "title": "Cabecera del pane",
-  "cloned_from": {
-    "name": "pane",
-    "version": "0.1.15"
-  }
-}

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2319,SC2164,SC2016  # tap_at_exit expande al salir; "<condición>; tap_check $?" es el patrón de los tests (tap.sh)
 # El estado de los agentes de Orca (#154): el hook anota el handle como pane, lib/agents.py y bk ls lo muestran, y
-# context_hook.py reconoce el backend. Aislado como tests/test_orca.sh: HOME y estado en una carpeta temporal, el `orca`
-# falso (tests/orca_fake.py) y tmux y gh que fallan y anotan.
+# context_hook.py dice cómo seguir. Aislado como tests/test_orca.sh: HOME y estado en una carpeta temporal, el `orca`
+# falso (tests/orca_fake.py) y un gh que falla y anota.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 # shellcheck disable=SC1091  # tap.sh se carga en tiempo de ejecución
@@ -10,14 +10,14 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 tap_begin "tests/test_orca_estado.sh"
 TMP=$(cd "$(mktemp -d /tmp/bkoe.XXXXXX)" && pwd -P)
 tap_at_exit 'rm -rf "$TMP" 2>/dev/null || { sleep 2; rm -rf "$TMP"; }'
-unset TMUX TMUX_PANE HC_TERMINAL_ID ORCA_TERMINAL_HANDLE BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_TASK_DIR BK_PROJECT BK_TMP_ROOT TMPDIR GH_CONFIG_DIR
-export BK_BACKEND=orca HOME="$TMP/h" XDG_STATE_HOME="$TMP/state" BK_FORCE=1 BK_BOT=0 BK_NO_WARM=1 OR_FAKE="$TMP/orca" \
-       PYTHONPYCACHEPREFIX="$TMP/pycache" BK_TEST_STRICT=1 BK_REMOTE=0
+unset ORCA_TERMINAL_HANDLE BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_TASK_DIR BK_PROJECT BK_TMP_ROOT TMPDIR GH_CONFIG_DIR
+export HOME="$TMP/h" XDG_STATE_HOME="$TMP/state" BK_FORCE=1 BK_BOT=0 BK_NO_WARM=1 OR_FAKE="$TMP/orca" \
+       PYTHONPYCACHEPREFIX="$TMP/pycache" BK_REMOTE=0
 STATE="$HOME/.cache/sketchybar/agents"
 REG="$HOME/.cache/bk/orca/terminals.json"
 mkdir -p "$HOME" "$TMP/fake" "$OR_FAKE" "$STATE" "${REG%/*}" "$TMP/wt"
 printf '#!/bin/sh\nexec python3 "%s/orca_fake.py" "$@"\n' "$HERE" >"$TMP/fake/orca"
-for b in tmux gh; do printf '#!/bin/sh\necho "%s $*" >> "%s/otros.log"\nexit 4\n' "$b" "$TMP" >"$TMP/fake/$b"; done
+printf '#!/bin/sh\necho "gh $*" >> "%s/otros.log"\nexit 4\n' "$TMP" >"$TMP/fake/gh"
 chmod +x "$TMP/fake"/*; : >"$TMP/otros.log"; : >"$OR_FAKE/log"
 out=""
 W="$TMP/wt"
@@ -60,7 +60,7 @@ tap_run out 0 env PATH="$TMP/fake:$PATH" python3 "$ROOT/lib/agents.py" waiting -
 q=$(jq -r '.[0].question // empty' <<<"$out" 2>/dev/null)
 [ -n "$q" ]; tap_check $? "agents.py: lee la pantalla del agente con orca terminal read" "$out"
 n=$(awk 'END {print NR}' "$TMP/otros.log")
-[ "$n" = 0 ]; tap_check $? "agents.py: con Orca no llama a tmux ni a gh" "$(cat "$TMP/otros.log")"
+[ "$n" = 0 ]; tap_check $? "agents.py: no llama a gh" "$(cat "$TMP/otros.log")"
 echo siempre >"$OR_FAKE/list-falla"
 tap_run out 0 env PATH="$TMP/fake:$PATH" python3 "$ROOT/lib/agents.py" list
 [[ "$out" != *i7* ]]; tap_check $? "agents.py: si Orca no responde no inventa agentes" "$out"
@@ -94,7 +94,7 @@ tap_run out 0 env PATH="$TMP/fake:$PATH" python3 "$TMP/gather2.py"
 [ "$out" = '[["i7", "i8"], ["i8"], [], ["i8"]]' ]; tap_check $? "gather: cada refresco vuelve a pedir las terminales a Orca (se va una, falla una, se recupera)" "$out"
 cp "$TMP/state.orig" "$OR_FAKE/state.json"; rm -f "$OR_FAKE/list-falla"
 
-# una fila cortada al ancho de la terminal (tailRows.wrapped) se une con la siguiente, como tmux con -J
+# una fila cortada al ancho de la terminal (tailRows.wrapped) se une con la siguiente
 cat >"$TMP/text.py" <<EOP
 import sys
 sys.path.insert(0, "$ROOT/lib")
@@ -135,7 +135,5 @@ l7=$(awk '/i7/' <<<"$out")
 [[ "$l7" == *done* ]]; tap_check $? "ls: muestra done al agente que terminó" "$out"
 
 # --- context_hook.py ---
-tap_run out 0 env BK_BACKEND=orca python3 -c "import sys; sys.path.insert(0, '$ROOT/lib'); import context_hook as c; print(c.next_chat())"
-[[ "$out" == *"bk handoff"* && "$out" != *alt+* ]]; tap_check $? "context_hook: con Orca manda a bk handoff, no a las teclas de tmux ni de Herdr" "$out"
 
 tap_done

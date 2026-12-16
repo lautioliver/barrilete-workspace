@@ -12,9 +12,9 @@ tap_begin "tests/test_learn_daily.sh"
 tap_at_exit cleanup
 export HOME="$TMP/home"; mkdir -p "$HOME"
 export BARRILETE_VAULT="$TMP/vault"; AG="$BARRILETE_VAULT/agents"; mkdir -p "$AG/data" "$AG/lessons"
-export BK_LEARN_STATE="$TMP/learn-state.json" BK_LEARN_DIR="$TMP/learn" BK_BACKEND=tmux BK_CACHE_DIR="$TMP/cache"
+export BK_LEARN_STATE="$TMP/learn-state.json" BK_LEARN_DIR="$TMP/learn" BK_CACHE_DIR="$TMP/cache"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_ALLOW_PROTOCOL=file
-unset TMUX BK_TASK_DIR BK_RUN_ID BK_LEASE_ID BK_HUMAN BK_LEARN_DAILY_OFF
+unset BK_TASK_DIR BK_RUN_ID BK_LEASE_ID BK_HUMAN BK_LEARN_DAILY_OFF
 check_eq() { local r=0; [ "$1" = "$2" ] || r=1; tap_check "$r" "$3" "got '$1', want '$2'"; }
 has() { local r=0; case "$1" in *"$2"*) ;; *) r=1 ;; esac; tap_check "$r" "$3" "no está «$2» en «$1»"; }
 learn() { python3 "$ROOT/lib/learn.py" "$@" 2>&1; }
@@ -49,7 +49,7 @@ has "$(cat "$AG/patterns.md")" "firma-verify_fail" "una falla esperada sigue con
 fresh
 for p in abra-12 abra-34 abra-37; do add_events stale_grave "¿trabado?" 4 "$p"; done
 # Las firmas de baranda de la bandeja del 2026-11-30, tal cual. Van en un archivo porque la de tmux, escrita en un
-# comando, la frena la baranda de tmux (lib/tmux_guard.py) cuando un agente corre o edita el test
+# comando, la frena la baranda de tmux cuando un agente corre o edita el test
 BARANDAS="$HERE/fixtures/learn_barandas.txt"
 while IFS= read -r sig; do add_events guardrail_block "$sig" 4 abra; done <"$BARANDAS"
 add_events review_finding "ci-claim" 3
@@ -105,7 +105,7 @@ sleep 0.5
 if [ -e "$TMP/llamadas" ]; then tap_fail "con la marca de hoy no corre nada" "lanzó"; else tap_ok "con la marca de hoy no corre nada"; fi
 rm -f "$BK_LEARN_DIR/daily.json"
 check_eq "$(BK_LEARN_DAILY_OFF=1 lanzar)" "False" "BK_LEARN_DAILY_OFF la apaga"
-# main() del monitor la llama antes de abrir la pantalla (no se abre el monitor: necesita terminal y tmux/Herdr reales;
+# main() del monitor la llama antes de abrir la pantalla (no se abre el monitor: necesita una terminal y Orca reales;
 # se mira el código de main(): la llamada está, antes del bucle de la pantalla)
 r=$(python3 -I - "$ROOT/lib/monitor.py" <<'PY'
 import ast, sys

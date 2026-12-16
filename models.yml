@@ -1,4 +1,4 @@
-# Catálogo de modelos que ofrecen bk models y el panel de perfiles (alt+k). Uno por renglón:
+# Catálogo de modelos que ofrecen bk models. Uno por renglón:
 #   <provider>/<modelo>   descripción
 # Codex se lee además de la CLI (codex debug models, se guarda un día); Claude Code y Gemini no tienen cómo
 # listarlos, así que van acá. Sumá los tuyos en ~/.config/bk/models.yml con el mismo formato: se agregan a estos.
