@@ -600,6 +600,9 @@ be_screen() {
   elif [ "$BACKEND" = orca ]; then or_screen "$1"
   else tmux capture-pane -p -J -t "$1" ${2:+-S "-$2"} 2>/dev/null; fi
 }
+# screen_ok <pane>: ¿se puede leer su pantalla? (solo Orca la puede dar por ilegible). Sin leerla no se sabe si hay un menú
+# abierto, y el Enter de lo que se escriba elegiría una opción: quien escribe se frena si falla.
+screen_ok() { [ "$BACKEND" != orca ] || or_screen "$1" >/dev/null 2>&1; }
 # be_type <pane> <texto> [force]: escribirlo y Enter. force (solo Herdr): también si el programa espera en un
 # diálogo; sin eso hc no escribe ahí. Lo usa bk say para responder un menú con su número.
 be_type() {
@@ -850,7 +853,8 @@ pane_state() {
 # Escribir en el pane lo que bk say encoló mientras el agente trabajaba (lo llama el hook al terminar el turno)
 task_drain() {
   local td="$1" tp="$2" line msg
-  # Con un menú abierto, lo encolado espera: el Enter elegiría una opción
+  # Con un menú abierto, o sin poder leer la pantalla, lo encolado espera (sigue en la cola): el Enter elegiría una opción
+  screen_ok "$tp" || return 0
   [ -z "$(open_menu "$tp")" ] || return 0
   python3 "$TASKS" drain "$td" | while IFS= read -r line; do
     msg=$(jq -r '.msg // empty' <<<"$line"); [ -n "$msg" ] || continue
@@ -960,7 +964,11 @@ peek() {
     be_screen "$tp" "${n:-60}" || die "no pude leer ${win#chat:}"
     return
   fi
-  local w
+  local w wins
+  if [ "$BACKEND" = orca ]; then
+    wins=$(or_agents) || exit 1   # or_mute ya dijo que Orca no responde
+    [ -n "$wins" ] || { info "sin agentes en Orca"; return 0; }
+  fi
   for w in $(agent_wins); do
     printf '\033[1;35m── %s\033[0m\n' "$w"
     # Sin líneas vacías ni el marco del prompt de Claude Code, para que entre en pantalla
@@ -1005,6 +1013,7 @@ bitacora() {
                          | grep -v -e 'bk rail' -e 'bk sidebar' | head -1 | cut -d' ' -f1)
   fi
   [ -n "$tp" ] || die "bitácora: lo que mirás no es un chat de Claude y su espacio no tiene un chat de bk"
+  screen_ok "$tp" || die "bitácora: no pude leer la pantalla del chat ($tp): no sé si tiene un menú abierto"
   local menu; menu=$(open_menu "$tp")
   [ -z "$menu" ] || die "bitácora: el chat ($tp) tiene un menú abierto; respondelo y volvé a pedirla"
   local msg="/bitacora${topic:+ $topic}"
@@ -1023,6 +1032,10 @@ say() {
   [ $# -gt 0 ] || die 'bk say [--now] ["agente"] "mensaje"   (agente: nombre, <máquina>/<n> o palabra; sin él, el que te espera)'
   [ "$BACKEND" != tmux ] || tmux has-session -t "$SESSION" 2>/dev/null || die "no hay agentes (sesión tmux '$SESSION' vacía)"
   local win msg rc=0
+  if [ "$BACKEND" = orca ]; then
+    local arows; arows=$(or_agents) || exit 1   # or_mute ya dijo que Orca no responde
+    [ -n "$arows" ] || die "sin agentes en Orca (bk run, bk review… abren uno)"
+  fi
   if [ $# -eq 1 ]; then
     msg="$1"; win=$(python3 "$WS/lib/agents.py" auto) || rc=$?
   else
@@ -1049,6 +1062,7 @@ say() {
   esac
   # Un menú abierto (pregunta con opciones, permiso): el Enter elegiría la opción marcada aunque el texto sea
   # otra cosa. El 2026-11-04 una aclaración aprobó así una ruta sensible. Con un menú, solo pasa un número.
+  screen_ok "$tp" || die "no pude leer la pantalla de $disp: no sé si tiene un menú abierto, así que no le escribo (bk peek $disp)"
   local menu; menu=$(open_menu "$tp")
   if [ -n "$menu" ] && ! [[ "$msg" =~ ^[0-9]$ ]]; then
     printf 'bk: %s tiene un menú abierto; tu texto no se mandó (el Enter elegiría la opción marcada).\n' "$disp" >&2
@@ -1505,6 +1519,7 @@ cmd_handoff() {
   fi
   if [ "$pane" = "$me" ]; then exec python3 "$WS/lib/handoff.py" pedido --sid "$sid" --pane "$pane"; fi
   # Un menú abierto: el Enter elegiría la opción marcada (como en bk say)
+  screen_ok "$pane" || die "no pude leer la pantalla del chat de $s: no sé si tiene un menú abierto, así que no le escribo"
   [ -z "$(open_menu "$pane")" ] || die "el chat de $s tiene un menú abierto: respondelo y volvé a pedirlo"
   be_type "$pane" "Pasemos a un chat nuevo: corré \`bk handoff --pedido --sid $sid\` y hacé lo que dice." \
     || die "no pude escribirle al chat de $s"

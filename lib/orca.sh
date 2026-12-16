@@ -197,15 +197,22 @@ or_open() {
 
 # or_screen <handle>: lo que muestra su pantalla, con las filas cortadas al ancho de la terminal (tailRows[i].wrapped) unidas
 # a la anterior, como tmux con -J (igual que _or_unwrap de lib/agents.py): un pie de menú partido en dos filas se sigue
-# reconociendo (open_menu de bk say). or_type <handle> <texto>: escribirlo y Enter.
+# reconociendo (open_menu de bk say). Falla, sin imprimir nada, si no se pudo leer bien: Orca no responde, la pantalla no
+# es una lista de filas, o tail y tailRows no tienen el mismo largo (no se pueden unir). Una pantalla en blanco es legible.
+# or_type <handle> <texto>: escribirlo y Enter.
 or_screen() {
-  or_cli terminal read --terminal "$1" --screen --json 2>/dev/null | jq -r '
-    .result.terminal as $t | (if ($t.tail | type) == "array" then [$t.tail[] | tostring] else [] end) as $rows
-    | (if ($t.tailRows | type) == "array" and ($t.tailRows | length) == ($rows | length) then $t.tailRows else [] end) as $i
+  local raw; raw=$(or_cli terminal read --terminal "$1" --screen --json 2>/dev/null) || return 1
+  jq -r '
+    .result.terminal as $t
+    | if ($t.tail | type) != "array" then error("pantalla ilegible") else . end
+    | ($t.tail | map(tostring)) as $rows
+    | (if ($t.tailRows | type) == "array" then
+         (if ($t.tailRows | length) == ($rows | length) then $t.tailRows else error("tail y tailRows de distinto largo") end)
+       else [] end) as $i
     | reduce range(0; $rows | length) as $n ([];
-        if ($i | length) > 0 and $n > 0 and ($i[$n] | type) == "object" and $i[$n].wrapped == true and length > 0
+        if ($i | length) > 0 and $n > 0 and ($i[$n] | type) == "object" and $i[$n].wrapped == true and ($rows[$n] | length) > 0
         then .[-1] += ((($i[$n - 1].trailingSpaces // 0) as $g | if ($g | type) == "number" and $g > 0 and $g < 200 then " " * $g else "" end) + $rows[$n])
-        else . + [$rows[$n]] end) | .[]' 2>/dev/null || true
+        else . + [$rows[$n]] end) | .[]' <<<"$raw" 2>/dev/null
 }
 or_type() { or_cli terminal send --terminal "$1" --text "$2" --enter --json >/dev/null; }
 
