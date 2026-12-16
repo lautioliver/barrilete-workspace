@@ -113,14 +113,17 @@ or_launch() {
   for kv in "$@"; do [ "$kv" = -e ] || envv+=("$(sq "$kv")"); done
   cmd="cd $(sq "$dir") && env BK_BACKEND=orca ${envv[*]+"${envv[*]}"} bash -c $(sq "$full")"
   # OR_ANCHOR: el workspace de respaldo, si la carpeta no es de ningún workspace (chat suelto)
-  if [ -n "${OR_ANCHOR:-}" ]; then tries=("$OR_ANCHOR"); else tries=("$dir" "$(project_top "$dir")"); fi
+  if [ -n "${OR_ANCHOR:-}" ]; then tries=("$OR_ANCHOR")
+  else tries=("$dir"); [ "$(project_top "$dir")" = "$dir" ] || tries+=("$(project_top "$dir")"); fi
   for wt in "${tries[@]}"; do
     out=$(or_cli terminal create --worktree "path:$wt" --title "${OR_TITLE:-$win}" --command "$cmd" --keep-open --json 2>/dev/null) || out=""
     h=$(jq -r '.result.terminal.handle // empty' <<<"$out" 2>/dev/null)
     [ -z "$h" ] || break
   done
-  if [ -z "$h" ]; then
+  # el respaldo de cualquier workspace es solo de los chats (or_chat pone OR_CHAT): un agente de bk run falla con el error de Orca
+  if [ -z "$h" ] && [ -n "${OR_CHAT:-}" ]; then
     wt=$(or_fallback_wt)
+    for kv in "${tries[@]}"; do [ "$kv" != "$wt" ] || wt=""; done   # ya probada: no se reintenta
     if [ -n "$wt" ]; then
       out=$(or_cli terminal create --worktree "path:$wt" --title "${OR_TITLE:-$win}" --command "$cmd" --keep-open --json 2>/dev/null) || out=""
       h=$(jq -r '.result.terminal.handle // empty' <<<"$out" 2>/dev/null)
@@ -234,6 +237,7 @@ or_free() {
 # BK_WS_NAME le pone nombre; OR_TITLE, el título de la pestaña si no hay nombre. OR_KEEP: la terminal toma un resumen
 # al arrancar, y si falla el registro no se cierra.
 or_chat() {
+  local OR_CHAT=1
   local OR_TITLE="${OR_TITLE:-}"   # el título de este chat no se le queda a otro lanzamiento del mismo proceso
   local ws="$1" dir="$2" top="$3" provider="${BK_CHAT_PROVIDER:-cc}" ap="" launch="${WS_CHAT_CMD:-}" CTA=() kv envv=() out h="" wt acct="" title
   [ "$provider" != claude ] || provider=cc
