@@ -8,6 +8,8 @@ Una rama que solo está "contenida" en main (una recién creada, sin commits) no
 sola: puede ser trabajo que recién empieza. A mano (ctrl+x en alt+b) sí se puede borrar, porque no se pierde nada.
 
 Se borra (worktree, rama local y la del remoto si apunta al mismo commit) solo si además:
+  - su PR no está abierto (aunque la rama ya haya entrado con bk land: GitHub cerraría el PR),
+  - se pudo consultar el estado de los PRs (si no, la rama remota se deja),
   - no es la rama principal ni la que tiene el checkout principal,
   - su worktree no tiene nada sin commitear (ni archivos nuevos) y
   - ningún proceso tiene su carpeta de trabajo adentro del worktree (un chat o un agente trabajando ahí).
@@ -235,9 +237,10 @@ def info(top, busy=None, fresh=False, with_busy=True):
         why = ""
         if name == main_branch:
             why = "es la rama del checkout principal"
+        elif pr and pr["state"] == "open":
+            why = f"PR #{pr['n']} abierto"
         elif not how and not contained:
-            why = (f"PR #{pr['n']} abierto" if pr and pr["state"] == "open" else
-                   f"tiene {ahead} commit{'s' if ahead != 1 else ''} que no están en {base}")
+            why = f"tiene {ahead} commit{'s' if ahead != 1 else ''} que no están en {base}"
         elif d:
             why = f"su worktree tiene {d} cambio{'s' if d != 1 else ''} sin commitear"
         elif use:
@@ -253,7 +256,7 @@ def info(top, busy=None, fresh=False, with_busy=True):
 def remove(top, name, sweep=False, busy=None):
     """Borra el worktree, la rama y la del remoto (si apunta al mismo commit). sweep: solo si está terminada (no
     alcanza con estar contenida en main). Devuelve (ok, texto)."""
-    data = info(top, busy=busy)
+    data = info(top, busy=busy, fresh=True)
     row = next((r for r in data["items"] if r["name"] == name), None)
     if row is None:
         return False, f"no existe la rama {name}"
@@ -270,7 +273,7 @@ def remove(top, name, sweep=False, busy=None):
         return False, f"{name}: git no quiso borrar la rama: {err.strip()}"
     remote, _ = remote_of(top)
     gone_remote = False
-    if row["remote"] and remote:
+    if row["remote"] and remote and not data["stale"]:    # sin saber el estado de los PRs, la remota no se toca
         gone_remote = git(top, "push", "-q", remote, "--delete", name, timeout=30)[0] == 0
     return True, name + (" (también en GitHub)" if gone_remote else "")
 
