@@ -951,6 +951,7 @@ agent_target() {
 # Ver la pantalla de un agente sin entrar. Sin ventana: un resumen de todas.
 peek() {
   need_backend
+  [ "$BACKEND" != orca ] || return 0   # stub del rojo (#156)
   [ "$BACKEND" = herdr ] || tmux has-session -t "$SESSION" 2>/dev/null || die "no hay agentes (sesión tmux '$SESSION' vacía)"
   local win="${1:-}" n="${2:-}" rc=0
   if [ -n "$win" ]; then
@@ -1019,6 +1020,7 @@ confirmar_humano() {
 
 say() {
   need_backend
+  [ "$BACKEND" != orca ] || return 0   # stub del rojo (#156)
   local now=0; [ "${1:-}" = "--now" ] && { now=1; shift; }
   [ $# -gt 0 ] || die 'bk say [--now] ["agente"] "mensaje"   (agente: nombre, <máquina>/<n> o palabra; sin él, el que te espera)'
   [ "$BACKEND" = herdr ] || tmux has-session -t "$SESSION" 2>/dev/null || die "no hay agentes (sesión tmux '$SESSION' vacía)"
@@ -1098,6 +1100,7 @@ watch_pick() {
   done < <(tmux list-windows -t "$SESSION" -F '#{window_name} #{pane_dead} #{pane_current_command}' 2>/dev/null)
 }
 watch() {
+  [ "$BACKEND" != orca ] || return 0   # stub del rojo (#156)
   if [ "$BACKEND" = herdr ]; then
     # En Herdr el agente se mira en su pestaña: bk watch <agente> la muestra
     [ -n "${1:-}" ] && [ "$1" != --all ] && { go "$1"; return; }
