@@ -119,6 +119,12 @@ tap_run out 0 "$BK" peek i7
 tap_run out 0 "$BK" peek
 [[ "$out" == *i7* && "$out" == *"línea uno"* ]]; tap_check $? "peek sin agente: resume la pantalla de cada agente de Orca" "$out"
 
+# una fila cortada al ancho de la terminal se une con la anterior (como tmux con -J): el pie de un menú partido en dos filas
+printf 'Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Esc to \n~~cancel\n' >"$OR_FAKE/screen-term_1"
+tap_run out 0 "$BK" peek i7
+[[ "$out" == *"Esc to cancel"* ]]; tap_check $? "peek: une las filas cortadas al ancho de la terminal" "$out"
+printf 'línea uno\nlínea dos\n' >"$OR_FAKE/screen-term_1"
+
 # --- bk watch ---
 : >"$OR_FAKE/log"
 tap_run out 0 "$BK" watch i7
