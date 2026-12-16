@@ -45,7 +45,7 @@ _HC_HUNG = []   # Herdr no respondió a tiempo en esta corrida: no se lo vuelve 
 def sh(*args, timeout=5):
     """La salida del comando, o "" si falla. Si hc (Herdr) no responde a tiempo una vez, las demás llamadas a hc de
     esta corrida devuelven "" enseguida: con Herdr colgado, bk ls y los paneles no suman una espera por terminal."""
-    hc = bool(args) and args[0] == HC
+    hc = bool(args) and args[0] in (HC, OR_BIN)
     if hc and _HC_HUNG:
         return ""
     try:
@@ -79,7 +79,7 @@ def backend():
         except OSError:
             b = ""
     if not b and os.environ.get("BK_TEST_STRICT") == "1":   # como bin/bk: en los checks, un test dice su backend
-        print("bk: este test corre lib/agents.py sin backend: fijá BK_BACKEND (tmux, herdr) o ~/.config/bk/backend en su HOME",
+        print("bk: este test corre lib/agents.py sin backend: fijá BK_BACKEND (tmux, herdr, orca) o ~/.config/bk/backend en su HOME",
               file=sys.stderr)
         sys.exit(3)
     return b if b in ("herdr", "orca") else "tmux"
@@ -96,8 +96,17 @@ OR_BIN = os.environ.get("BK_ORCA") or "orca"
 OR_REG = os.environ.get("BK_ORCA_REG") or os.path.expanduser("~/.cache/bk/orca/terminals.json")
 
 
+_OR_LIVE = []   # la lista de esta corrida (una consulta a Orca por corrida, no una por chats() y windows())
+
+
 def or_live():
-    """{handle: carpeta de su workspace} de las terminales vivas de Orca, o None si Orca no responde (como or_live de lib/orca.sh)."""
+    """Cacheada por corrida. {handle: carpeta de su workspace} de las terminales vivas de Orca, o None si Orca no responde (como or_live de lib/orca.sh)."""
+    if not _OR_LIVE:
+        _OR_LIVE.append(_or_live())
+    return _OR_LIVE[0]
+
+
+def _or_live():
     try:
         j = json.loads(sh(OR_BIN, "terminal", "list", "--json") or "{}")
         ts = j["result"]["terminals"]
@@ -168,8 +177,10 @@ def pane_text(pane, lines=40):
     if backend() == "orca":
         try:
             tail = json.loads(sh(OR_BIN, "terminal", "read", "--terminal", pane, "--screen", "--json") or "{}")["result"]["terminal"]["tail"]
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, AttributeError):
             return ""
+        if isinstance(tail, str):
+            tail = tail.splitlines()
         return "\n".join(str(x) for x in tail[-lines:])
     if backend() == "herdr":
         if "/" in (pane or ""):   # que una máquina remota tarde no marca como colgado al Herdr local

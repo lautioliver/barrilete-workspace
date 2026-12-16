@@ -286,10 +286,10 @@ Todo pasa por la CLI de Orca (`orca`, `lib/orca.sh`).
 - **`bk ls`** lista los agentes del registro que siguen vivos en Orca, con su estado (`working`, `waiting`, `done`…: el hook
   `hooks/agent_state.sh` anota la sesión con el handle de la terminal, `ORCA_TERMINAL_HANDLE`, como pane; `-` si todavía no
   hay sesión). `lib/agents.py` (`waiting`, `resolve`, `state`, el selector) lee el mismo registro y la pantalla de cada
-  terminal (`orca terminal read --screen`); con Orca sin responder no lista ninguno. `context_hook.py` manda a `bk handoff`
-  para seguir en un chat nuevo; **`bk go <agente>`** muestra su terminal
+  terminal (`orca terminal read --screen`); con Orca sin responder no lista ninguno. **`bk go <agente>`** muestra su terminal
   (`orca terminal focus`), por su nombre o por una parte del nombre si es el único; **`bk stop <agente>`** cierra
   su terminal, cancela su tarea y limpia su estado. `bk stop` nunca cierra una terminal que no está en el registro.
+- **Contexto alto**: con Orca, el aviso de `context_hook.py` manda a seguir en un chat nuevo con `bk handoff` (sin las teclas de tmux ni de Herdr).
 - **`bk open <proyecto|ruta>`** muestra el workspace de ese proyecto en Orca (`orca worktree activate`); sin
   argumento lista los workspaces de Orca.
 - **Los chats** (`kind: chat` en el registro): **`bk chat`** abre un chat en una terminal nueva del workspace principal

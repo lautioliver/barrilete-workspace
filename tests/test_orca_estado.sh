@@ -66,6 +66,12 @@ tap_run out 0 env PATH="$TMP/fake:$PATH" python3 "$ROOT/lib/agents.py" list
 [[ "$out" != *i7* ]]; tap_check $? "agents.py: si Orca no responde no inventa agentes" "$out"
 rm -f "$OR_FAKE/list-falla"
 
+# una consulta de agents.py le pide la lista de terminales a Orca una sola vez (con Orca lento, no se suma una espera por llamada)
+: >"$OR_FAKE/log"
+tap_run out 0 env PATH="$TMP/fake:$PATH" python3 "$ROOT/lib/agents.py" waiting --json
+n=$(awk 'index($0, "terminal list") == 1 {c++} END {print c + 0}' "$OR_FAKE/log")
+[ "$n" = 1 ]; tap_check $? "agents.py: pide terminal list una sola vez por consulta" "$n llamadas: $(cat "$OR_FAKE/log")"
+
 # --- bk ls ---
 tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" ls
 l7=$(awk '/i7/' <<<"$out"); l8=$(awk '/i8/' <<<"$out")
