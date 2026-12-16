@@ -218,11 +218,13 @@ pisan con los del repo (se editan acá).
 - **Ramas que se borran solas**: una rama que ya entró a la principal (su PR se mergeó en el mismo commit al que
   apunta, o la entró `bk land`) se borra sola con su worktree y, si apunta al mismo commit, la de GitHub. Lo hace
   `lib/branches.py` (`bk _hub branch-sweep`), que la barra de estado dispara cada 10 min como mucho, en todos los
-  proyectos de `bk new`, y avisa qué borró. Nunca toca la rama principal, una con commits que no entraron, un
+  proyectos de `bk new`, y avisa qué borró. Nunca toca la rama principal, una con un PR abierto (aunque ya haya
+  entrado con `bk land`: GitHub cerraría el PR), una con commits que no entraron, un
   worktree con algo sin commitear (ni archivos nuevos) ni uno donde trabaja un proceso (si `lsof` falla, ningún
   worktree). Una recién creada, sin commits, tampoco: puede ser trabajo que empieza; a mano (alt+b) sí. En GitHub,
   los repos de barrilete además borran la rama de un PR al mergearlo («Automatically delete head branches»).
-  `BK_NO_SWEEP=1` la apaga. Tests: `tests/test_branches.sh`.
+  Si no se pudo consultar el estado de los PRs (sin red, `gh` falla), la rama de GitHub no se borra.
+  `BK_NO_SWEEP=1` la apaga. Tests: `tests/test_branches.sh`, `tests/test_branches_pr_abierto.sh`.
 - `bk s` en una terminal: cada sesión abierta muestra el id de su terminal (`t2d`, el que usan `bk say`, `bk peek`
   y `hc`) y esc cierra sin la espera de un segundo de curses (`ESCDELAY` 25 ms). Enter sobre una sesión abierta
   muestra su pestaña de Herdr y sobre una reciente la retoma en un chat más del espacio de su proyecto (`bk chat`
