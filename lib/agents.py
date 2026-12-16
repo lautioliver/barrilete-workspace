@@ -39,7 +39,7 @@ R, DIM, BOLD = "\033[0m", "\033[2m", "\033[1m"
 ROSE, AMBER, GREEN, IRIS = G.ROSE, G.AMBER, G.GREEN, G.IRIS
 
 
-_HC_HUNG = []   # Herdr no respondió a tiempo en esta corrida: no se lo vuelve a esperar
+_HC_HUNG = []   # Herdr u Orca no respondió a tiempo: no se lo vuelve a esperar en esta consulta (gather() empieza de nuevo con Orca)
 
 
 def sh(*args, timeout=5):
@@ -58,8 +58,8 @@ def sh(*args, timeout=5):
         return ""
 
 
-# ---------- tmux o Herdr ----------
-# Con Herdr (bk backend herdr, lib/herdr.sh) no hay ventanas de tmux: cada agente y cada chat es una terminal de
+# ---------- tmux, Herdr u Orca ----------
+# Con Herdr (bk backend herdr, lib/herdr.sh) no hay ventanas de tmux (con Orca, más abajo, tampoco): cada agente y cada chat es una terminal de
 # herdr-core con etiquetas bk.* y su "pane" es la dirección de la terminal (t7), la misma que anota el hook.
 # hc por su ruta si no está en el PATH: el hook de estado (hooks/agent_state.sh) corre con un PATH corto.
 HC = os.environ.get("BK_HC") or shutil.which("hc") or os.path.expanduser("~/.local/bin/hc")
@@ -96,11 +96,11 @@ OR_BIN = os.environ.get("BK_ORCA") or "orca"
 OR_REG = os.environ.get("BK_ORCA_REG") or os.path.expanduser("~/.cache/bk/orca/terminals.json")
 
 
-_OR_LIVE = []   # la lista de esta corrida (una consulta a Orca por corrida, no una por chats() y windows())
+_OR_LIVE = []   # la lista de esta consulta (una a Orca por gather(), no una por chats() y windows())
 
 
 def or_live():
-    """Cacheada por corrida. {handle: carpeta de su workspace} de las terminales vivas de Orca, o None si Orca no responde (como or_live de lib/orca.sh)."""
+    """Cacheada hasta el próximo gather(). {handle: carpeta de su workspace} de las terminales vivas de Orca, o None si Orca no responde (como or_live de lib/orca.sh)."""
     if not _OR_LIVE:
         _OR_LIVE.append(_or_live())
     return _OR_LIVE[0]
@@ -172,16 +172,37 @@ def hc_terms(kind):
     return out
 
 
+def _or_unwrap(tail, info):
+    """Las filas de la pantalla de Orca, con las cortadas al ancho de la terminal (tailRows[i].wrapped) unidas a la
+    anterior, como tmux con -J. Sin tailRows, cada fila es una línea."""
+    rows = [str(x) for x in tail]
+    if not isinstance(info, list) or len(info) != len(rows):
+        return rows
+    out, gap = [], 0
+    for row, meta in zip(rows, info):
+        meta = meta if isinstance(meta, dict) else {}
+        if out and meta.get("wrapped") is True:
+            out[-1] += " " * gap + row   # Orca saca los espacios del final de la fila: se los vuelve a poner
+        else:
+            out.append(row)
+        sp = meta.get("trailingSpaces")
+        gap = sp if isinstance(sp, int) and 0 < sp < 200 else 0
+    return out
+
+
 def pane_text(pane, lines=40):
     """Lo último que se ve en el pane (tmux) o en la terminal (Herdr, Orca)."""
     if backend() == "orca":
         try:
-            tail = json.loads(sh(OR_BIN, "terminal", "read", "--terminal", pane, "--screen", "--json") or "{}")["result"]["terminal"]["tail"]
+            term = json.loads(sh(OR_BIN, "terminal", "read", "--terminal", pane, "--screen", "--json") or "{}")["result"]["terminal"]
+            tail, info = term["tail"], term.get("tailRows")
         except (ValueError, KeyError, TypeError, AttributeError):
             return ""
         if isinstance(tail, str):
-            tail = tail.splitlines()
-        return "\n".join(str(x) for x in tail[-lines:])
+            tail, info = tail.splitlines(), None
+        if not isinstance(tail, list):   # null, un número…: sin pantalla
+            return ""
+        return "\n".join(_or_unwrap(tail, info)[-lines:])
     if backend() == "herdr":
         if "/" in (pane or ""):   # que una máquina remota tarde no marca como colgado al Herdr local
             try:
@@ -608,6 +629,9 @@ def pane_state_of(pane):
 
 def gather(fetch_titles=True, look=True, chats_too=True):
     """Lista de agentes de la sesión `agents` (y otras máquinas de Herdr), con lo necesario para nombrarlos."""
+    if backend() == "orca":   # cada refresco (bk monitor) vuelve a preguntarle a Orca, también si la vez anterior no respondió
+        _OR_LIVE.clear()
+        _HC_HUNG.clear()
     titles, sts, now, tks = load_titles(), states(), time.time(), task_by_window()
     conn = set(machines()) if backend() == "herdr" and os.environ.get("BK_REMOTE") != "0" else set()
     out = []
