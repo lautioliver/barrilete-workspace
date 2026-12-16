@@ -9,7 +9,7 @@ sola: puede ser trabajo que recién empieza. A mano (ctrl+x en alt+b) sí se pue
 
 Se borra (worktree, rama local y la del remoto si apunta al mismo commit) solo si además:
   - su PR no está abierto (aunque la rama ya haya entrado con bk land: GitHub cerraría el PR),
-  - se pudo consultar el estado de los PRs (si no, la rama remota se deja),
+  - se pudo consultar el estado de los PRs (si no, no se borra nada de una rama que está en GitHub),
   - no es la rama principal ni la que tiene el checkout principal,
   - su worktree no tiene nada sin commitear (ni archivos nuevos) y
   - ningún proceso tiene su carpeta de trabajo adentro del worktree (un chat o un agente trabajando ahí).
@@ -264,6 +264,8 @@ def remove(top, name, sweep=False, busy=None):
         return False, f"{name}: {row['why']}"
     if sweep and not row["done"]:
         return False, f"{name}: no está terminada"
+    if row["remote"] and data["stale"]:    # sin saber el estado de los PRs no se toca la remota; y sin la local no se podría limpiar después
+        return False, f"{name}: no se pudo consultar el estado de los PRs"
     if row["worktree"]:
         rc, _, err = git(top, "worktree", "remove", row["worktree"])
         if rc != 0:
@@ -273,7 +275,7 @@ def remove(top, name, sweep=False, busy=None):
         return False, f"{name}: git no quiso borrar la rama: {err.strip()}"
     remote, _ = remote_of(top)
     gone_remote = False
-    if row["remote"] and remote and not data["stale"]:    # sin saber el estado de los PRs, la remota no se toca
+    if row["remote"] and remote:
         gone_remote = git(top, "push", "-q", remote, "--delete", name, timeout=30)[0] == 0
     return True, name + (" (también en GitHub)" if gone_remote else "")
 

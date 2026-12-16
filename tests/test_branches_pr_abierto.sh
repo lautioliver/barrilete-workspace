@@ -52,8 +52,9 @@ out=$(remove con-pr False)
 
 # 2. no se pudo consultar los PRs (gh falla, sin caché): la remota se deja
 rm -f "$TMP/prs.json"
-remove sin-red True >/dev/null
+out=$(remove sin-red True)
 [ "$(on_remote sin-red)" = si ]; tap_check $? "sin poder consultar los PRs no se borra la rama remota" "$(on_remote sin-red)"
+git -C "$REPO" show-ref -q --verify refs/heads/sin-red; tap_check $? "ni la local, así la limpieza la retoma cuando haya red" "$out"
 
 # 3. PR mergeado: se limpia como siempre
 echo "[$(pr 10 MERGED mergeada)]" >"$TMP/prs.json"
