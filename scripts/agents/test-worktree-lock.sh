@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2154,SC2319  # out lo asigna tap_run; el $? de una aserción es el de la aserción
+# shellcheck disable=SC2154,SC2319,SC2016  # los programas awk van entre comillas simples; out lo asigna tap_run; el $? de una aserción es el de la aserción
 # Tests de scripts/agents/worktree-lock.sh (#267): un worktree tiene un solo dueño vivo.
 # El candado vive en el directorio git del worktree (no en el árbol de trabajo), así que nunca se commitea.
 # Uso: bash scripts/agents/test-worktree-lock.sh
@@ -362,4 +362,352 @@ if [ -f "$RAIZ/.claude/skills/review-pr/SKILL.es.md" ]; then grep -qF -- "creado
 if [ "$CHICO" = 1 ]; then tap_skip "implement-issue (es): el agente de bk toma el candado al empezar" "proyecto chico (mode: small): su implement-issue no trae la parte de bk"
 elif [ -f "$RAIZ/.claude/skills/implement-issue/SKILL.es.md" ]; then grep -qF -- "scripts/agents/worktree-lock.sh claim" "$RAIZ/.claude/skills/implement-issue/SKILL.es.md"; tap_check $? "implement-issue (es): el agente de bk toma el candado al empezar"; else tap_skip "implement-issue (es): el agente de bk toma el candado al empezar" "no existe .claude/skills/implement-issue/SKILL.es.md en este proyecto"; fi
 
+# 13. #350: el mensaje held nombra la sesión dueña (el pid cruzado con <sesiones>/<pid>.json de Claude Code), así quien lo
+# recibe sabe a quién pedirle que lo suelte. Sin ese archivo, el mensaje queda como antes.
+rm -f "$GDIR/agent-lock"
+mkdir -p "$TMP/sesiones"
+printf '{"pid":%s,"name":"chat-duenio","status":"idle"}\n' "$VIVO" >"$TMP/sesiones/$VIVO.json"
+export WORKTREE_LOCK_SESSIONS_DIR="$TMP/sesiones"
+export WORKTREE_LOCK_PID=$VIVO WORKTREE_LOCK_AGENT=agente-a
+tap_run out 0 "$LOCK" claim "$TMP/wt"
+export WORKTREE_LOCK_PID=$$ WORKTREE_LOCK_AGENT=agente-b
+tap_run out 0 "$LOCK" claim "$TMP/wt"
+grep -q 'session chat-duenio' <<<"$out"; tap_check $? "sesión dueña: claim held nombra la sesión"
+grep -q 'session chat-duenio, idle' <<<"$out"; tap_check $? "sesión dueña: claim held dice si la sesión está quieta"
+tap_run out 0 "$LOCK" status "$TMP/wt"
+grep -q 'session chat-duenio' <<<"$out"; tap_check $? "sesión dueña: status held nombra la sesión"
+printf '{"pid":%s,"name":"a\\nheld: falso","status":"idle"}\n' "$VIVO" >"$TMP/sesiones/$VIVO.json"
+tap_run out 0 "$LOCK" status "$TMP/wt"
+n=$(printf '%s\n' "$out" | wc -l | tr -d ' ')
+[ "$n" = 1 ]; tap_check $? "sesión dueña: un nombre con salto de línea no agrega líneas al mensaje"
+LOCAL_START=$(LC_ALL=C ps -o lstart= -p "$VIVO" | sed 's/^ *//; s/ *$//')
+printf '{"pid":%s,"name":"chat-viejo","status":"idle","procStart":"Thu Jan  1 00:00:00 1970"}\n' "$VIVO" >"$TMP/sesiones/$VIVO.json"
+tap_run out 0 "$LOCK" status "$TMP/wt"
+grep -q 'session chat-viejo' <<<"$out"; [ $? = 1 ]; tap_check $? "sesión dueña: un archivo de otro proceso con el mismo pid (procStart distinto) no nombra la sesión"
+printf '{"pid":%s,"name":"chat, idle","status":"busy","procStart":"%s"}\n' "$VIVO" "$LOCAL_START" >"$TMP/sesiones/$VIVO.json"
+tap_run out 0 "$LOCK" status "$TMP/wt"
+grep -q 'session chat idle, busy' <<<"$out"; tap_check $? "sesión dueña: una coma en el nombre no finge el estado"
+UTC_START=$(TZ=UTC LC_ALL=C ps -o lstart= -p "$VIVO" | sed 's/^ *//; s/ *$//')
+printf '{"pid":%s,"name":"chat-utc","status":"idle","procStart":"%s"}\n' "$VIVO" "$UTC_START" >"$TMP/sesiones/$VIVO.json"
+tap_run out 0 "$LOCK" status "$TMP/wt"
+grep -q 'session chat-utc, idle' <<<"$out"; tap_check $? "sesión dueña: procStart en UTC (como lo escribe Claude Code) nombra la sesión"
+printf '{"pid":%s,"name":"chat, idle","status":"busy","procStart":"%s"}\n' "$VIVO" "$LOCAL_START" >"$TMP/sesiones/$VIVO.json"
+export WORKTREE_LOCK_PID=$VIVO WORKTREE_LOCK_AGENT=agente-a
+tap_run out 0 "$LOCK" status "$TMP/wt"
+grep -qx "held: agente-a (pid $VIVO, since [^,)]*, session chat idle, busy)" <<<"$out"; tap_check $? "sesión dueña: status del propio dueño nombra su sesión"
+export WORKTREE_LOCK_PID=$$ WORKTREE_LOCK_AGENT=agente-b
+printf '{"pid":%s,"name":"%s","status":"idle"}\n' "$VIVO" "$(printf 'x%.0s' $(seq 200))" >"$TMP/sesiones/$VIVO.json"
+tap_run out 0 "$LOCK" status "$TMP/wt"
+grep -qE 'session x{60}, idle\)' <<<"$out"; tap_check $? "sesión dueña: un nombre de 200 caracteres queda en 60"
+printf '{"pid":%s,"name":"chat-ajeno","status":"idle"}\n' "$$" >"$TMP/sesiones/$VIVO.json"
+tap_run out 0 "$LOCK" status "$TMP/wt"
+grep -q 'session chat-ajeno' <<<"$out"; [ $? = 1 ]; tap_check $? "sesión dueña: un <pid>.json con otro pid adentro no nombra la sesión"
+rm -f "$TMP/sesiones/$VIVO.json"
+tap_run out 0 "$LOCK" status "$TMP/wt"
+grep -q "^held: agente-a (pid $VIVO, since [^,)]*); another agent" <<<"$out"; tap_check $? "sin archivo de sesión: el mensaje held queda como antes"
+unset WORKTREE_LOCK_SESSIONS_DIR WORKTREE_LOCK_PID WORKTREE_LOCK_AGENT
+rm -f "$GDIR/agent-lock"
+
+# 14. #350: una sesión común que siguió implement-issue en un worktree suelta el candado al entregar (paso 9) y al soltar
+# el issue. Si no, la sesión queda abierta con el worktree held (los casos de #346 y #347).
+# Un proyecto instalado con --lang es tiene SKILL.md en español: los casos de SKILL.md aceptan la frase en cualquiera de los dos.
+# seccion <archivo> <encabezado> [<otro encabezado>]: deja en $out la sección desde ese encabezado hasta el siguiente "## ".
+seccion() { tap_run out 0 awk -v a="$2" -v b="${3:-$2}" 'index($0, a) == 1 || index($0, b) == 1 {on=1; print; next} on && /^## / {exit} on {print}' "$RAIZ/$1"; }
+SK=.claude/skills/implement-issue/SKILL.md
+if [ "$CHICO" = 1 ]; then
+  for c in "el paso 9 suelta el candado del worktree" "soltar el issue suelta el candado del worktree" "el candado se suelta al final, después de la retro" "un subagente no sigue el paso sin su nombre" "otra ronda toma el candado antes de editar" "al pasar el trabajo a otra sesión, se suelta antes"; do
+    tap_skip "implement-issue: $c" "proyecto chico (mode: small): su implement-issue no usa worktrees"
+  done
+  tap_skip "contrato: held nombra la sesión a la que pedirle que lo suelte" "proyecto chico (mode: small): su implement-issue no usa worktrees"
+else
+  seccion "$SK" "## 9."
+  grep -qF -- "scripts/agents/worktree-lock.sh release <worktree>" <<<"$out"; tap_check $? "implement-issue: el paso 9 suelta el candado del worktree"
+  grep -qF -e "after the retro" -e "después de la retro" <<<"$out"; tap_check $? "implement-issue: el candado se suelta al final, después de la retro"
+  grep -qF -e "you are not a subagent" -e "no sos un subagente" <<<"$out"; tap_check $? "implement-issue: un subagente no sigue el paso sin su nombre"
+  grep -qF -e "before editing anything" -e "antes de editar nada" <<<"$out"; tap_check $? "implement-issue: otra ronda toma el candado antes de editar"
+  grep -qF -e "release the lock before handing off" -e "soltá el candado antes de pasarlo" <<<"$out"; tap_check $? "implement-issue: al pasar el trabajo a otra sesión, se suelta antes"
+  mencion docs/agents/subagent-contract.md "the session to ask to release it" "la sesión a la que pedirle que lo suelte"; tap_check $? "contrato: held nombra la sesión a la que pedirle que lo suelte"
+  seccion "$SK" "## If you have to drop" "## Si hay que soltar"
+  grep -qF -- "scripts/agents/worktree-lock.sh release <worktree>" <<<"$out"; tap_check $? "implement-issue: soltar el issue suelta el candado del worktree"
+fi
+SK=.claude/skills/implement-issue/SKILL.es.md
+if [ "$CHICO" = 0 ] && [ -f "$RAIZ/$SK" ]; then
+  seccion "$SK" "## 9."
+  grep -qF -- "scripts/agents/worktree-lock.sh release <worktree>" <<<"$out"; tap_check $? "implement-issue (es): el paso 9 suelta el candado del worktree"
+  grep -qF -- "después de la retro" <<<"$out"; tap_check $? "implement-issue (es): el candado se suelta al final, después de la retro"
+  grep -qF -- "no sos un subagente" <<<"$out"; tap_check $? "implement-issue (es): un subagente no sigue el paso sin su nombre"
+  grep -qF -- "antes de editar nada" <<<"$out"; tap_check $? "implement-issue (es): otra ronda toma el candado antes de editar"
+  grep -qF -- "soltá el candado antes de pasarlo" <<<"$out"; tap_check $? "implement-issue (es): al pasar el trabajo a otra sesión, se suelta antes"
+  grep -qF -- "la sesión a la que pedirle que lo suelte" "$RAIZ/docs/agents/subagent-contract.es.md"; tap_check $? "contrato (es): held nombra la sesión a la que pedirle que lo suelte"
+  seccion "$SK" "## Si hay que soltar"
+  grep -qF -- "scripts/agents/worktree-lock.sh release <worktree>" <<<"$out"; tap_check $? "implement-issue (es): soltar el issue suelta el candado del worktree"
+else
+  for c in "el paso 9 suelta el candado del worktree" "el candado se suelta al final, después de la retro" "un subagente no sigue el paso sin su nombre" "otra ronda toma el candado antes de editar" "soltar el issue suelta el candado del worktree" "al pasar el trabajo a otra sesión, se suelta antes"; do
+    tap_skip "implement-issue (es): $c" "no existe SKILL.es.md o proyecto chico"
+  done
+  tap_skip "contrato (es): held nombra la sesión a la que pedirle que lo suelte" "no existe SKILL.es.md o proyecto chico"
+fi
+# 15. #356: traspaso explícito. El dueño pasa el candado con handoff: queda reservado para la sesión que recibe el token
+# mientras el dueño viva; sin el token, held. El dueño lo puede retomar (claim) o cancelar (release). Sin timeout: un dueño
+# vivo que no lo pasa lo sigue teniendo (#267).
+rm -f "$GDIR/agent-lock"
+unset WORKTREE_LOCK_HANDOFF
+export WORKTREE_LOCK_PID=$VIVO WORKTREE_LOCK_AGENT=agente-a
+tap_run out 0 "$LOCK" handoff "$TMP/wt"
+grep -qx "free" <<<"$out"; tap_check $? "traspaso: handoff sin candado dice free"
+tap_run out 0 "$LOCK" claim "$TMP/wt"
+tap_run out 0 "$LOCK" handoff "$TMP/wt"
+grep -qE '^handed-off: [0-9a-f]{32}$' <<<"$out"; tap_check $? "traspaso: handoff del dueño imprime handed-off y el token"
+TOKEN=${out#handed-off: }
+leer; grep -qx "pid=$VIVO" <<<"$LK"; tap_check $? "traspaso: el candado sigue con el dueño hasta que lo reclamen"
+tap_run out 0 "$LOCK" status "$TMP/wt"
+grep -q "^held: agente-a (pid $VIVO, since [^)]*); handed over at " <<<"$out"; tap_check $? "traspaso: status del dueño dice que lo pasó"
+export WORKTREE_LOCK_PID=$$ WORKTREE_LOCK_AGENT=agente-b
+tap_run out 0 "$LOCK" claim "$TMP/wt"
+grep -q '^held: agente-a' <<<"$out"; tap_check $? "traspaso: claim sin token dice held"
+grep -qF "handed over" <<<"$out"; tap_check $? "traspaso: el held sin token dice que fue pasado"
+grep -qF -- "$TOKEN" <<<"$out"; [ $? = 1 ]; tap_check $? "traspaso: el held no muestra el token"
+leer; grep -qx "pid=$VIVO" <<<"$LK"; tap_check $? "traspaso: claim sin token no pisa el candado"
+export WORKTREE_LOCK_HANDOFF=0123456789abcdef0123456789abcdef
+tap_run out 0 "$LOCK" claim "$TMP/wt"
+grep -q '^held: agente-a' <<<"$out"; tap_check $? "traspaso: claim con otro token dice held"
+export WORKTREE_LOCK_HANDOFF=""
+tap_run out 0 "$LOCK" claim "$TMP/wt"
+grep -q '^held: agente-a' <<<"$out"; tap_check $? "traspaso: claim con token vacío dice held"
+export WORKTREE_LOCK_HANDOFF=$TOKEN
+tap_run out 0 "$LOCK" release "$TMP/wt"
+grep -q '^held: agente-a' <<<"$out"; tap_check $? "traspaso: release de otro, aun con el token, dice held"
+leer; grep -qx "pid=$VIVO" <<<"$LK"; tap_check $? "traspaso: release de otro no borra el candado"
+tap_run out 0 "$LOCK" claim "$TMP/wt"
+grep -qx "claimed" <<<"$out"; tap_check $? "traspaso: claim con el token lo toma aunque el dueño viva"
+leer; grep -qx "pid=$$" <<<"$LK"; tap_check $? "traspaso: el candado queda con la sesión que siguió"
+leer; grep -q '^handoff=' <<<"$LK"; [ $? = 1 ]; tap_check $? "traspaso: el candado nuevo no trae la reserva"
+export WORKTREE_LOCK_PID=$VIVO WORKTREE_LOCK_AGENT=agente-a
+tap_run out 0 "$LOCK" claim "$TMP/wt"
+grep -q '^held: agente-b' <<<"$out"; tap_check $? "traspaso: el token sirve una sola vez"
+unset WORKTREE_LOCK_HANDOFF
+# El dueño lo retoma: el token viejo ya no sirve.
+rm -f "$GDIR/agent-lock"
+tap_run out 0 "$LOCK" claim "$TMP/wt"
+tap_run out 0 "$LOCK" handoff "$TMP/wt"
+TOKEN=${out#handed-off: }
+tap_run out 0 "$LOCK" claim "$TMP/wt"
+grep -qx "claimed" <<<"$out"; tap_check $? "traspaso: el dueño lo retoma con claim"
+export WORKTREE_LOCK_PID=$$ WORKTREE_LOCK_AGENT=agente-b WORKTREE_LOCK_HANDOFF=$TOKEN
+tap_run out 0 "$LOCK" claim "$TMP/wt"
+grep -q '^held: agente-a' <<<"$out"; tap_check $? "traspaso: retomado, el token viejo no sirve"
+# Un segundo handoff cambia el token.
+export WORKTREE_LOCK_PID=$VIVO WORKTREE_LOCK_AGENT=agente-a
+unset WORKTREE_LOCK_HANDOFF
+tap_run out 0 "$LOCK" handoff "$TMP/wt"
+T1=${out#handed-off: }
+tap_run out 0 "$LOCK" handoff "$TMP/wt"
+T2=${out#handed-off: }
+[ "$T1" != "$T2" ]; tap_check $? "traspaso: otro handoff da otro token"
+export WORKTREE_LOCK_PID=$$ WORKTREE_LOCK_AGENT=agente-b WORKTREE_LOCK_HANDOFF=$T1
+tap_run out 0 "$LOCK" claim "$TMP/wt"
+grep -q '^held: agente-a' <<<"$out"; tap_check $? "traspaso: el token de un handoff anterior no sirve"
+# El dueño lo cancela con release.
+export WORKTREE_LOCK_PID=$VIVO WORKTREE_LOCK_AGENT=agente-a
+unset WORKTREE_LOCK_HANDOFF
+tap_run out 0 "$LOCK" release "$TMP/wt"
+grep -qx "released" <<<"$out"; tap_check $? "traspaso: el dueño lo cancela con release"
+# Otro no puede pasar un candado ajeno.
+export WORKTREE_LOCK_PID=$VIVO WORKTREE_LOCK_AGENT=agente-a
+tap_run out 0 "$LOCK" claim "$TMP/wt"
+export WORKTREE_LOCK_PID=$$ WORKTREE_LOCK_AGENT=agente-b
+tap_run out 0 "$LOCK" handoff "$TMP/wt"
+grep -q '^held: agente-a' <<<"$out"; tap_check $? "traspaso: handoff de otro dice held"
+leer; grep -q '^handoff=' <<<"$LK"; [ $? = 1 ]; tap_check $? "traspaso: handoff de otro no deja reserva"
+# Un token vacío nunca sirve, aunque la reserva sea el hash de la cadena vacía.
+cat >"$GDIR/agent-lock" <<LK
+pid=$VIVO
+start=$(TZ=UTC LC_ALL=C ps -o lstart= -p "$VIVO" | sed 's/^ *//; s/ *$//')
+agent=agente-a
+since=2026-01-01T00:00:00Z
+handoff=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+LK
+export WORKTREE_LOCK_HANDOFF=""
+tap_run out 0 "$LOCK" claim "$TMP/wt"
+grep -q '^held: agente-a' <<<"$out"; tap_check $? "traspaso: un token vacío no toma una reserva con el hash de la cadena vacía"
+unset WORKTREE_LOCK_HANDOFF
+# El candado guarda el hash del token, no el token: leerlo no alcanza para tomarlo.
+rm -f "$GDIR/agent-lock"
+export WORKTREE_LOCK_PID=$VIVO WORKTREE_LOCK_AGENT=agente-a
+tap_run out 0 "$LOCK" claim "$TMP/wt"
+tap_run out 0 "$LOCK" handoff "$TMP/wt"
+TOKEN=${out#handed-off: }
+leer; grep -qF -- "$TOKEN" <<<"$LK"; [ $? = 1 ]; tap_check $? "traspaso: el candado no guarda el token en claro"
+leer; R=$(sed -n 's/^handoff=//p' <<<"$LK")
+export WORKTREE_LOCK_PID=$$ WORKTREE_LOCK_AGENT=agente-b WORKTREE_LOCK_HANDOFF=$R
+tap_run out 0 "$LOCK" claim "$TMP/wt"
+grep -q '^held: agente-a' <<<"$out"; tap_check $? "traspaso: lo que guarda el candado no sirve como token"
+export WORKTREE_LOCK_HANDOFF=$TOKEN
+tap_run out 0 "$LOCK" claim "$TMP/wt"
+grep -qx "claimed" <<<"$out"; tap_check $? "traspaso: con el hash guardado, el token sigue tomándolo"
+unset WORKTREE_LOCK_HANDOFF
+# Un nombre de agente con salto de línea no planta una reserva en el candado. Lo plantado es el sha256 de "conocido" (lo
+# que guarda un handoff de verdad), así que sin la limpieza del nombre "conocido" sí tomaría el candado.
+rm -f "$GDIR/agent-lock"
+export WORKTREE_LOCK_PID=$VIVO WORKTREE_LOCK_AGENT=$'agente-a\nhandoff=01eb334f2a23594ec6b1bb6f1d85a648e4e81a99e7e2b676dd57c1cb4b9b3dc1'
+tap_run out 0 "$LOCK" claim "$TMP/wt"
+leer; grep -qx 'handoff=01eb334f2a23594ec6b1bb6f1d85a648e4e81a99e7e2b676dd57c1cb4b9b3dc1' <<<"$LK"; [ $? = 1 ]; tap_check $? "traspaso: un nombre con salto de línea no planta una reserva"
+export WORKTREE_LOCK_PID=$$ WORKTREE_LOCK_AGENT=agente-b WORKTREE_LOCK_HANDOFF=conocido
+tap_run out 0 "$LOCK" claim "$TMP/wt"
+grep -qx "claimed" <<<"$out"; [ $? = 1 ]; tap_check $? "traspaso: la reserva plantada con el nombre no se toma"
+unset WORKTREE_LOCK_HANDOFF
+# Sin sha256sum ni shasum no hay hash: un token no toma un candado vivo (aunque no tenga reserva) y handoff falla en vez
+# de imprimir un token que no reservó nada. El PATH falso tiene todos los programas del PATH menos sha*sum*.
+mkdir -p "$TMP/nohash"
+IFS=: read -ra DIRS <<<"$ORIG_PATH"
+for d in "${DIRS[@]}"; do
+  for f in "$d"/*; do
+    b=${f##*/}
+    case "$b" in sha*sum*) continue ;; esac
+    if [ -x "$f" ] && [ ! -e "$TMP/nohash/$b" ]; then ln -s "$f" "$TMP/nohash/$b"; fi
+  done
+done
+rm -f "$GDIR/agent-lock"
+export WORKTREE_LOCK_PID=$VIVO WORKTREE_LOCK_AGENT=agente-a
+tap_run out 0 "$LOCK" claim "$TMP/wt"
+export WORKTREE_LOCK_PID=$$ WORKTREE_LOCK_AGENT=agente-b
+tap_run out 0 env PATH="$TMP/nohash" WORKTREE_LOCK_HANDOFF=cualquiera "$LOCK" claim "$TMP/wt"
+grep -q '^held: agente-a' <<<"$out"; tap_check $? "traspaso: sin herramienta de hash, un token no toma un candado sin reserva"
+leer; grep -qx "pid=$VIVO" <<<"$LK"; tap_check $? "traspaso: sin herramienta de hash, el candado sigue con el dueño"
+rm -f "$GDIR/agent-lock"
+export WORKTREE_LOCK_PID=$VIVO WORKTREE_LOCK_AGENT=agente-a
+tap_run out 0 "$LOCK" claim "$TMP/wt"
+tap_run out 64 env PATH="$TMP/nohash" "$LOCK" handoff "$TMP/wt"
+grep -q '^handed-off:' <<<"$out"; [ $? = 1 ]; tap_check $? "traspaso: sin herramienta de hash, handoff no da un token"
+leer; grep -q '^handoff=' <<<"$LK"; [ $? = 1 ]; tap_check $? "traspaso: sin herramienta de hash, handoff no deja reserva"
+# Pasado y con el dueño muerto: stale, como cualquier candado de un dueño muerto.
+cat >"$GDIR/agent-lock" <<LK
+pid=$MUERTO
+start=Thu Jan  1 00:00:00 1970
+agent=agente-a
+since=2026-01-01T00:00:00Z
+handoff=$T2
+handoff_since=2026-01-01T00:00:00Z
+LK
+tap_run out 0 "$LOCK" claim "$TMP/wt"
+grep -qx "claimed" <<<"$out"; tap_check $? "traspaso: pasado y con el dueño muerto, claim sin token lo toma"
+# release y handoff también esperan al mutex: un claim con el token puede estar reemplazando el candado.
+rm -f "$GDIR/agent-lock"
+export WORKTREE_LOCK_PID=$VIVO WORKTREE_LOCK_AGENT=agente-a
+tap_run out 0 "$LOCK" claim "$TMP/wt"
+grep -qx "claimed" <<<"$out"; tap_check $? "traspaso: el dueño toma el candado antes de probar el mutex"
+printf 'pid=%s\n' "$VIVO" >"$GDIR/agent-lock.mutex"
+tap_run out 64 "$LOCK" release "$TMP/wt"
+[ -f "$GDIR/agent-lock" ]; tap_check $? "traspaso: con el mutex vivo, release no borra el candado"
+rm -f "$GDIR/agent-lock.mutex"
+tap_run out 0 "$LOCK" claim "$TMP/wt"
+printf 'pid=%s\n' "$VIVO" >"$GDIR/agent-lock.mutex"
+tap_run out 64 "$LOCK" handoff "$TMP/wt"
+leer; grep -qx "pid=$VIVO" <<<"$LK"; tap_check $? "traspaso: con el mutex vivo, el candado sigue ahí para handoff"
+leer; grep -q '^handoff=' <<<"$LK"; [ $? = 1 ]; tap_check $? "traspaso: con el mutex vivo, handoff no reescribe el candado"
+rm -f "$GDIR/agent-lock.mutex"
+unset WORKTREE_LOCK_PID WORKTREE_LOCK_AGENT
+rm -f "$GDIR/agent-lock"
+
+# 16. #356: los skills y el contrato dicen cómo pasar el candado a la sesión que sigue (handoff y WORKTREE_LOCK_HANDOFF).
+if [ "$CHICO" = 1 ]; then
+  for c in "implement-issue: al pasar el trabajo, handoff pasa el candado" "implement-issue: la sesión que sigue lo toma con el token" "implement-issue: después de un handoff no se suelta al final" "review-pr: un worktree pasado no se toma sin el token" "contrato: handoff pasa el candado"; do
+    tap_skip "$c" "proyecto chico (mode: small): su implement-issue no usa worktrees"
+  done
+else
+  seccion .claude/skills/implement-issue/SKILL.md "## 9."
+  grep -qF -- "scripts/agents/worktree-lock.sh handoff <worktree>" <<<"$out"; tap_check $? "implement-issue: al pasar el trabajo, handoff pasa el candado"
+  grep -qF -- "WORKTREE_LOCK_HANDOFF=<token> scripts/agents/worktree-lock.sh claim <worktree>" <<<"$out"; tap_check $? "implement-issue: la sesión que sigue lo toma con el token"
+  grep -qF -e "do not release it at the end" -e "no lo sueltes al final" <<<"$out"; tap_check $? "implement-issue: después de un handoff no se suelta al final"
+  grep -qF -- "handed over" "$RAIZ/.claude/skills/review-pr/SKILL.md"; tap_check $? "review-pr: un worktree pasado no se toma sin el token"
+  grep -qF -- "worktree-lock.sh handoff" "$RAIZ/docs/agents/subagent-contract.md"; tap_check $? "contrato: handoff pasa el candado"
+fi
+if [ "$CHICO" = 0 ] && [ -f "$RAIZ/.claude/skills/implement-issue/SKILL.es.md" ]; then
+  seccion .claude/skills/implement-issue/SKILL.es.md "## 9."
+  grep -qF -- "scripts/agents/worktree-lock.sh handoff <worktree>" <<<"$out"; tap_check $? "implement-issue (es): al pasar el trabajo, handoff pasa el candado"
+  grep -qF -- "WORKTREE_LOCK_HANDOFF=<token> scripts/agents/worktree-lock.sh claim <worktree>" <<<"$out"; tap_check $? "implement-issue (es): la sesión que sigue lo toma con el token"
+  grep -qF -- "no lo sueltes al final" <<<"$out"; tap_check $? "implement-issue (es): después de un handoff no se suelta al final"
+  grep -qF -- "handed over" "$RAIZ/.claude/skills/review-pr/SKILL.es.md"; tap_check $? "review-pr (es): un worktree pasado no se toma sin el token"
+  grep -qF -- "worktree-lock.sh handoff" "$RAIZ/docs/agents/subagent-contract.es.md"; tap_check $? "contrato (es): handoff pasa el candado"
+else
+  for c in "implement-issue (es): al pasar el trabajo, handoff pasa el candado" "implement-issue (es): la sesión que sigue lo toma con el token" "implement-issue (es): después de un handoff no se suelta al final" "review-pr (es): un worktree pasado no se toma sin el token" "contrato (es): handoff pasa el candado"; do
+    tap_skip "$c" "no existe SKILL.es.md o proyecto chico"
+  done
+fi
+
+# 8. El modelo de worktrees de ADR-008 (#378): el reviewer crea su worktree en <repo>-wt/review-<pr>-<sufijo> y lo borra con
+# `git worktree remove`; ningún skill, agente ni script del kit crea un worktree fuera de <repo>-wt (develop, <N>, <N>-test, review-*).
+# fuera_del_modelo <raiz>: deja en $out las líneas `archivo:línea: texto` con el comando `worktree add <destino>` cuyo destino no es
+# <repo>-wt/... ni la variable $WT o $TEST de prepare.sh. Une las líneas que terminan en \ y salta las banderas (-q, --detach, -b <rama>);
+# mira el destino, no la línea entera (un `# ver -wt/` al final o un "$WT" de segundo argumento no lo salvan). Una mención en prosa
+# ("`worktree add`" de una regla) no es un comando. Recorre todo el repo menos .git, docs/decisions (historia) y los test-* / test_*
+# (crean worktrees sueltos de prueba). find -exec y awk terminan siempre con 0 (con LC_ALL=C: el corpus de red.sh trae bytes que no son UTF-8).
+AWK_MODELO='
+function mira(l, n,   r) {
+  if (l !~ /worktree add +[^ `]/) return
+  r = l; sub(/^.*worktree add/, "", r)
+  while (match(r, /^ +(-b +[^ ]+|--?[A-Za-z][A-Za-z-]*)/)) r = substr(r, RLENGTH + 1)
+  if (r ~ /^ *"?\$(WT|TEST)"?( |$)/ || r ~ /^ *"?[^" ]*-wt\// || r ~ /^ *"\$\(dirname "\$[a-z]+"\)\/\$\(basename "\$[a-z]+"\)-wt\//) return
+  print FILENAME ":" n ": " l
+}
+FNR == 1 { acum = ""; ini = 1 }
+{ if (acum == "") ini = FNR; acum = acum $0
+  if (acum ~ /\\$/) { sub(/\\$/, " ", acum); next }
+  mira(acum, ini); acum = "" }
+END { if (acum != "") mira(acum, ini) }'
+fuera_del_modelo() {
+  out=$(find "$1" \( -name .git -o -path '*/docs/decisions' \) -prune -o -type f ! -name 'test-*' ! -name 'test_*' ! -name '*.pyc' -exec env LC_ALL=C awk "$AWK_MODELO" {} +)
+}
+if [ "$CHICO" = 1 ]; then
+  for c in "reviewer: el worktree de revisión va en <repo>-wt/review-<pr>-<sufijo>" "reviewer: borra su worktree de revisión con git worktree remove" "reviewer (es): el worktree de revisión va en <repo>-wt/review-<pr>-<sufijo>" "reviewer (es): borra su worktree de revisión con git worktree remove"; do
+    tap_skip "$c" "$SIN"
+  done
+else
+  mencion .claude/agents/reviewer.md "-wt/review-<pr>-<suffix>" "-wt/review-<pr>-<sufijo>"; tap_check $? "reviewer: el worktree de revisión va en <repo>-wt/review-<pr>-<sufijo>"
+  mencion .claude/agents/reviewer.md "git worktree remove" "git worktree remove"; tap_check $? "reviewer: borra su worktree de revisión con git worktree remove"
+  if [ -f "$RAIZ/.claude/i18n/agents/reviewer.es.md" ]; then
+    grep -qF -- "-wt/review-<pr>-<sufijo>" "$RAIZ/.claude/i18n/agents/reviewer.es.md"; tap_check $? "reviewer (es): el worktree de revisión va en <repo>-wt/review-<pr>-<sufijo>"
+    grep -qF -- "git worktree remove" "$RAIZ/.claude/i18n/agents/reviewer.es.md"; tap_check $? "reviewer (es): borra su worktree de revisión con git worktree remove"
+  else
+    tap_skip "reviewer (es): el worktree de revisión va en <repo>-wt/review-<pr>-<sufijo>" "no existe .claude/i18n/agents/reviewer.es.md en este proyecto"
+    tap_skip "reviewer (es): borra su worktree de revisión con git worktree remove" "no existe .claude/i18n/agents/reviewer.es.md en este proyecto"
+  fi
+fi
+fuera_del_modelo "$RAIZ"
+[ -z "$out" ]; tap_check $? "kit: ningún skill, agente ni script crea un worktree fuera de <repo>-wt"
+# El escáner mismo: un árbol falso con worktrees fuera del modelo, otros dentro y un test suelto.
+mkdir -p "$TMP/falso/.claude/agents" "$TMP/falso/.claude/skills/x" "$TMP/falso/scripts/agents" "$TMP/falso/docs/agents"
+printf 'git worktree add --detach "$(dirname "$r")/$(basename "$r")-review-1-a" ref\n' >"$TMP/falso/.claude/agents/al-lado.md"
+printf 'git worktree add --detach "${TMPDIR:-/tmp}/rev" ref\n' >"$TMP/falso/.claude/skills/x/tmp.sh"
+printf 'git worktree add -q "$WT" "$RAMA"\ngit worktree add -q --detach "$TEST" "$punta"\n' >"$TMP/falso/scripts/agents/prepare.sh"
+printf 'git worktree add --detach "$(dirname "$m")/$(basename "$m")-wt/review-1-a" ref\n' >"$TMP/falso/docs/agents/bien.md"
+printf 'git worktree add -q -b x "$TMP/suelto"\n' >"$TMP/falso/scripts/agents/test-algo.sh"
+printf 'el lock de `.git/config` en `worktree add` o en un `git worktree`\n' >"$TMP/falso/.claude/agents/prosa.md"
+mkdir -p "$TMP/falso/profiles/p"
+printf 'git worktree add /tmp/x # ver ../repo-wt/\n' >"$TMP/falso/.claude/skills/x/coment.sh"
+printf 'git worktree add "$(mktemp -d)" "$WT"\n' >"$TMP/falso/.claude/skills/x/mezcla.sh"
+printf 'git worktree add --detach \\\n  "$(dirname "$r")/x" ref\n' >"$TMP/falso/.claude/skills/x/barra.sh"
+printf 'git worktree add /tmp/p\n' >"$TMP/falso/profiles/p/crea.sh"
+printf 'git worktree add -q -b x \\\n  "$WT" origin/main\n' >"$TMP/falso/.claude/skills/x/barra-bien.sh"
+fuera_del_modelo "$TMP/falso"
+grep -qF -- "al-lado.md" <<<"$out"; tap_check $? "escáner: un worktree al lado del repo es del modelo afuera"
+grep -qF -- "tmp.sh" <<<"$out"; tap_check $? "escáner: un worktree en TMPDIR es del modelo afuera"
+! grep -qE -- "prepare.sh|bien.md|test-algo.sh" <<<"$out"; tap_check $? "escáner: lo que va a <repo>-wt, a las variables de prepare.sh o está en un test no es del modelo afuera"
+! grep -qF -- "prosa.md" <<<"$out"; tap_check $? "escáner: una mención en prosa de worktree add no es un comando"
+grep -qF -- "coment.sh" <<<"$out"; tap_check $? "escáner: un comentario con -wt/ al final no salva a un worktree afuera"
+grep -qF -- "mezcla.sh" <<<"$out"; tap_check $? "escáner: la variable del modelo como segundo argumento no salva a un worktree afuera"
+grep -qF -- "barra.sh" <<<"$out"; tap_check $? "escáner: un destino en la línea de continuación se mira"
+grep -qF -- "crea.sh" <<<"$out"; tap_check $? "escáner: un worktree creado fuera de .claude, scripts y docs/agents se mira"
+! grep -qF -- "barra-bien.sh" <<<"$out"; tap_check $? "escáner: una continuación que va a la variable del modelo no se marca"
+# review-pr dice cómo hallar el checkout principal (un worktree como <repo>-wt/375 no es el <repo>).
+if [ "$CHICO" = 1 ]; then
+  tap_skip "review-pr: halla el checkout principal con worktree list --porcelain" "$SIN"
+else
+  grep -qF -- "worktree list --porcelain" "$RAIZ/.claude/skills/review-pr/SKILL.md"; tap_check $? "review-pr: halla el checkout principal con worktree list --porcelain"
+fi
+if [ -f "$RAIZ/.claude/skills/review-pr/SKILL.es.md" ]; then
+  grep -qF -- "worktree list --porcelain" "$RAIZ/.claude/skills/review-pr/SKILL.es.md"; tap_check $? "review-pr (es): halla el checkout principal con worktree list --porcelain"
+else
+  tap_skip "review-pr (es): halla el checkout principal con worktree list --porcelain" "no existe .claude/skills/review-pr/SKILL.es.md en este proyecto"
+fi
 tap_done

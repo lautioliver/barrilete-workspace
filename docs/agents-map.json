@@ -144,6 +144,7 @@
         "?Dockerfile",
         ".claude/settings.json",
         "scripts/agents/guardrails.py",
+        "scripts/agents/install-encargado.sh",
         ".codex/hooks.json",
         ".github/hooks/**",
         ".cursor/hooks.json",
@@ -159,6 +160,7 @@
       "type": "agents",
       "paths": [
         ".claude/skills/orchestrate/**",
+        ".claude/skills/encargado/**",
         ".claude/agents/**",
         "?.claude/i18n/agents/**",
         "docs/agents/subagent-contract*.md",
@@ -213,10 +215,20 @@
       "run": "bash .claude/skills/implement-issue/test-prepare.sh"
     },
     {
+      "name": "project-status",
+      "when": [
+        "scripts/agents/agents_map.py",
+        ".claude/skills/project-status/status.sh",
+        ".claude/skills/project-status/test-status.sh"
+      ],
+      "run": "bash .claude/skills/project-status/test-status.sh"
+    },
+    {
       "name": "rule-checks",
       "when": [
         "scripts/agents/verify.py",
         "scripts/agents/checks/**",
+        "scripts/agents/red_report.py",
         "scripts/agents/learning.py",
         "scripts/agents/test-checks.sh"
       ],
@@ -231,6 +243,17 @@
         "scripts/agents/test_task_events.py"
       ],
       "run": "bash scripts/agents/test-learning.sh && python3 -m unittest scripts/agents/test_task_events.py"
+    },
+    {
+      "name": "guardrails-learning",
+      "when": [
+        "scripts/agents/guardrails.py",
+        "scripts/agents/test-guardrails-learning.sh",
+        ".codex/hooks.json",
+        ".cursor/hooks.json",
+        ".github/hooks/guardrails.json"
+      ],
+      "run": "bash scripts/agents/test-guardrails-learning.sh"
     },
     {
       "name": "sync-rules",
@@ -270,14 +293,14 @@
     {
       "name": "bitacora",
       "when": [
-        "scripts/agents/bitacora.py",
+        "scripts/agents/bitacora_add.py",
         "scripts/agents/bitacora/**",
-        "scripts/agents/test-bitacora.sh",
-        ".claude/skills/improve-skills/retro.sh",
+        "scripts/agents/test-bitacora-add.sh",
+        ".claude/skills/bitacora/**",
         "docs/agents/bitacora.md",
         "?docs/agents/bitacora.es.md"
       ],
-      "run": "bash scripts/agents/test-bitacora.sh"
+      "run": "bash scripts/agents/test-bitacora-add.sh"
     },
     {
       "name": "orchestrate",
@@ -342,6 +365,22 @@
         "scripts/agents/test-git-quiet.sh"
       ],
       "run": "bash scripts/agents/test-git-quiet.sh"
+    },
+    {
+      "name": "worker-done",
+      "when": [
+        "scripts/agents/worker-done.sh",
+        "scripts/agents/test-worker-done.sh"
+      ],
+      "run": "bash scripts/agents/test-worker-done.sh"
+    },
+    {
+      "name": "install-encargado",
+      "when": [
+        "scripts/agents/install-encargado.sh",
+        "scripts/agents/test-install-encargado.sh"
+      ],
+      "run": "bash scripts/agents/test-install-encargado.sh"
     },
     {
       "name": "guardrails",
