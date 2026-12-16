@@ -227,4 +227,13 @@ create=$(last "terminal create")
 pv=$(jq -r 'to_entries | map(select(.value.win == "proj-cx")) | .[0].value.provider' "$REG")
 [ "$pv" = codex ]; tap_check $? "chat --proveedor codex: el registro dice codex" "$pv"
 
+# 4. una carpeta que es su propio proyecto y Orca no conoce: se prueba una vez, no dos
+printf '%s\n' "$TMP/fuera" >"$OR_FAKE/reject"
+cd "$TMP/fuera"
+: >"$OR_FAKE/log"
+tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" chat
+n=$(cnt "terminal create --worktree path:$TMP/fuera ")
+[ "$n" = 1 ]; tap_check $? "chat: no reintenta dos veces la misma carpeta" "$n | $(log) | $out"
+cd "$REPO"
+
 tap_done
