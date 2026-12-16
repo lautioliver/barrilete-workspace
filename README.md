@@ -291,6 +291,14 @@ Todo pasa por la CLI de Orca (`orca`, `lib/orca.sh`).
   terminal (`orca terminal read --screen`, con las filas cortadas al ancho de la terminal unidas como hace tmux con `-J`); consulta a Orca una vez por consulta y `bk monitor`, en cada refresco; con Orca sin responder no lista ninguno. **`bk go <agente>`** muestra su terminal
   (`orca terminal focus`), por su nombre o por una parte del nombre si es el único; **`bk stop <agente>`** cierra
   su terminal, cancela su tarea y limpia su estado. `bk stop` nunca cierra una terminal que no está en el registro.
+- **Hablar con un agente** (`tests/test_orca_hablar.sh`): **`bk say <agente> "…"`** le escribe a su terminal
+  (`orca terminal send --text … --enter`) después de la confirmación de una persona, como siempre. Si el agente está
+  trabajando (su estado, `working`, sale del hook), el mensaje se encola en su tarea y el hook lo escribe al terminar el turno
+  (`bk say --now` lo escribe ya). Con un menú abierto en su pantalla, solo pasa un número. **`bk peek [agente] [n]`**
+  muestra su pantalla (`orca terminal read --screen`; sin agente, un resumen de cada uno), y **`bk watch <agente>`** muestra
+  su terminal en Orca, como `bk go` (el espejo en vivo sin agente es del workspace de tmux). **`bk review <pr>`** y
+  **`bk fix <pr> "…"`** lanzan el reviewer (`pr<n>`) y el implementer (`f<n>`, en el worktree de la rama del PR) como
+  cualquier agente de Orca, y se les habla igual.
 - **Contexto alto**: con Orca, el aviso de `context_hook.py` manda a seguir en un chat nuevo con `bk handoff` (sin las teclas de tmux ni de Herdr).
 - **`bk open <proyecto|ruta>`** muestra el workspace de ese proyecto en Orca (`orca worktree activate`); sin
   argumento lista los workspaces de Orca.

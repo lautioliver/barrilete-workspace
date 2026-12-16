@@ -177,7 +177,7 @@ uso: bk [comando] [--dry-run]
                     Si el agente está trabajando, se encola y se escribe al terminar su turno (--now: ya; si corre
                     en otra máquina de Herdr, hc exec --on <m> bk say lo encola allá)
                     Con Herdr, también por su número fijo o por máquina: bk say 3 "…", bk say pc/3 "…", bk say i42 "…"
-  watch [ventana]   pantalla de un agente en vivo, solo lectura (sin ventana: toma el próximo
+  watch [ventana]   pantalla de un agente en vivo, solo lectura (con Herdr u Orca muestra su terminal; sin ventana: toma el próximo
                     agente que nadie esté mirando; --all: todos en un panel, como en el workspace)
   stop <agente>     cerrar la ventana del agente (el worktree queda; su tarea queda cancelada)
                     Con Herdr, un número de una o dos cifras es el de la ventana: bk stop 7 cierra el agente de
@@ -585,7 +585,7 @@ relaunch_chat() {
 need_tmux() { command -v tmux >/dev/null || die "falta tmux (brew install tmux)"; }
 need_backend() { case "$BACKEND" in herdr) need_herdr ;; orca) need_orca ;; *) need_tmux ;; esac; }
 # tmux_only <comando> <qué hay en Herdr>: lo que es del workspace de tmux (riel, tira, fotos) no corre con Herdr
-tmux_only() { [ "$BACKEND" = tmux ] || die "bk $1 es del workspace de tmux. Con Herdr: $2"; }
+tmux_only() { [ "$BACKEND" = tmux ] || die "bk $1 es del workspace de tmux. Con Herdr u Orca: $2"; }
 
 has_window() {
   if [ "$BACKEND" = herdr ]; then [ -n "$(hd_term_of_win "$1")" ]; return; fi
@@ -951,8 +951,7 @@ agent_target() {
 # Ver la pantalla de un agente sin entrar. Sin ventana: un resumen de todas.
 peek() {
   need_backend
-  [ "$BACKEND" != orca ] || return 0   # stub del rojo (#156)
-  [ "$BACKEND" = herdr ] || tmux has-session -t "$SESSION" 2>/dev/null || die "no hay agentes (sesión tmux '$SESSION' vacía)"
+  [ "$BACKEND" != tmux ] || tmux has-session -t "$SESSION" 2>/dev/null || die "no hay agentes (sesión tmux '$SESSION' vacía)"
   local win="${1:-}" n="${2:-}" rc=0
   if [ -n "$win" ]; then
     win=$(resolve_win "$win") || rc=$?
@@ -1020,10 +1019,9 @@ confirmar_humano() {
 
 say() {
   need_backend
-  [ "$BACKEND" != orca ] || return 0   # stub del rojo (#156)
   local now=0; [ "${1:-}" = "--now" ] && { now=1; shift; }
   [ $# -gt 0 ] || die 'bk say [--now] ["agente"] "mensaje"   (agente: nombre, <máquina>/<n> o palabra; sin él, el que te espera)'
-  [ "$BACKEND" = herdr ] || tmux has-session -t "$SESSION" 2>/dev/null || die "no hay agentes (sesión tmux '$SESSION' vacía)"
+  [ "$BACKEND" != tmux ] || tmux has-session -t "$SESSION" 2>/dev/null || die "no hay agentes (sesión tmux '$SESSION' vacía)"
   local win msg rc=0
   if [ $# -eq 1 ]; then
     msg="$1"; win=$(python3 "$WS/lib/agents.py" auto) || rc=$?
@@ -1100,11 +1098,10 @@ watch_pick() {
   done < <(tmux list-windows -t "$SESSION" -F '#{window_name} #{pane_dead} #{pane_current_command}' 2>/dev/null)
 }
 watch() {
-  [ "$BACKEND" != orca ] || return 0   # stub del rojo (#156)
-  if [ "$BACKEND" = herdr ]; then
-    # En Herdr el agente se mira en su pestaña: bk watch <agente> la muestra
+  if [ "$BACKEND" != tmux ]; then
+    # En Herdr y en Orca el agente se mira en su pestaña: bk watch <agente> la muestra
     [ -n "${1:-}" ] && [ "$1" != --all ] && { go "$1"; return; }
-    tmux_only watch "los agentes están en la lista de Herdr (bk go <agente> muestra uno)"
+    tmux_only watch "los agentes están en la lista de Herdr o en la barra de Orca (bk go <agente> muestra uno)"
   fi
   need_tmux
   # Columna del workspace: todos los agentes en un panel que se reparte solo
