@@ -13,6 +13,9 @@ cada llamada, con sus argumentos separados por espacios, en $OR_FAKE/log. Imprim
   worktree set|activate …, worktree list                                     ok; list: $OR_FAKE/worktrees.json o []
 Con $OR_FAKE/list-falla, `terminal list` falla: si dice "siempre", siempre; si dice "tras-create", desde el próximo create;
 si dice "una-vez", solo la próxima consulta.
+En la pantalla, una línea que empieza con "~~" es la continuación de la anterior (una fila cortada al ancho de la terminal):
+sale con tailRows[i].wrapped = true, como Orca, y cada fila sin sus espacios del final (trailingSpaces). Con
+$OR_FAKE/rawtail-<h>, su contenido (JSON) es el tail tal cual (null, un número…).
 Una terminal huérfana (Orca se reinició) viene con worktreePath vacío y su ruta en worktreeId ("<repo>::<ruta>").
   repo show --repo path:<dir>                                                si muestra los worktrees que no creó Orca:
                                                                              $OR_FAKE/visibilidad (show, hide) o show
@@ -104,7 +107,19 @@ def main(a):
                 text = open(os.path.join(D, f"screen-{h}")).read()
             except OSError:
                 text = ""
-            ok({"terminal": {"handle": h, "tail": text.splitlines(), "truncated": False}})
+            rows, info = [], []
+            for l in text.splitlines():
+                wrapped = l.startswith("~~")
+                l = l[2:] if wrapped else l
+                rows.append(l.rstrip())
+                info.append({"wrapped": wrapped, "trailingSpaces": len(l) - len(l.rstrip())})
+            term = {"handle": h, "tail": rows, "tailRows": info, "truncated": False}
+            try:
+                term["tail"] = json.load(open(os.path.join(D, f"rawtail-{h}")))
+                del term["tailRows"]
+            except (OSError, ValueError):
+                pass
+            ok({"terminal": term})
         ok({"terminal": {"handle": h}})
     if a[:1] == ["worktree"]:
         if a[1:2] == ["list"]:

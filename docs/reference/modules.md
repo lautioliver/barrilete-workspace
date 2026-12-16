@@ -11,7 +11,7 @@ Cada archivo de `lib/` dice en su encabezado qué hace y cómo se usa; esta tabl
 | Backend Orca | `lib/orca.sh` | terminales de Orca por agente (en el workspace de su worktree) y por chat (en el principal del proyecto), y el registro de bk (`~/.cache/bk/orca/terminals.json`); épica #149 |
 | Varias máquinas | `lib/machines.py` | `bk machines sync`: el mismo commit de bk en cada máquina conectada a Herdr |
 | Datos para Herdr | `lib/herdr_hub.py`, `lib/herdr_side.py`, `lib/herdr_epica.py` (con `lib/kit_check.py`: dónde se puede lanzar y por qué no), `lib/herdr_todo.py`, `lib/herdr_tasks.py`, `lib/herdr_subagents.py`, `lib/espacios.py` | el JSON de cada panel (`bk _hub`, `_side`, `_epica`, `_todo`, `_tasks`, `_subagents`, `_espacios`) y las imágenes de carpetas/espacios (`bk _logo`) |
-| Agentes y estado | `hooks/agent_state.sh`, `lib/agents.py`, `lib/gentle.py`, `lib/names.py` | estado de cada sesión, quién es quién, glifos y colores, nombres vivos |
+| Agentes y estado | `hooks/agent_state.sh`, `lib/agents.py`, `lib/gentle.py`, `lib/names.py` | estado de cada sesión (con tmux, Herdr u Orca), quién es quién, glifos y colores, nombres vivos |
 | Tareas | `lib/tasks.py`, `lib/checkpoints.py` | tareas del kit (ADR-005), `bk done`, `bk approve`; lo que te espera |
 | Seguir en otro chat | `lib/handoff.py`, `lib/context_hook.py` | formato del resumen; aviso de contexto alto |
 | Entrar a main | `lib/land.py`, `githooks/reference-transaction`, `lib/checks.sh` | `bk land`, claims, hook que protege `main`, los checks |

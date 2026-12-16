@@ -17,7 +17,7 @@
 
 1. Claude Code y Cursor Agent disparan sus hooks de ciclo de vida.
 2. `hooks/agent_state.sh` y `scripts/agents/cursor_state.py` escriben en `~/.cache/sketchybar/agents/<sesión>.json`: estado, rol, modelo, issue y pane (en Herdr, la terminal de `HC_TERMINAL_ID`).
-3. `lib/agents.py` lee esos archivos y los cruza con las ventanas de tmux o las terminales de Herdr; de ahí leen `bk ls`, la tira, el riel, `bk monitor`, `bk s` y `bk _hub`.
+3. `lib/agents.py` lee esos archivos y los cruza con las ventanas de tmux, las terminales de Herdr o las de Orca (el registro de `bk backend orca`); de ahí leen `bk ls`, la tira, el riel, `bk monitor`, `bk s` y `bk _hub`.
 4. Los glifos y colores de cada estado salen de `gentle.STATES` (`lib/gentle.py`).
 
 ## Cómo se lanza un agente (`bk run <issue>`)

@@ -1,7 +1,7 @@
 # barrilete-workspace
 
 Workspace personal de agentes sobre [Barrilete Kit](https://github.com/lautioliver/barrilete-kit), manejado desde la terminal.
-Los agentes corren en tmux o Herdr; `bk ls`, la tira y `bk monitor` muestran su estado (rol, modelo, issue) y `bk checkpoints`, lo que te espera. Cursor Agent abierto en una terminal de Herdr, incluso desde un chat existente, se adopta y aparece en AGENTES aunque no publique estado OSC.
+Los agentes corren en tmux, Herdr u Orca; `bk ls`, la tira y `bk monitor` muestran su estado (rol, modelo, issue) y `bk checkpoints`, lo que te espera. Cursor Agent abierto en una terminal de Herdr, incluso desde un chat existente, se adopta y aparece en AGENTES aunque no publique estado OSC.
 
 ```
 bk                 (workspace)      bk s             (sesiones)
@@ -64,7 +64,7 @@ siguen todos en la sesión `agents`. `bk open` sin argumento lista los workspace
   informó uso, dice `desconocido` con el motivo en el aviso; nunca muestra el de otra sesión ni el de Claude. Una
   sesión se considera activa si su rollout se escribió en los últimos 10 minutos.
   Al agente se lo dice un hook de Claude Code (`lib/context_hook.py`, en `UserPromptSubmit` y `PostToolUse`): un mensaje
-  en su contexto al cruzar el ámbar (recomendar `/clear` o un chat nuevo: con Herdr, `alt+h`, que pide el resumen; con tmux, `alt+n`), al cruzar el umbral (cerrar en un punto estable y dejar
+  en su contexto al cruzar el ámbar (recomendar `/clear` o un chat nuevo: con Herdr, `alt+h`, que pide el resumen; con tmux, `alt+n`; con Orca, `bk handoff`), al cruzar el umbral (cerrar en un punto estable y dejar
   el resumen para seguir, abajo; un agente de bk termina con su `bk done`) y después cada +100k. No repite (estado en `~/.cache/bk/context_hook/`),
   no corre en subagentes y ante cualquier error no dice nada. Se instala en `~/.claude/settings.json`, en `hooks`:
   `{"type": "command", "command": "python3 ~/barrilete-workspace/lib/context_hook.py", "timeout": 5}` en
@@ -285,9 +285,13 @@ Todo pasa por la CLI de Orca (`orca`, `lib/orca.sh`).
   mismo workspace, y al lanzar se sacan las que Orca ya cerró. Si Orca no responde, bk lo dice, no lanza ni saca a
   nadie del registro. El «pane» de bk es el handle de la terminal
   (`term_…`): el hook de estado lo toma de `ORCA_TERMINAL_HANDLE`, así la sesión real reemplaza al pre-registro.
-- **`bk ls`** lista los agentes del registro que siguen vivos en Orca; **`bk go <agente>`** muestra su terminal
+- **`bk ls`** lista los agentes del registro que siguen vivos en Orca, con su estado (`working`, `waiting`, `done`…: el hook
+  `hooks/agent_state.sh` anota la sesión con el handle de la terminal, `ORCA_TERMINAL_HANDLE`, como pane; `-` si todavía no
+  hay sesión). `lib/agents.py` (`waiting`, `resolve`, `state`, el selector) lee el mismo registro y la pantalla de cada
+  terminal (`orca terminal read --screen`, con las filas cortadas al ancho de la terminal unidas como hace tmux con `-J`); consulta a Orca una vez por consulta y `bk monitor`, en cada refresco; con Orca sin responder no lista ninguno. **`bk go <agente>`** muestra su terminal
   (`orca terminal focus`), por su nombre o por una parte del nombre si es el único; **`bk stop <agente>`** cierra
   su terminal, cancela su tarea y limpia su estado. `bk stop` nunca cierra una terminal que no está en el registro.
+- **Contexto alto**: con Orca, el aviso de `context_hook.py` manda a seguir en un chat nuevo con `bk handoff` (sin las teclas de tmux ni de Herdr).
 - **`bk open <proyecto|ruta>`** muestra el workspace de ese proyecto en Orca (`orca worktree activate`); sin
   argumento lista los workspaces de Orca.
 - **Los chats** (`kind: chat` en el registro): **`bk chat`** abre un chat en una terminal nueva del workspace principal

@@ -39,13 +39,13 @@ R, DIM, BOLD = "\033[0m", "\033[2m", "\033[1m"
 ROSE, AMBER, GREEN, IRIS = G.ROSE, G.AMBER, G.GREEN, G.IRIS
 
 
-_HC_HUNG = []   # Herdr no respondió a tiempo en esta corrida: no se lo vuelve a esperar
+_HC_HUNG = []   # Herdr u Orca no respondió a tiempo: no se lo vuelve a esperar en esta consulta (gather() empieza de nuevo con Orca)
 
 
 def sh(*args, timeout=5):
     """La salida del comando, o "" si falla. Si hc (Herdr) no responde a tiempo una vez, las demás llamadas a hc de
     esta corrida devuelven "" enseguida: con Herdr colgado, bk ls y los paneles no suman una espera por terminal."""
-    hc = bool(args) and args[0] == HC
+    hc = bool(args) and args[0] in (HC, OR_BIN)
     if hc and _HC_HUNG:
         return ""
     try:
@@ -58,8 +58,8 @@ def sh(*args, timeout=5):
         return ""
 
 
-# ---------- tmux o Herdr ----------
-# Con Herdr (bk backend herdr, lib/herdr.sh) no hay ventanas de tmux: cada agente y cada chat es una terminal de
+# ---------- tmux, Herdr u Orca ----------
+# Con Herdr (bk backend herdr, lib/herdr.sh) no hay ventanas de tmux (con Orca, más abajo, tampoco): cada agente y cada chat es una terminal de
 # herdr-core con etiquetas bk.* y su "pane" es la dirección de la terminal (t7), la misma que anota el hook.
 # hc por su ruta si no está en el PATH: el hook de estado (hooks/agent_state.sh) corre con un PATH corto.
 HC = os.environ.get("BK_HC") or shutil.which("hc") or os.path.expanduser("~/.local/bin/hc")
@@ -68,7 +68,7 @@ _HC_LABELS = {}   # dirección -> etiquetas bk.* de la terminal
 
 
 def backend():
-    """tmux o herdr: lo mismo que decide bin/bk (BK_BACKEND; si no, ~/.config/bk/backend)."""
+    """tmux, herdr u orca: lo mismo que decide bin/bk (BK_BACKEND; si no, ~/.config/bk/backend)."""
     b = os.environ.get("BK_BACKEND", "")
     real = os.environ.get("BK_TEST_REAL_HOME", "") if os.environ.get("BK_TEST_STRICT") == "1" else ""
     home = os.path.expanduser("~")
@@ -79,15 +79,72 @@ def backend():
         except OSError:
             b = ""
     if not b and os.environ.get("BK_TEST_STRICT") == "1":   # como bin/bk: en los checks, un test dice su backend
-        print("bk: este test corre lib/agents.py sin backend: fijá BK_BACKEND (tmux, herdr) o ~/.config/bk/backend en su HOME",
+        print("bk: este test corre lib/agents.py sin backend: fijá BK_BACKEND (tmux, herdr, orca) o ~/.config/bk/backend en su HOME",
               file=sys.stderr)
         sys.exit(3)
-    return "herdr" if b == "herdr" else "tmux"
+    return b if b in ("herdr", "orca") else "tmux"
 
 
 def pane_machine(pane):
     """Nombre de la otra máquina de Herdr si la terminal es <máquina>/<t>; "" si corre en esta."""
     return pane.split("/", 1)[0] if backend() == "herdr" and "/" in (pane or "") else ""
+
+
+# Con Orca (bk backend orca, lib/orca.sh) Orca no deja etiquetar terminales: bk anota las suyas en un registro
+# ({handle: {kind, win, project, role, ref, dir, wt…}}) y su "pane" es el handle (term_…), el de ORCA_TERMINAL_HANDLE.
+OR_BIN = os.environ.get("BK_ORCA") or "orca"
+OR_REG = os.environ.get("BK_ORCA_REG") or os.path.expanduser("~/.cache/bk/orca/terminals.json")
+
+
+_OR_LIVE = []   # la lista de esta consulta (una a Orca por gather(), no una por chats() y windows())
+
+
+def or_live():
+    """Cacheada hasta el próximo gather(). {handle: carpeta de su workspace} de las terminales vivas de Orca, o None si Orca no responde (como or_live de lib/orca.sh)."""
+    if not _OR_LIVE:
+        _OR_LIVE.append(_or_live())
+    return _OR_LIVE[0]
+
+
+def _or_live():
+    try:
+        j = json.loads(sh(OR_BIN, "terminal", "list", "--json") or "{}")
+        ts = j["result"]["terminals"]
+        if j.get("ok") is not True or not isinstance(ts, list):
+            return None
+        out = {}
+        for t in ts:
+            wt = t.get("worktreePath") or ""
+            if not wt:
+                wid = t.get("worktreeId") or ""
+                wt = wid.split("::")[-1] if "::" in wid else ""
+            out[t["handle"]] = wt
+        return out
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def or_terms(kind):
+    """Terminales de Orca del registro de bk con ese tipo que siguen vivas en su workspace: [(handle, entrada)].
+    Vacío si Orca no responde (no se sabe cuáles viven)."""
+    try:
+        reg = json.load(open(OR_REG))
+    except (OSError, ValueError):
+        return []
+    live = or_live()
+    if not isinstance(reg, dict) or live is None:
+        return []
+    out = []
+    for h, e in reg.items():
+        if not isinstance(e, dict) or e.get("kind") != kind or h not in live or not e.get("win"):
+            continue
+        if (e.get("wt") or "") != "" and live[h] != "" and live[h] != e["wt"]:   # un handle que ahora es de otra terminal
+            continue
+        _HC_CWD[h] = e.get("dir") or ""
+        _HC_LABELS[h] = {"bk.win": e["win"], "bk.role": e.get("role") or "", "bk.ref": e.get("ref") or "",
+                         "bk.name": e.get("name") or ""}
+        out.append((h, e))
+    return out
 
 
 def hc_terms(kind):
@@ -115,8 +172,37 @@ def hc_terms(kind):
     return out
 
 
+def _or_unwrap(tail, info):
+    """Las filas de la pantalla de Orca, con las cortadas al ancho de la terminal (tailRows[i].wrapped) unidas a la
+    anterior, como tmux con -J. Sin tailRows, cada fila es una línea."""
+    rows = [str(x) for x in tail]
+    if not isinstance(info, list) or len(info) != len(rows):
+        return rows
+    out, gap = [], 0
+    for row, meta in zip(rows, info):
+        meta = meta if isinstance(meta, dict) else {}
+        if out and meta.get("wrapped") is True:
+            out[-1] += " " * gap + row   # Orca saca los espacios del final de la fila: se los vuelve a poner
+        else:
+            out.append(row)
+        sp = meta.get("trailingSpaces")
+        gap = sp if isinstance(sp, int) and 0 < sp < 200 else 0
+    return out
+
+
 def pane_text(pane, lines=40):
-    """Lo último que se ve en el pane (tmux) o en la terminal (Herdr)."""
+    """Lo último que se ve en el pane (tmux) o en la terminal (Herdr, Orca)."""
+    if backend() == "orca":
+        try:
+            term = json.loads(sh(OR_BIN, "terminal", "read", "--terminal", pane, "--screen", "--json") or "{}")["result"]["terminal"]
+            tail, info = term["tail"], term.get("tailRows")
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return ""
+        if isinstance(tail, str):
+            tail, info = tail.splitlines(), None
+        if not isinstance(tail, list):   # null, un número…: sin pantalla
+            return ""
+        return "\n".join(_or_unwrap(tail, info)[-lines:])
     if backend() == "herdr":
         if "/" in (pane or ""):   # que una máquina remota tarde no marca como colgado al Herdr local
             try:
@@ -130,7 +216,7 @@ def pane_text(pane, lines=40):
 
 
 def pane_cwd(pane):
-    if backend() == "herdr":
+    if backend() in ("herdr", "orca"):
         return _HC_CWD.get(pane, "")
     return sh("tmux", "display-message", "-p", "-t", pane, "#{pane_current_path}").strip()
 
@@ -302,6 +388,10 @@ def chats(sts):
     """Los chats de los workspaces (bk-<proyecto>, bk-<proyecto>-2…): {sesión: (pane, nombre, wid)}.
     Con Herdr: las terminales con bk.kind=chat, por su nombre (<proyecto>, o <máquina>/<proyecto> si corre en otra)."""
     out = {}
+    if backend() == "orca":
+        for h, e in or_terms("chat"):
+            out.setdefault(e["win"], (h, e.get("name") or "", ""))
+        return out
     if backend() == "herdr":
         for addr, labels in hc_terms("chat"):
             m = addr.split("/", 1)[0] if "/" in addr else ""
@@ -337,6 +427,10 @@ def windows():
     """{ventana: pane del agente}. Si el agente está de visita en un workspace (alt+shift+N), su pane real.
     Con Herdr: las terminales con bk.kind=agent, por bk.win (<máquina>/<bk.win> si es de otra máquina)."""
     out = {}
+    if backend() == "orca":
+        for h, e in or_terms("agent"):
+            out.setdefault(e["win"], h)
+        return out
     if backend() == "herdr":
         for addr, labels in hc_terms("agent"):
             m = addr.split("/", 1)[0] if "/" in addr else ""
@@ -535,6 +629,9 @@ def pane_state_of(pane):
 
 def gather(fetch_titles=True, look=True, chats_too=True):
     """Lista de agentes de la sesión `agents` (y otras máquinas de Herdr), con lo necesario para nombrarlos."""
+    if backend() == "orca":   # cada refresco (bk monitor) vuelve a preguntarle a Orca, también si la vez anterior no respondió
+        _OR_LIVE.clear()
+        _HC_HUNG.clear()
     titles, sts, now, tks = load_titles(), states(), time.time(), task_by_window()
     conn = set(machines()) if backend() == "herdr" and os.environ.get("BK_REMOTE") != "0" else set()
     out = []
@@ -542,7 +639,7 @@ def gather(fetch_titles=True, look=True, chats_too=True):
         machine = pane_machine(pane)
         win = key.split("/", 1)[1] if machine and "/" in key else key
         target = f"{machine}/{win}" if machine else win
-        lab = _HC_LABELS.get(pane, {}) if backend() == "herdr" else {}
+        lab = _HC_LABELS.get(pane, {}) if backend() in ("herdr", "orca") else {}
         st = sts.get(pane, {})
         m = WIN_RE.match(win)
         kind, num = (m.group(1), m.group(2)) if m else ("", "")
@@ -583,7 +680,7 @@ def gather(fetch_titles=True, look=True, chats_too=True):
             machine = pane_machine(pane)
             ws = key.split("/", 1)[1] if machine and "/" in key else key
             target = f"chat:{machine}/{ws}" if machine else f"chat:{ws}"
-            lab = _HC_LABELS.get(pane, {}) if backend() == "herdr" else {}
+            lab = _HC_LABELS.get(pane, {}) if backend() in ("herdr", "orca") else {}
             st = sts.get(pane, {})
             state = st.get("state", "")
             why = ""
