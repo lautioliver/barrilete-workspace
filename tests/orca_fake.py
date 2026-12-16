@@ -9,8 +9,10 @@ cada llamada, con sus argumentos separados por espacios, en $OR_FAKE/log. Imprim
   terminal focus|switch --terminal <h>                                       ok si existe
   terminal read --terminal <h> [--screen]                                    su "pantalla" ($OR_FAKE/screen-<h>) en tail
   terminal send --terminal <h> --text <t> [--enter]                          ok si existe
+  terminal rename --terminal <h> [--title <t>]                               cambia el título (sin --title, lo borra)
   worktree set|activate …, worktree list                                     ok; list: $OR_FAKE/worktrees.json o []
-Con $OR_FAKE/list-falla, `terminal list` falla: si dice "siempre", siempre; si dice "tras-create", desde el próximo create.
+Con $OR_FAKE/list-falla, `terminal list` falla: si dice "siempre", siempre; si dice "tras-create", desde el próximo create;
+si dice "una-vez", solo la próxima consulta.
 Una terminal huérfana (Orca se reinició) viene con worktreePath vacío y su ruta en worktreeId ("<repo>::<ruta>").
   repo show --repo path:<dir>                                                si muestra los worktrees que no creó Orca:
                                                                              $OR_FAKE/visibilidad (show, hide) o show
@@ -83,11 +85,17 @@ def main(a):
     if a[:2] == ["terminal", "list"]:
         if list_fails() == "siempre":
             fail("runtime_unavailable")
+        if list_fails() == "una-vez":
+            os.remove(os.path.join(D, "list-falla"))
+            fail("runtime_unavailable")
         ok({"terminals": st["terminals"]})
-    if a[:1] == ["terminal"] and a[1:2] and a[1] in ("close", "focus", "switch", "read", "send"):
+    if a[:1] == ["terminal"] and a[1:2] and a[1] in ("close", "focus", "switch", "read", "send", "rename"):
         h = opt(a, "--terminal")
         if h not in live:
             fail(f"no terminal {h}")
+        if a[1] == "rename":
+            live[h]["title"] = opt(a, "--title") or ""
+            save(st)
         if a[1] == "close":
             st["terminals"] = [t for t in st["terminals"] if t["handle"] != h]
             save(st)

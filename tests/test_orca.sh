@@ -237,4 +237,13 @@ echo '{}' >"$REG"; echo '{"n": 95, "terminals": [{"handle": "term_95", "title": 
 out=$(BK_ORCA="$TMP/fake/orca"; . "$ROOT/lib/orca.sh"; or_reg_add term_95 agent i5 proj implementer "#5" "" /link/5 /link/5; or_agents)
 [[ "$out" == i5* ]]; tap_check $? "registro: si Orca escribe la carpeta de otra forma, el agente sigue siendo suyo" "$out | $(cat "$REG")"
 
+# bk run: el respaldo de otro workspace es solo para chats sueltos; un agente falla con el error de Orca
+rm -rf "$XDG_STATE_HOME/bk/tasks"; echo '{}' >"$REG"; : >"$OR_FAKE/log"
+printf '%s\n' "$WT" "$REPO" >"$OR_FAKE/reject"; echo '[{"path": "/otro/ws", "displayName": "otro"}]' >"$OR_FAKE/worktrees.json"
+tap_run out 1 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" run 7 --role implementer
+n=$(cnt "terminal create --worktree path:/otro/ws")
+[ "$n" = 0 ]; tap_check $? "run: si Orca no conoce ni el worktree ni el proyecto, no abre al agente en otro workspace" "$n | $(log) | $out"
+[[ "$out" == *"no creó la terminal"* ]]; tap_check $? "run: si Orca no crea la terminal, sale el error de Orca" "$out"
+rm -f "$OR_FAKE/reject" "$OR_FAKE/worktrees.json"
+
 tap_done

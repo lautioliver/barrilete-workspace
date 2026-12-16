@@ -264,7 +264,7 @@ pisan con los del repo (se editan acá).
 ## Orca en vez de tmux (`bk backend orca`)
 `bk backend orca` hace que los agentes vivan en la app Orca (`bk backend tmux` vuelve; queda en
 `~/.config/bk/backend`, y `BK_BACKEND` manda para un comando). Es el backend de la épica #149: por ahora anda
-`bk run`, `ls`, `go`, `stop` y `open`; los chats, `say`, `peek`, el estado y las cuentas llegan en sus issues.
+`bk run`, `ls`, `go`, `stop`, `open` y los chats (`chat`, `name`, `handoff`); `say`, `peek`, el estado y las cuentas llegan en sus issues.
 Todo pasa por la CLI de Orca (`orca`, `lib/orca.sh`).
 
 - **Cada agente, una terminal de Orca en su worktree**: `bk run N` abre una terminal titulada `iN` en el workspace
@@ -288,6 +288,23 @@ Todo pasa por la CLI de Orca (`orca`, `lib/orca.sh`).
   su terminal, cancela su tarea y limpia su estado. `bk stop` nunca cierra una terminal que no está en el registro.
 - **`bk open <proyecto|ruta>`** muestra el workspace de ese proyecto en Orca (`orca worktree activate`); sin
   argumento lista los workspaces de Orca.
+- **Los chats** (`kind: chat` en el registro): **`bk chat`** abre un chat en una terminal nueva del workspace principal
+  del proyecto, titulada con el nombre del proyecto (`proj`, y `proj-2`, `proj-3`… si ya hay otro); lleva
+  `BK_PROJECT`, la cuenta y el proveedor de siempre, y el registro anota el proveedor. `--nombre X` le pone ese
+  nombre a la pestaña; `--suelto` lo abre en `~/.bk/chats` (con `cd`, en el workspace del proyecto de acá, o en el
+  de este chat si ya es un chat suelto; fuera de un proyecto de Orca, en cualquier workspace que Orca conozca);
+  `--rama X` y `--carpeta D` lo abren en el workspace de esa carpeta (`<proyecto>-<rama>`), y si ya hay un chat en
+  esa carpeta (se busca por la carpeta del registro, no por el nombre) lo muestran. `--proveedor P` elige el
+  proveedor. Si Orca no responde, no abre otro: podría quedar duplicado. Los chats no los listan `bk ls` ni `bk go`
+  (son de los agentes): se llega a ellos por su pestaña de Orca, y `bk handoff <nombre>` los encuentra por su nombre.
+  **`bk name "<nombre>"`** (desde un chat) renombra la terminal (`orca terminal rename`) y lo anota en el registro;
+  sin nombre lo muestra, y `bk name -` vuelve al título automático. **`bk handoff [chat]`** pide el resumen al chat
+  (por su nombre o el de esta terminal); cuando lo escribe, **`bk chat --desde <chat|sesión>`** abre el chat nuevo
+  con el resumen como primer mensaje y, con `bk handoff --cerrar`, cierra el viejo (el aviso por clic es de Herdr:
+  con Orca el chat nuevo se abre solo si lo pidió la persona). El chat nuevo de un chat suelto se abre en el
+  workspace donde estaba el viejo. Si la terminal nueva ya tomó el resumen y falla el registro, queda abierta y
+  bk avisa: no la cierres, tiene el único ejemplar. El relanzado del chat al cambiar de cuenta llega con
+  las cuentas (#155).
 
 ## Sesiones (`bk s` · `C-a s`)
 Selector estilo Orca (`lib/sessions.py`): arriba las sesiones abiertas (Enter salta a su pane; un agente que

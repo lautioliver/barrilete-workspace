@@ -26,7 +26,7 @@ def main():
             pass
         return
     state = {
-        "pane": os.environ.get("TMUX_PANE") or os.environ.get("HC_TERMINAL_ID", ""),
+        "pane": os.environ.get("TMUX_PANE") or os.environ.get("HC_TERMINAL_ID") or os.environ.get("ORCA_TERMINAL_HANDLE", ""),
         "state": {"SessionStart": "idle", "UserPromptSubmit": "working", "PreToolUse": "working",
                   "PostToolUse": "working", "PermissionRequest": "waiting", "Stop": "done",
                   "Interrupt": "done"}.get(event_name, ""),
