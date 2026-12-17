@@ -1,16 +1,27 @@
 #!/bin/sh
 # main protegido: solo se mueve con bk land (que lo hace bajo un mutex, después de rebasar y correr los checks)
-# y solo hacia adelante. Salida de emergencia: BK_MAIN_OK=1. Corre aunque uses --no-verify.
+# y solo hacia adelante. Traer main desde GitHub (git fetch + git merge --ff-only origin/main) también pasa: el commit nuevo
+# tiene que ser exactamente refs/remotes/origin/main y descender de main. Salida de emergencia: BK_MAIN_OK=1.
+# Corre aunque uses --no-verify.
 [ "$1" = prepared ] || exit 0
 zero=0000000000000000000000000000000000000000
 while read -r old new ref; do
   [ "$ref" = refs/heads/main ] || continue
   [ "${BK_MAIN_OK:-}" = 1 ] && continue
   if [ "${BK_LANDING:-}" != 1 ]; then
+    # fast-forward a la punta de origin/main (en una misma transacción con el fetch se ve el origin/main viejo: no pasa)
+    # (git update-ref sin <oldvalue> manda old en ceros: el valor actual de main sale de la ref, que en "prepared" no cambió)
+    cur=$(git rev-parse -q --verify refs/heads/main 2>/dev/null)
+    if [ "$new" != "$zero" ] && [ -n "$cur" ] && [ "$new" = "$(git rev-parse -q --verify refs/remotes/origin/main 2>/dev/null)" ] \
+      && git merge-base --is-ancestor "$cur" "$new" 2>/dev/null; then
+      continue
+    fi
     cat >&2 <<'MSG'
 main está protegido: nadie commitea ni mergea directo.
   1. Trabajá en tu rama y worktree:  git worktree add -b <rama> ../barrilete-workspace-wt/<rama> main
   2. Commiteá ahí y entrá con:       bk land --wait   (espera su turno, rebasa, corre los checks y hace el fast-forward)
+Para traer main desde GitHub:        git fetch origin && git merge --ff-only origin/main
+  (si el merge ya cambió los archivos y main no se movió: git fetch origin y repetí el merge --ff-only origin/main)
 Si es a propósito: BK_MAIN_OK=1 git …
 MSG
     exit 1
