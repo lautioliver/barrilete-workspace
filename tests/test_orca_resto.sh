@@ -33,7 +33,9 @@ case "\$*" in
 esac
 SH
 printf '#!/bin/sh\nPATH="%s/fake:$PATH" "%s/bin/bk" "$@" 2>&1\necho "rc=$?"\n' "$TMP" "$ROOT" >"$TMP/bkr"
-chmod +x "$TMP/fake"/* "$TMP/bkr"; : >"$TMP/otros.log"; : >"$TMP/keep.log"
+# bko: lo mismo, pero con stdout y stderr separados (el stderr va a $TMP/err): para lo que tiene que salir por uno solo
+printf '#!/bin/sh\nPATH="%s/fake:$PATH" exec "%s/bin/bk" "$@" 2>"%s/err"\n' "$TMP" "$ROOT" "$TMP" >"$TMP/bko"
+chmod +x "$TMP/fake"/* "$TMP/bkr" "$TMP/bko"; : >"$TMP/otros.log"; : >"$TMP/keep.log"
 REG="$HOME/.cache/bk/orca/terminals.json"
 mkdir -p "${REG%/*}"; echo '{}' >"$REG"; : >"$OR_FAKE/log"
 # shellcheck disable=SC2329  # se usan en las descripciones y las comparaciones
@@ -80,9 +82,17 @@ tap_run out 0 "$TMP/bkr" account use cx --global
 g=$(python3 "$ROOT/lib/accounts.py" global codex)
 [[ "$out" == *"rc=0" ]] && [ "$g" = cx ] && [ "$(tmux_calls)" = 0 ]; tap_check $? "account use --global: toda la máquina, sin tmux" "$g | $out"
 
+tap_run out 0 "$TMP/bkr" account use cx --global --relaunch
+[[ "$out" == *"rc=0" && "$out" == *"con Orca bk no relanza chats"* ]]; tap_check $? "account use --global --relaunch: con Orca dice que no relanza y los abiertos siguen con la anterior" "$out"
+[ "$(tmux_calls)" = 0 ]; tap_check $? "account use --global --relaunch: con Orca no llama a tmux" "$(cat "$TMP/otros.log")"
+
 # --- bk _notice: Orca no tiene avisos propios, el aviso sale por la terminal ---
 tap_run out 0 "$TMP/bkr" _notice "Ramas limpias" "se borraron 3" success
 [[ "$out" == *"Ramas limpias"* && "$out" == *"se borraron 3"* && "$out" == *"rc=0" ]]; tap_check $? "_notice: con Orca imprime el aviso en la terminal" "$out"
+tap_run out 0 "$TMP/bko" _notice "Ramas limpias" "se borraron 3" success
+err=$(cat "$TMP/err")
+[ -z "$out" ]; tap_check $? "_notice: el aviso no sale por stdout (no ensucia una tubería)" "stdout '$out'"
+[[ "$err" == *"Ramas limpias"* && "$err" == *"se borraron 3"* ]]; tap_check $? "_notice: el aviso sale por stderr" "stderr '$err'"
 
 # --- el renovador del bot: suelto de la terminal, sin el server de tmux ---
 tap_run out 0 env BK_BOT=1 "$TMP/bkr" _botenv "$REPO"
@@ -107,6 +117,37 @@ c=$(last "terminal create")
 w=$(jq -r '[.[] | select(.kind == "term") | .win] | unique | length' "$REG")
 [ "$w" = 2 ]; tap_check $? "term: cada carpeta tiene su propio nombre de ventana en el registro" "$(cat "$REG")"
 [ "$(tmux_calls)" = 0 ]; tap_check $? "term: con Orca no llama a tmux" "$(cat "$TMP/otros.log")"
+
+# la carpeta que Orca no conoce como workspace (una subcarpeta del proyecto): la terminal abre en el del proyecto y un cd la lleva
+mkdir -p "$REPO/sub"
+echo "$REPO/sub" >"$OR_FAKE/reject"; : >"$OR_FAKE/log"
+tap_run out 0 "$TMP/bkr" term "$REPO/sub"
+[[ "$out" == *"rc=0" ]]; tap_check $? "term subcarpeta: sale con 0 aunque Orca no conozca la carpeta" "$out"
+[ "$(cnt "terminal create")" = 2 ] && [ "$(last "terminal create")" = "terminal create --worktree path:$REPO --title term --json" ]; tap_check $? "term subcarpeta: reintenta la terminal en el workspace del proyecto" "$(log)"
+sent=$(last "terminal send")
+[[ "$sent" == "terminal send --terminal "*"--text cd '$REPO/sub' --enter"* ]]; tap_check $? "term subcarpeta: le manda el cd a la subcarpeta" "$sent"
+row=$(jq -c '[.[] | select(.kind == "term" and .dir == "'"$REPO/sub"'")][0] | [.win, .wt]' "$REG")
+[ "$row" = "[\"term-proj-sub\",\"$REPO\"]" ]; tap_check $? "term subcarpeta: el registro anota la carpeta y el workspace del proyecto" "$row | $(cat "$REG")"
+: >"$OR_FAKE/reject"
+# el registro roto: la terminal que abrió se cierra, no queda una sin anotar
+mkdir -p "$REPO/sub2"; cp "$REG" "$TMP/reg.bak"; echo 'esto no es json' >"$REG"; : >"$OR_FAKE/log"
+tap_run out 0 "$TMP/bkr" term "$REPO/sub2"
+[[ "$out" == *"registro de bk"* && "$out" == *"rc=1" ]]; tap_check $? "term con el registro roto: avisa y sale con 1" "$out"
+[ "$(cnt "terminal close")" = 1 ]; tap_check $? "term con el registro roto: cierra la terminal que abrió" "$(log)"
+cp "$TMP/reg.bak" "$REG"
+
+# --- bk revive y Enter sobre una sesión cerrada (bk s): con Orca no hay a dónde retomarla, no caen en tmux ---
+mkdir -p "$HOME/.cache/bk"
+printf '{"deadbeef-0000": {"cwd": "%s", "pane": "", "state": "", "at": %s, "why": "cerrada"}}' "$REPO" "$(date +%s)" >"$HOME/.cache/bk/dead.json"
+: >"$TMP/otros.log"
+tap_run out 0 "$TMP/bkr" revive
+[[ "$out" == *"con Orca"* && "$out" == *"rc=1" ]]; tap_check $? "revive: con Orca dice que no existe y sale con 1" "$out"
+[ "$(awk '$2 ~ /^(new-session|new-window|respawn-pane)$/ {c++} END {print c + 0}' "$TMP/otros.log")" = 0 ]; tap_check $? "revive: con Orca no abre nada en tmux" "$(cat "$TMP/otros.log")"
+grep -q deadbeef "$HOME/.cache/bk/dead.json"; tap_check $? "revive: con Orca la lista de chats muertos queda como estaba" "$(cat "$HOME/.cache/bk/dead.json")"
+: >"$TMP/otros.log"
+tap_run out 0 env PATH="$TMP/fake:$PATH" python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import sessions; print(sessions.open_row({"sid": "deadbeef-0000", "cwd": sys.argv[2], "proj": "proj"}))' "$ROOT/lib" "$REPO"
+[[ "$out" == *"Orca"* && "$out" == *", None)" ]]; tap_check $? "bk s: Enter sobre una sesión cerrada con Orca da el error y ningún paso" "$out"
+[ "$(awk '$2 ~ /^(new-session|new-window|respawn-pane)$/ {c++} END {print c + 0}' "$TMP/otros.log")" = 0 ]; tap_check $? "bk s: Enter sobre una sesión cerrada con Orca no abre nada en tmux" "$(cat "$TMP/otros.log")"
 
 # --- lo que es solo de tmux o de Herdr dice que con Orca no está ---
 for c in rail sidebar _nth _ids _layout _agent _footer _model _style; do
