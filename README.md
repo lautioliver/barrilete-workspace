@@ -310,8 +310,21 @@ Todo pasa por la CLI de Orca (`orca`, `lib/orca.sh`).
   con el resumen como primer mensaje y, con `bk handoff --cerrar`, cierra el viejo (el aviso por clic es de Herdr:
   con Orca el chat nuevo se abre solo si lo pidió la persona). El chat nuevo de un chat suelto se abre en el
   workspace donde estaba el viejo. Si la terminal nueva ya tomó el resumen y falla el registro, queda abierta y
-  bk avisa: no la cierres, tiene el único ejemplar. El relanzado del chat al cambiar de cuenta llega con
-  las cuentas (#155).
+  bk avisa: no la cierres, tiene el único ejemplar.
+- **Las cuentas** (`bk account`): con Orca la cuenta va con el **espacio del proyecto** de acá, como en Herdr
+  (`bk account use <cuenta>` la anota en `~/.local/state/bk/accounts/.espacios.json`; `bk account` dice cuál usa), y lo
+  que lances desde ahí (agentes, chats) corre con ella: el registro de bk anota la cuenta de cada terminal.
+  `--global` es igual que con Herdr (toda la máquina). `--relaunch` no hace nada con Orca: bk no relanza chats, así
+  que el abierto sigue con la anterior hasta que abras uno nuevo (`bk chat`, o seguir con `bk handoff`).
+- **`bk term [carpeta]`** (la terminal rápida) abre una terminal de Orca titulada `term` en el workspace de esa
+  carpeta (sin comando: la shell de siempre) y la anota en el registro (`kind: term`); si ya hay una viva para esa carpeta
+  la muestra en vez de abrir otra.
+- **El renovador del bot** (`ghapp.py keep`) se lanza suelto de la terminal con `nohup`, como con Herdr: no hay un server de tmux.
+- **`bk _notice <título> [texto]`** imprime el aviso en la terminal: Orca no tiene avisos propios (el aviso de Herdr con clic
+  tampoco existe: con Orca el chat nuevo se abre solo).
+- **Lo que con Orca no existe** dice que no está y sale con 1, sin caer en tmux: el riel, la tira y los atajos de tmux
+  (`bk rail`, `sidebar`, `_nth`, `_ids`, `_layout`, `_agent`, `_footer`, `_model`, `_style`), `bk ws` (y `bk` sin comando: usá `bk open <proyecto>` y `bk chat`) y `bk machines`
+  (es de Herdr).
 
 ## Sesiones (`bk s` · `C-a s`)
 Selector estilo Orca (`lib/sessions.py`): arriba las sesiones abiertas (Enter salta a su pane; un agente que
