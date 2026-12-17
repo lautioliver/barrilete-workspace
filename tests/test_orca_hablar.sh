@@ -73,7 +73,7 @@ chmod +x "$TMP/hook.sh"
 tap_run out 0 "$BK" run 7 --role implementer
 H=$(jq -r 'keys[0] // empty' "$REG")
 [ "$H" = term_1 ]; tap_check $? "preparación: bk run 7 abre el agente i7 en term_1" "$H | $out"
-TD=$(python3 "$ROOT/lib/tasks.py" find --window i7 2>/dev/null || true)
+TD=$(python3 "$ROOT/lib/tasks.py" find --window i7)
 printf 'línea uno\nlínea dos\n' >"$OR_FAKE/screen-term_1"
 : >"$TD/queue.jsonl"   # la cola vacía: leerla no falla aunque say no encole nada
 
@@ -160,9 +160,11 @@ printf 'Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Esc to \n~~cancel\n' >"
 : >"$OR_FAKE/log"
 tap_run out 1 "$BK" say i7 "otra cosa"
 [ "$(cnt 'terminal send')" = 0 ]; tap_check $? "say: un pie de menú partido en dos filas se reconoce y no escribe el texto" "$(cat "$OR_FAKE/log")"
+[[ "$out" == *"menú abierto"* ]]; tap_check $? "say: con el pie de menú partido avisa que hay un menú abierto" "$out"
 printf 'línea uno\nlínea dos\n' >"$OR_FAKE/screen-term_1"
 tap_run out 1 "$BK" say i99 "hola"
 [ "$(cnt 'terminal send')" = 0 ]; tap_check $? "say: un agente que no existe no escribe en ninguna terminal" "$(cat "$OR_FAKE/log")"
+[[ "$out" == *"ningún agente de Orca se llama i99"* ]]; tap_check $? "say: un agente que no existe dice cuál no encontró" "$out"
 tap_run out 1 "$BK" watch
 [[ "$out" == *"bk ls"* ]]; tap_check $? "watch sin agente: dice que le falta el agente y dónde verlos" "$out"
 tap_run out 1 "$BK" watch --all
@@ -192,10 +194,12 @@ echo '[{"wrapped": false, "trailingSpaces": 0}]' >"$OR_FAKE/rawrows-term_1"
 : >"$OR_FAKE/log"
 tap_run out 1 "$BK" say i7 "con filas de menos"
 [ "$(cnt 'terminal send')" = 0 ]; tap_check $? "say: con tail y tailRows de distinto largo no escribe" "$(cat "$OR_FAKE/log")"
+[[ "$out" == *"no pude leer la pantalla"* ]]; tap_check $? "say: con tail y tailRows de distinto largo dice que no pudo leer la pantalla" "$out"
 # lo mismo si la pantalla no es una lista de filas
-rm -f "$OR_FAKE/rawrows-term_1"; echo 'null' >"$OR_FAKE/rawtail-term_1"
+rm -f "$OR_FAKE/rawrows-term_1"; echo '{"a":"x"}' >"$OR_FAKE/rawtail-term_1"
 tap_run out 1 "$BK" say i7 "con una pantalla rara"
 [ "$(cnt 'terminal send')" = 0 ]; tap_check $? "say: si la pantalla no es una lista de filas no escribe" "$(cat "$OR_FAKE/log")"
+[[ "$out" == *"no pude leer la pantalla"* ]]; tap_check $? "say: si la pantalla no es una lista de filas dice que no pudo leerla" "$out"
 rm -f "$OR_FAKE/rawtail-term_1"
 printf 'línea uno\nlínea dos\n' >"$OR_FAKE/screen-term_1"
 # una fila cortada vacía no agrega los espacios de la anterior
