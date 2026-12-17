@@ -71,6 +71,7 @@ Regla: si un documento de producto y el código no coinciden, **gana** [architec
 - [ADR-006](decisions/kit/ADR-006-rules-store-for-agents.md) — un solo store de reglas para los agentes (`barrilete-rules`) que reemplazó el archivo de lecciones del kit y las lecciones de `bk learn` (aceptado)
 - [ADR-007](decisions/kit/ADR-007-per-project-learning.md) — los datos de aprendizaje viven en el store de cada proyecto (local por defecto), con un solo evento de metadatos, las propuestas primero al proyecto y la medición por celda (regla × modelo × harness × rol); reemplaza a ADR-006 en D1, D5, D6 y D10 (propuesto)
 - [ADR-008](decisions/kit/ADR-008-worktrees-per-epic-develop-and-test.md) — los worktrees de un proyecto son `<repo>-wt/develop/` (sueltas y hotfix, fijo), `<N>/` por épica, `<N>-test/` para la suite completa y `review-<pr>-<sufijo>/` para revisar; todo lo demás es suelto (aceptado)
+- [ADR-009](decisions/kit/ADR-009-encargado-an-orca-bot-per-project.md) — el encargado: un bot de Orca por proyecto que, con el "sí" de la persona, lanza workers de Orca en los worktrees del kit, con los guardrails del kit en su casa (aceptado)
 - [ADR-001](decisions/ADR-001-lista-de-espacios-entre-maquinas.md) — la lista de espacios es una copia en cada máquina que se empuja al cambiar, gana la más nueva, y la clave de un espacio es `<nombre>@<hostname>` (propuesto)
 
 ### Guías
@@ -86,11 +87,11 @@ Regla: si un documento de producto y el código no coinciden, **gana** [architec
 - [`github-naming-convention.md`](github-naming-convention.md) — ramas, commits, PRs, issues y labels ([`.github/labels.yml`](../.github/labels.yml))
 - [`agents-map.json`](agents-map.json) — qué docs revisar según lo que cambia, rutas sensibles y docs obligatorios
 - [`agents/subagent-contract.md`](agents/subagent-contract.md) — reglas y formato de salida de los subagentes de `.claude/agents/` (implementador, implementador liviano, revisor)
-- [`agents/bitacora.md`](agents/bitacora.md) — la página de bitácora de agentes (`scripts/agents/bitacora.py`): el contrato de retros que lee y sus tokens de diseño
+- [`agents/bitacora.md`](agents/bitacora.md) — la bitácora del proyecto (portada `docs/bitacora.html`, una página por mes en `docs/bitacora/`), donde se piensan las ideas con dibujos: para qué sirve, cómo `/bitacora <tema>` suma entradas (`scripts/agents/bitacora_add.py`), sus componentes y sus tokens de diseño
 - [`bitacora.html`](bitacora.html) — la bitácora del proyecto, para personas: las ideas que se pensaron en el chat, por tema y con dibujos (portada; una página por mes en [`bitacora/`](bitacora/)). Se suma con `bitacora_add.py` del kit; solo suma, nunca reescribe
 - [`agents/learning-event.md`](agents/learning-event.md) — el evento de aprendizaje v1, su validador y el store (`.barrilete/learning.json`, ADR-007)
 - [`agents/classes.yml`](agents/classes.yml) — las clases con que `review-pr` etiqueta los hallazgos (la genera `scripts/agents/sync-rules` desde barrilete-rules, ADR-006)
-- Skills en [`../.claude/skills/`](../.claude/skills/): `plan-feature`, `create-issue`, `implement-issue`, `debug`, `db-migration`, `update-docs`, `review-pr`, `project-status`, `git-workflow`, `improve-skills`, `orchestrate`
+- Skills en [`../.claude/skills/`](../.claude/skills/): `plan-feature`, `create-issue`, `implement-issue`, `debug`, `db-migration`, `update-docs`, `review-pr`, `project-status`, `git-workflow`, `improve-skills`, `orchestrate`, `bitacora`, `encargado`
 - Los docs se validan en CI: [`../scripts/agents/check-docs.py`](../scripts/agents/check-docs.py)
 
 ---

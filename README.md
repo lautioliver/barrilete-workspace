@@ -244,7 +244,8 @@ pisan con los del repo (se editan acá).
   Gentleman-Sexy de pi), `bk-gentleman-cute` (el mismo fondo con rosa suave, menta y celeste; del tema
   Gentleman-Cute), `bk-dia` (claro, papel cálido con acento lavanda, para usar de día),
   `bk-papel` (claro, papel blanco y tinta negra con amarillo, coral e índigo, del estilo de Paperfolio) y
-  `bk-papel-night` (su versión de noche: tinta casi negra, texto blanco cálido, bordes suaves y acento amarillo); además
+  `bk-papel-night` (su versión de noche: tinta casi negra, texto blanco cálido, bordes suaves y acento amarillo),
+  `omh-dark` (casi negro, acento rosa) y `omh-light` (blanco, acento rosa oscuro); además
   `catppuccin-mocha`, `rose-pine` y `tokyo-night`. Siguen al repo mientras no los retoques: bk anota qué instaló
   (`bk-temas.json`) y solo pisa una copia que sigue igual a esa; un tema tuyo con el mismo nombre queda como está y
   se avisa. El `bk-noche` y el `bk-tinta` que instalaron versiones anteriores (ahora `bk-neon` y `bk-papel-night`) se
@@ -659,7 +660,7 @@ la skill `bitacora` del kit (barrilete-kit#343) guarda lo de esa conversación c
 en la sección del tema. Sin tema, el chat propone uno y te lo confirma. Le escribe al chat que mirás si es un Claude
 (el hook tiene su estado); si no, al chat de bk de ese espacio. alt+k le pasa la terminal que mirás (`--to`). Con un
 menú abierto en el chat no escribe nada (el Enter elegiría la opción marcada). Reemplaza a la bitácora de agentes
-generada (`lib/bitacora.py` y el `scripts/agents/bitacora.py` del kit, que #343 sacó). Tests: `tests/test_bitacora.sh`.
+generada (la de `lib/` y la del kit en `scripts/agents/`, que #343 sacó). Tests: `tests/test_bitacora.sh`.
 
 ## Consumo de Claude Code y de Codex (`bk insights ingest`)
 `bk insights ingest` guarda el consumo de tokens en un store SQLite propio, `${XDG_STATE_HOME:-~/.local/state}/bk/insights/usage.db`

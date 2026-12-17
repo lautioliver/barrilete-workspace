@@ -55,7 +55,7 @@ check_eq "$rc $(sent)" "1 " "con un menú abierto en el chat no le escribe"
 rm -f "$HD_FAKE/screen-t1"
 
 check_eq "$(cat "$TMP/otros.log")" "" "nunca llama a tmux ni abre nada"
-check_eq "$([ -e "$ROOT/lib/bitacora.py" ] && echo queda || echo borrado)" "borrado" "la bitácora generada (lib/bitacora.py) ya no está"
+check_eq "$(find "$ROOT/lib" -maxdepth 1 -name 'bitacora.*' | wc -l | tr -d ' ')" "0" "la bitácora generada ya no está en lib/"
 
 # Las dos paletas: la de tmux (lib/palette.py) acepta el tema vacío; la de Herdr pasa la terminal que mirás.
 row=$(python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import palette as P; print([e for e in P.ENTRIES if e[2] == 'bitacora'])" "$ROOT/lib" 2>&1)

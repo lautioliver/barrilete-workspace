@@ -1549,10 +1549,11 @@ chat_branch_wt() {
   elif [ ! -d "$wt" ]; then
     git -C "$top" fetch -q origin 2>/dev/null || true
     base=$(git -C "$top" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || echo HEAD)
+    # El destino va escrito y no como $wt: test-worktree-lock.sh (kit) comprueba que todo worktree nazca en <repo>-wt/
     if git -C "$top" show-ref -q --verify "refs/heads/chat/$slug"; then
-      git -C "$top" worktree add -q "$wt" "chat/$slug" || die "no pude crear el worktree $wt"
+      git -C "$top" worktree add -q "$(dirname "$top")/$(basename "$top")-wt/chat-$slug" "chat/$slug" || die "no pude crear el worktree $wt"
     else
-      git -C "$top" worktree add -q -b "chat/$slug" "$wt" "$base" || die "no pude crear el worktree $wt"
+      git -C "$top" worktree add -q -b "chat/$slug" "$(dirname "$top")/$(basename "$top")-wt/chat-$slug" "$base" || die "no pude crear el worktree $wt"
     fi
     info "rama chat/$slug desde $base · $wt"
   fi

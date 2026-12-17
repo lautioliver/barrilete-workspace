@@ -31,9 +31,10 @@ Una línea JSON por evento, solo con los campos de la tabla del ADR-007 D3. Obli
 | `provider`, `harness`, `area`, `role`, `class`, `rule_id`, `outcome` | slug: minúsculas, números y guiones |
 | `model` | un id de modelo sin espacios (`claude-sonnet-5-5`, `openai/gpt-4o`) |
 | `kind` | `check_run`, `task_end`, `deviation` o `finding` |
-| `evidence_ref` | una ruta local o una URL, nunca la evidencia. La URL no lleva usuario ni clave, ni query (`?`), ni `%`, ni `=` en el path o el fragmento: `push` publica el store, y por ahí viaja un token (`#issuecomment-1` vale) |
+| `evidence_ref` | una ruta local (`[A-Za-z0-9._~/-]`, hasta 300), o solo una de estas URLs de `https://github.com/<owner>/<repo>/`: `pull/<n>` o `issues/<n>` (con `#issuecomment-<n>` o `#discussion_r<n>` opcional), `blob/<sha>/<ruta>` (con `#L<n>` o `#L<n>-L<m>` opcional; la ruta en esa clase, sin `..`, hasta 300) y `commit/<sha>`. `<sha>` son de 7 a 40 dígitos hexadecimales en minúscula; `<owner>` tiene hasta 39 letras, números o `-`, sin empezar con `-`; `<repo>` tiene hasta 100 de `[A-Za-z0-9._-]`, nunca solo puntos. Cualquier otra URL se rechaza: `push` publica el store, y en las otras viaja un webhook o un token (ADR-007 D3). Nunca la evidencia misma |
 | `rules_ref` | `<12 hex>.<12 hex>` (abajo) |
 
+- `class`: en `finding`, un id de `classes.yml`; en `deviation`, el tipo del desvío como slug (`guardrail-block`, `user-correction`…), que D5 conecta con una clase por la lista `deviations` de `classes.yml` (ADR-007 D3 y D5). El validador solo revisa que sea un slug.
 - `outcome`: `pass`, `fail` o `skipped` en `check_run`; `completed`, `failed`, `incomplete` o `cancelled` en `task_end`; no va en `deviation` ni en `finding`.
 - Un campo que no está en la tabla, o uno con texto libre, hace inválido el evento y no se escribe nada. El error nombra el campo, nunca su valor.
 - `model` sale de `BK_MODEL` (o, si no está, de `BARRILETE_MODEL`, que exporta `bk`); `harness`, de `BK_HARNESS` (o, si no está o está vacío, `claude-code` con `CLAUDECODE=1`; uno no vacío e inválido es `unknown`); `provider`, de `BK_PROVIDER` (o `BARRILETE_PROVIDER`). Sin un modelo o un harness conocidos el evento dice `unknown`: el emisor nunca adivina.
@@ -50,7 +51,8 @@ Una línea JSON por evento, solo con los campos de la tabla del ADR-007 D3. Obli
 |---|---|---|
 | `check_run` | `verify.py` | cada check de regla de `.barrilete/checks.json` que corre |
 | `task_end` | `task_events.py` | el `Stop` que sigue a `bk done`, cuando `task.json` ya es terminal; uno por tarea |
-| `deviation`, `finding` | `bk learn` (barrilete-workspace) | todavía no en el kit |
+| `deviation` (`class=guardrail-block`) | `guardrails.py` | cada comando que frena, en Claude Code, Codex, Copilot, Cursor y pi; el registro del hook de cada herramienta pone `BK_HARNESS` (`codex`, `copilot`, `cursor`; pi desde `guardrails.ts`) si no está definida. Va al store del repo de la carpeta de trabajo de la sesión (el `cwd` que recibe el hook, no un `cd` dentro del comando); fuera de un repo (la casa de un bot de Orca, kit/ADR-009 D9), al del checkout del que es ese `guardrails.py`. Nunca cambia lo que responde el hook: si el evento no se puede escribir, frena igual |
+| `deviation` (el resto), `finding` | `bk learn` (barrilete-workspace) | todavía no en el kit |
 
 Escribir nunca frena el trabajo: si el evento no se puede escribir, `verify.py` y el hook siguen.
 
