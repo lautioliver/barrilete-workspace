@@ -169,10 +169,12 @@ uso: bk [comando] [--dry-run]
   s                 sesiones de Claude estilo Orca: abiertas (saltar) y recientes de todas las
                     carpetas (retomar con claude --resume). En tmux: prefijo + s
                     Con Herdr, cada abierta lleva el id de su terminal (t2d) y Enter muestra su pestaña; una
-                    reciente se retoma en un chat más de su proyecto. alt+s abre lo mismo en un panel
+                    reciente se retoma en un chat más de su proyecto. alt+s abre lo mismo en un panel.
+                    Con Orca lista, pero retomar una cerrada no existe: dice que no y sale con 1
   revive [id…]      retoma todos juntos los chats que murieron sin avisar (se cerró su terminal o quedó la
                     consola vacía), cada uno en un chat de su proyecto. Con ids (o su principio), solo esos;
-                    --forget los saca de la lista sin retomarlos; bk --dry-run revive solo los lista
+                    --forget los saca de la lista sin retomarlos; bk --dry-run revive solo los lista.
+                    Con Orca no existe: dice que no y sale con 1
   peek [ventana] [n] ver qué hace un agente sin entrar (también <máquina>/<n>; sin ventana: todos, últimas líneas)
   say [agente] "…"  responder a un agente desde una terminal humana separada, fuera de chats de agente
                     Pide confirmación de una persona (Touch ID o contraseña del sistema) antes de escribir o encolar

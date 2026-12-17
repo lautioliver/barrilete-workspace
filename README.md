@@ -323,13 +323,13 @@ Todo pasa por la CLI de Orca (`orca`, `lib/orca.sh`).
 - **`bk _notice <título> [texto]`** imprime el aviso en la terminal: Orca no tiene avisos propios (el aviso de Herdr con clic
   tampoco existe: con Orca el chat nuevo se abre solo).
 - **Lo que con Orca no existe** dice que no está y sale con 1, sin caer en tmux: el riel, la tira y los atajos de tmux
-  (`bk rail`, `sidebar`, `_nth`, `_ids`, `_layout`, `_agent`, `_footer`, `_model`, `_style`), `bk ws` (y `bk` sin comando: usá `bk open <proyecto>` y `bk chat`) y `bk machines`
-  (es de Herdr).
+  (`bk rail`, `sidebar`, `_nth`, `_ids`, `_layout`, `_agent`, `_footer`, `_model`, `_style`), `bk ws` (y `bk` sin comando: usá `bk open <proyecto>` y `bk chat`), `bk machines`
+  (es de Herdr) y retomar una sesión cerrada (`bk revive` y Enter sobre una reciente en `bk s`: abrí un chat nuevo con `bk chat` o retomala a mano con `claude --resume <id>`).
 
 ## Sesiones (`bk s` · `C-a s`)
 Selector estilo Orca (`lib/sessions.py`): arriba las sesiones abiertas (Enter salta a su pane; un agente que
 terminó se revive con `claude --resume` en el mismo pane), abajo las recientes de todas las carpetas
-(Enter las retoma en una ventana nueva de `agents`, en su carpeta). `/` busca, `x` cierra un agente o un workspace.
+(Enter las retoma en una ventana nueva de `agents`, en su carpeta; con Orca no: dice que no existe y no abre nada). `/` busca, `x` cierra un agente o un workspace.
 Una sesión abierta fuera de tmux aparece como `afuera` y no se duplica.
 Cada chat de un workspace muestra su número fijo con su color (`ws 3`, el mismo de la tira y `alt+N`), así sabés cuál
 es. `x` sobre un workspace lo cierra entero (chat, riel y tira) después de confirmar con `y`; la conversación queda en
@@ -340,7 +340,7 @@ Una sesión cuya terminal se cerró sin que Claude avisara (o que quedó en cons
 solo corre el shell) no figura como abierta: pasa a recientes y queda anotada en `~/.cache/bk/dead.json` con el
 motivo. `bk revive` las lista y las retoma todas juntas, cada una como Enter sobre una reciente (un chat más de su
 proyecto con Herdr, una ventana de `agents` con tmux); `bk revive <id>…` solo esas (alcanza el principio del id),
-`bk revive --forget [<id>…]` las saca de la lista sin retomarlas y `bk --dry-run revive` solo las muestra. Una
+`bk revive --forget [<id>…]` las saca de la lista sin retomarlas y `bk --dry-run revive` solo las muestra (con Orca, `bk revive` dice que no existe y sale con 1). Una
 anotada sale sola de la lista si vuelve a abrirse o a los 7 días. Un cierre tuyo de la pestaña se ve igual que una
 caída, así que la lista puede traer chats que cerraste a propósito: para eso están los ids y `--forget`.
 
