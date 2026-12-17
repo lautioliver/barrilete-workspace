@@ -25,7 +25,7 @@ bash tests/test_herdr.sh    # un test solo
 bk land --wait              # con todo commiteado: entra a main
 ```
 
-`lib/checks.sh` corre los tests sin `BK_BACKEND` ni `HC_TERMINAL_ID` y con `BK_TEST_STRICT=1`; cada test saca además `ORCA_TERMINAL_HANDLE` (si no, el hook de estado tomaría la terminal de Orca de quien corre los checks como pane) y fija su backend (`export BK_BACKEND=tmux`, o `herdr` con un `herdr-app` y un `hc` falsos: `tests/herdr_fake.py`, `tests/herdr_stub`). Si un test corre `bk` o `lib/agents.py` sin backend (ni `BK_BACKEND` ni `~/.config/bk/backend` en su HOME), salen con 3 y el test falla: el backend por defecto abriría o cerraría terminales de verdad (#150).
+`lib/checks.sh` corre los tests sin `BK_BACKEND`, `HC_TERMINAL_ID` ni `BK_STATE_DIR` (que `bin/bk` exporta con el estado real; #167) y con `BK_TEST_STRICT=1`; la salida de cada test va a un archivo en `${TMPDIR:-/tmp}/bk-checks-logs.*/` que se borra si pasa y, si falla, queda y `checks.sh` dice dónde (`falló tests/x.sh, salida en …`); cada test saca además `ORCA_TERMINAL_HANDLE` (si no, el hook de estado tomaría la terminal de Orca de quien corre los checks como pane) y fija su backend (`export BK_BACKEND=tmux`, o `herdr` con un `herdr-app` y un `hc` falsos: `tests/herdr_fake.py`, `tests/herdr_stub`). Si un test corre `bk` o `lib/agents.py` sin backend (ni `BK_BACKEND` ni `~/.config/bk/backend` en su HOME), salen con 3 y el test falla: el backend por defecto abriría o cerraría terminales de verdad (#150).
 
 ## Variables de entorno
 
