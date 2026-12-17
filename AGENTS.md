@@ -40,7 +40,7 @@ No se corren desde un agente (o solo con un sí de la persona):
 
 ## Convenciones que importan
 
-- `main` no se commitea ni se edita: cada sesión trabaja en `git worktree add -b <rama> ../barrilete-workspace-wt/<rama> main` y entra con `bk land --wait` (sin PR para lo propio). El hook de git rechaza cualquier otro cambio de `main`.
+- `main` no se commitea ni se edita: cada sesión trabaja en `git worktree add -b <rama> ../barrilete-workspace-wt/<rama> main` y entra con `bk land --wait` (sin PR para lo propio). El hook de git rechaza cualquier otro cambio de `main`, salvo el avance exacto (fast-forward) a `refs/remotes/origin/main`.
 - Los tests nunca tocan lo real: usan el Orca falso (`. tests/orca_fake.sh; orca_fake <carpeta>`; `lib/checks.sh` pone en el PATH un `orca` que falla y marca como fallido al test que lo llama), apuntan rutas y config (`~/.config/bk`, `~/.cache/bk`) a una carpeta temporal antes de escribir, y corren el `bk` del repo con su función de test, nunca a través de `env`, `command`, `exec`, `xargs` o `sh -c` (lo revisa `lib/check_test_fns.py`).
 - Un caso nuevo de `tests/test_*.sh`, o uno que cambia, se escribe con `tap_check $? "id literal"` (o `tap_ok`/`tap_fail`) de `scripts/agents/tap.sh`, en un archivo que lo carga, nunca con el `check_eq` que define cada archivo. `red.sh` reconoce un caso solo por la línea `tap_*` que lo define (kit/ADR-002 D3): un `check_eq` que falla no cuenta como rojo, y uno que imprime su TAP con `echo` ni siquiera sale en el reporte. Para comparar: `[ "$out" = "x" ]; tap_check $? "id" "got '$out'"`. Los `check_eq` que ya existen se quedan como están.
 - Los colores y los estados salen de una sola fuente: `lib/gentle.py` (`STATES`).

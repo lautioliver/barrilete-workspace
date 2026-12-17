@@ -269,7 +269,7 @@ trabaja en su rama y su worktree (`git worktree add -b <rama> ../barrilete-works
 - **Qué devuelve `bk land`**: 0 entró · 3 en cola · 4 choque en el rebase · 5 checks en rojo · 6 no pudo hacer el fast-forward.
 - **`bk claims`** muestra quién modifica qué y quién espera a quién; `bk release` suelta los claims de una rama.
 - **El hook de git** (`githooks/reference-transaction`, con `git config core.hooksPath githooks`) rechaza cualquier
-  cambio de `main` que no venga de `bk land`, aunque uses `--no-verify`, y no deja reescribirla. La salida de
+  cambio de `main` que no venga de `bk land` (salvo el avance exacto, fast-forward, a `refs/remotes/origin/main`, abajo), aunque uses `--no-verify`, y no deja reescribirla. La salida de
   emergencia es `BK_MAIN_OK=1`.
   - **Traer `main` desde GitHub**: `git fetch origin && git merge --ff-only origin/main` (o `git pull --ff-only`) pasa por
     el hook sin `BK_MAIN_OK`: deja avanzar `main` solo si el commit nuevo es exactamente `refs/remotes/origin/main` y
