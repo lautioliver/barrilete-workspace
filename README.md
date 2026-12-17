@@ -278,7 +278,8 @@ trabaja en su rama y su worktree (`git worktree add -b <rama> ../barrilete-works
     `git merge --ff-only origin/main` (el mensaje del hook lo dice).
   - **Límite conocido**: el hook solo puede comparar con `refs/remotes/origin/main`. Mover esa ref a mano
     (`git update-ref refs/remotes/origin/main <commit local>`) y después `main` ahí cuela un commit local en `main`, igual que
-    `BK_MAIN_OK=1`: es saltear la guarda a propósito, y se acepta. Traer y mover `main` en la misma transacción no pasa.
+    `BK_MAIN_OK=1`: es saltear la guarda a propósito, y se acepta. Lo mismo un `git push origin <rama>:main` a mano, que
+    deja `origin/main` en un commit sin `bk land`. El hook solo mira `origin` (no otro nombre de remoto). Traer y mover `main` en la misma transacción no pasa.
 
 ## Cuentas (`bk account`, port de bk-shell#17)
 Los chats y los agentes pueden usar otra cuenta de Claude Code o de Codex, y pueden correr dos a la vez; las conversaciones son
