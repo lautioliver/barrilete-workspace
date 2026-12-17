@@ -40,6 +40,7 @@ mkdir -p "${REG%/*}"; echo '{}' >"$REG"; : >"$OR_FAKE/log"
 log() { cat "$OR_FAKE/log"; }
 cnt() { awk -v p="$1" 'index($0, p) == 1 {c++} END {print c + 0}' "$OR_FAKE/log"; }
 last() { awk -v p="$1" 'index($0, p) == 1 {l = $0} END {print l}' "$OR_FAKE/log"; }
+# shellcheck disable=SC2001  # un sed de ANSI: el patrón con ${//} no escribe un escape
 plain() { sed 's/\x1b\[[0-9;]*m//g' <<<"$1"; }
 tmux_calls() { awk '$1 == "tmux" || $1 == "hc" {c++} END {print c + 0}' "$TMP/otros.log"; }
 A="$XDG_STATE_HOME/bk/accounts"
@@ -103,6 +104,8 @@ tap_run out 0 "$TMP/bkr" term
 tap_run out 0 "$TMP/bkr" term "$TMP/proj-wt/rama"
 c=$(last "terminal create")
 [[ "$c" == "terminal create --worktree path:$TMP/proj-wt/rama --title term"* ]]; tap_check $? "term DIR: la de un worktree va en el workspace de ese worktree" "$c | $out"
+w=$(jq -r '[.[] | select(.kind == "term") | .win] | unique | length' "$REG")
+[ "$w" = 2 ]; tap_check $? "term: cada carpeta tiene su propio nombre de ventana en el registro" "$(cat "$REG")"
 [ "$(tmux_calls)" = 0 ]; tap_check $? "term: con Orca no llama a tmux" "$(cat "$TMP/otros.log")"
 
 # --- lo que es solo de tmux o de Herdr dice que con Orca no está ---

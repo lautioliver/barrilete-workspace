@@ -379,7 +379,7 @@ or_name() {
 # abre una, titulada term, en el workspace de la carpeta (o, si Orca no lo conoce, en el del proyecto, con cd). Sin comando:
 # es la shell de siempre de Orca. Si Orca no responde, no abre otra: podría quedar duplicada.
 or_term() {
-  local dir h="" wt out rows t tries
+  local dir h="" wt out rows t tries win
   need_orca
   dir=$(cd "${1:-$PWD}" 2>/dev/null && pwd -P) || die "no existe la carpeta ${1:-$PWD}"
   if [ "$DRY" -eq 1 ]; then info "(dry-run: abriría una terminal rápida en $dir en Orca)"; return 0; fi
@@ -389,14 +389,15 @@ or_term() {
   done < <(cut -f2 <<<"$rows")
   tries=("$dir"); [ "$(project_top "$dir")" = "$dir" ] || tries+=("$(project_top "$dir")")
   for wt in "${tries[@]}"; do
-    out=$(or_cli terminal create --worktree "path:$wt" --title term --json 2>/dev/null) || out=""
+    out=$(or_cli terminal create --worktree "path:$wt" --title term --json 2>/dev/null) || true   # el error de Orca sale en el JSON
     h=$(jq -r '.result.terminal.handle // empty' <<<"$out" 2>/dev/null)
     [ -z "$h" ] || break
   done
   [ -n "$h" ] || die "Orca no creó la terminal rápida: $(jq -r '.error.message // empty' <<<"$out" 2>/dev/null)"
-  or_reg_add "$h" term "term-$(project_of "$dir")" "$(project_of "$dir")" term "" "" "$dir" "$wt" \
+  win="term-$(project_of "$dir")"; [ "$dir" = "$(project_top "$dir")" ] || win+="-$(basename "$dir")"   # una ventana por carpeta
+  or_reg_add "$h" term "$win" "$(project_of "$dir")" term "" "" "$dir" "$wt" \
     || { or_cli terminal close --terminal "$h" --json >/dev/null 2>&1 || true; die "no pude anotar la terminal rápida en el registro de bk"; }
   # llegó a una carpeta que Orca no tiene como workspace: la shell abre en el del proyecto, y el cd la lleva a la carpeta
-  [ "$wt" = "$dir" ] || or_type "$h" "cd $(sq "$dir")" || true
+  [ "$wt" = "$dir" ] || or_type "$h" "cd $(sq "$dir")" || info "(no pude mandarle el cd a la terminal: está en $wt, hacé cd $(sq "$dir"))"
   info "terminal rápida → Orca, $(basename "$wt")"
 }
