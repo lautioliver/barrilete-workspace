@@ -52,15 +52,15 @@ rm -rf "$ACC/claude-2" "$ACC/claude-3" "$ACC/codex-2"
 check_eq "$(bk --dry-run account new claude 2>&1 | grep -c 'crearía una cuenta de claude') $(ls "$ACC" | grep -c claude-)" "1 0" \
   "bk account new claude sin nombre: --dry-run no crea nada"
 
-# --- bk account use necesita decir para quién: toda la máquina ---
-for args in "trabajo" "trabajo --relaunch" "--relaunch --global trabajo"; do
+# --- bk account use: sin --global es del espacio del proyecto; una opción que no existe o una cuenta que no hay, falla ---
+for args in "trabajo --nada" "--nada trabajo" "noexiste" ""; do
   # shellcheck disable=SC2086  # args son varias palabras a propósito
   out=$(bk account use $args 2>&1); rc=$?
-  [ "$rc" = 1 ]; tap_check $? "bk account use sin --global, o con una opción que no existe: falla" "use $args → rc=$rc $out"
+  [ "$rc" = 1 ]; tap_check $? "bk account use con una opción que no existe, una cuenta que no hay o sin nombre: falla" "use $args → rc=$rc $out"
 done
 got=$(acc global claude)
-[ -z "$got" ]; tap_check $? "bk account use que falla no cambia la cuenta" "$got"
-out=$(bk account use trabajo 2>&1)
-[[ "$out" == *--global* && "$out" == *--account* ]]; tap_check $? "bk account use sin --global: dice las dos formas que hay" "$out"
+[ -z "$got" ] && [ -z "$(acc space "$(basename "$REPO")" claude)" ]; tap_check $? "bk account use que falla no cambia la cuenta" "$got"
+out=$(cd "$REPO" && bk account use trabajo 2>&1); rc=$?
+[ "$rc" = 0 ] && [ "$(acc space "$(basename "$REPO")" claude)" = trabajo ] && [ -z "$(acc global claude)" ]; tap_check $? "bk account use sin --global: la anota para el espacio del proyecto, no para toda la máquina" "rc=$rc $out"
 
 tap_done

@@ -77,6 +77,7 @@ uso: bk [comando] [--dry-run]
                     pantalla y devuelve la respuesta y los archivos. set <tarea> <provider>/<modelo> <para qué>, rm
   models [provider] los modelos que se pueden elegir (codex sale de su CLI; claude y gemini de models.yml)
   sub [transcript]  ver en vivo un subagente (sin argumento: elegir de los vivos)
+  term [dir]        terminal rápida del proyecto: una terminal «term» de Orca en el workspace de esa carpeta
   metrics [--json] [--repo R] [--refresh]
                     alias de insights efficiency --unit pr (mismas opciones): por PR mergeado, tokens y costo ≈ API del
                     store, rondas de review, desvíos (bk learn) y lecciones. Ingiere y atribuye lo nuevo antes (--no-ingest lo saltea).
@@ -148,7 +149,8 @@ uso: bk [comando] [--dry-run]
                     tocan tus archivos, rebasa, corre lib/checks.sh y hace el fast-forward. main no se commitea
   claims            quién está modificando qué archivo y quién espera a quién (claim/release a mano)
   account           cuentas de Claude o Codex, con las mismas conversaciones (bk account help):
-                    new <claude|codex> <nombre> · use <nombre> --global · --account <nombre> en cualquier lanzamiento
+                    new <claude|codex> <nombre> · use <nombre> [--global] [--relaunch] · --account <nombre> en
+                    cualquier lanzamiento. Sin --global la cuenta va con el espacio del proyecto de acá
   tokens [--json]   tokens del día y costo ≈ API (precio fechado; N/D sin tarifa), por modelo y proyecto; salen del
                     store de Insights, que ingiere antes (--json no ingiere y, si no puede leer
                     el store, dice null y error, no cero)
@@ -243,8 +245,8 @@ ACCOUNTS="$WS/lib/accounts.py"
 upper() { printf '%s' "$1" | tr '[:lower:]' '[:upper:]'; }
 
 # account_of <proveedor> -> la cuenta para lo que se lance desde acá (vacío: la principal)
-# Orden: bk … --account X (BK_ACCOUNT) > la de esta terminal (la heredan los agentes) > la de toda la máquina
-# (bk account use --global).
+# Orden: bk … --account X (BK_ACCOUNT) > la de esta terminal (la heredan los agentes) > la del espacio del
+# proyecto de acá (bk account use) > la de toda la máquina (bk account use --global).
 account_of() {
   local prov="$1" v=""
   if [ -n "${BK_ACCOUNT:-}" ]; then
@@ -252,6 +254,7 @@ account_of() {
     [ "$(python3 "$ACCOUNTS" provider "$BK_ACCOUNT")" = "$prov" ] && v="$BK_ACCOUNT"
   fi
   [ -n "$v" ] || eval "v=\${BK_ACCOUNT_$(upper "$prov"):-}"
+  [ -n "$v" ] || v=$(python3 "$ACCOUNTS" space "$(project_of "$PWD")" "$prov")
   [ -n "$v" ] || v=$(python3 "$ACCOUNTS" global "$prov")
   # La que está en ~/.claude (cambio al instante, bk account use --global): va sin carpeta propia, así cambia sola
   [ "$prov" != claude ] || [ -z "$v" ] || [ "$v" = default ] || [ "$(python3 "$ACCOUNTS" live claude)" != "$v" ] || v=""
@@ -277,8 +280,13 @@ cmd_account() {
   local sub="${1:-}"; shift || true
   case "$sub" in
     ""|ls|list|--json)
-      if [ "$sub" = --json ] || [ "${1:-}" = --json ]; then python3 "$ACCOUNTS" list --json; return; fi
-      python3 "$ACCOUNTS" list ;;
+      if [ "$sub" = --json ] || [ "${1:-}" = --json ]; then
+        # El panel Cuentas: con el espacio de acá, para marcar la que usa
+        python3 "$ACCOUNTS" list --json --space "$(project_of "$PWD")"
+        return
+      fi
+      python3 "$ACCOUNTS" list
+      info "en el espacio $(project_of "$PWD"): claude $(account_of claude | grep . || echo default) · codex $(account_of codex | grep . || echo default)" ;;
     new)
       local prov="${1:-}" name="${2:-}"
       [ -n "$prov" ] || die "bk account new <claude|codex> [nombre]"
@@ -340,9 +348,10 @@ account_login() {
 }
 
 account_use() {
-  local name="" only="" global=0
+  local name="" only="" global=0 relaunch=0
   while [ $# -gt 0 ]; do
     case "$1" in
+      --relaunch) relaunch=1 ;;
       --global) global=1 ;;
       claude|codex) only="$1" ;;
       -*) die "bk account use no conoce $1 (bk account help)" ;;
@@ -350,7 +359,7 @@ account_use() {
     esac
     shift
   done
-  [ -n "$name" ] || die "bk account use <nombre> --global"
+  [ -n "$name" ] || die "bk account use <nombre> [--global] [--relaunch]"
   local provs=() p
   if [ "$name" = default ]; then
     if [ -n "$only" ]; then provs=("$only"); else provs=(claude codex); fi
@@ -358,17 +367,31 @@ account_use() {
     p=$(python3 "$ACCOUNTS" provider "$name"); [ -n "$p" ] || die "no existe la cuenta $name (bk account)"
     provs=("$p")
   fi
-  [ "$global" = 1 ] || die "bk account use va con --global (toda la máquina); para un solo lanzamiento: bk run … --account $name"
-  [ "$DRY" -eq 1 ] && { info "(dry-run: toda la máquina usaría la cuenta $name)"; return 0; }
-  python3 "$ACCOUNTS" global-use "$name" ${only:+"$only"} || exit 1
-  info "toda la máquina usa la cuenta $name ($(IFS=,; echo "${provs[*]}")): los chats y agentes que lances corren con ella"
-  # Claude con el llavero: la cuenta quedó en ~/.claude y los chats que van con ~/.claude ya cambiaron
-  local instant=0
-  [[ " ${provs[*]} " == *" claude "* ]] && [ "$(python3 "$ACCOUNTS" live claude)" = "$name" ] && instant=1
-  if [ "$instant" = 0 ]; then info "los chats abiertos siguen con la anterior hasta relanzarlos"
+  # --global: para toda la máquina. Cada espacio deja de tener la suya de esa IA, así vale en todos lados.
+  if [ "$global" = 1 ]; then
+    [ "$DRY" -eq 1 ] && { info "(dry-run: toda la máquina usaría la cuenta $name)"; return 0; }
+    python3 "$ACCOUNTS" global-use "$name" ${only:+"$only"} || exit 1
+    info "toda la máquina usa la cuenta $name ($(IFS=,; echo "${provs[*]}")): los chats y agentes que lances corren con ella"
+    # Claude con el llavero: la cuenta quedó en ~/.claude y los chats que van con ~/.claude ya cambiaron
+    local instant=0
+    [[ " ${provs[*]} " == *" claude "* ]] && [ "$(python3 "$ACCOUNTS" live claude)" = "$name" ] && instant=1
+    if [ "$instant" = 0 ]; then info "los chats abiertos siguen con la anterior hasta relanzarlos"
+    else
+      info "los chats de Claude que van con ~/.claude cambiaron al instante, sin relanzarse"
+      [ "${#provs[@]}" -le 1 ] || info "los chats de Claude con carpeta propia y los de Codex siguen con la anterior hasta relanzarlos"
+    fi
+    [ "$relaunch" = 0 ] || info "con Orca bk no relanza chats: los abiertos siguen con la anterior. Abrí uno nuevo (bk chat) o seguí en otro con bk handoff: ya salen con la cuenta nueva"
+    return 0
+  fi
+  # La cuenta va con el espacio del proyecto de acá (Orca no tiene dónde anotarla por sesión)
+  local s; s=$(project_of "$PWD")
+  [ "$DRY" -eq 1 ] && { info "(dry-run: el espacio $s usaría la cuenta $name)"; return 0; }
+  python3 "$ACCOUNTS" space-use "$s" "$name" ${only:+"$only"} || exit 1
+  info "el espacio $s usa la cuenta $name: los agentes y chats que lances desde ahí corren con ella"
+  if [ "$relaunch" = 1 ]; then
+    info "con Orca bk no relanza chats: el que está abierto sigue con la anterior. Abrí uno nuevo (bk chat) o seguí en otro con bk handoff: ya salen con la cuenta nueva"
   else
-    info "los chats de Claude que van con ~/.claude cambiaron al instante, sin relanzarse"
-    [ "${#provs[@]}" -le 1 ] || info "los chats de Claude con carpeta propia y los de Codex siguen con la anterior hasta relanzarlos"
+    info "el chat del espacio sigue con la anterior hasta abrir uno nuevo (bk chat)"
   fi
 }
 
@@ -1343,6 +1366,8 @@ case "${1:-}" in
   context)     shift; cmd_context "$@" ;;
   name)        shift; or_name "$@" ;;
   _epica)      shift; exec python3 "$WS/lib/epica.py" "$@" ;;   # las épicas y su avance (el panel Épicas de Orca, orca/plugins/bk-epicas)
+  term|t)      shift; or_term "${1:-$PWD}" ;;   # la terminal rápida: una terminal de Orca en el workspace de esa carpeta (#155)
+  _notice)     info "${2:?bk _notice <título> <texto> [nivel]}${3:+: $3}" >&2 ;;   # Orca no tiene avisos propios: va por la terminal
   changes)     exec python3 "$WS/lib/changes.py" ;;
   palette|k)   exec python3 "$WS/lib/palette.py" ;;
   chat)        shift; cmd_chat "$@" ;;

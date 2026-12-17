@@ -7,14 +7,17 @@ conversaciones, settings, skills, hooks…) es un symlink a la carpeta principal
 son las credenciales (Claude Code las guarda en el llavero con un sufijo por carpeta) y .claude.json.
 La cuenta "default" es la de siempre (~/.claude, ~/.codex) y no tiene carpeta.
 
-  accounts.py list [--json]             las cuentas, con su proveedor, su mail, si tienen sesión iniciada y si es la que
-                                         usa toda la máquina
+  accounts.py list [--json] [--space <espacio>]   las cuentas, con su proveedor, su mail, si tienen sesión
+                                         iniciada y (con --space) si es la que usa ese espacio
   accounts.py new <claude|codex> [nombre]  crear la carpeta (el login lo hace bk). Sin nombre: claude-2, claude-3…
   accounts.py provider <nombre>          claude | codex (default: vacío)
   accounts.py env <nombre>               VAR=valor para lanzar con esa cuenta (repara los symlinks)
   accounts.py email [nombre]             el mail de esa cuenta (sin nombre: la de siempre de Claude)
+  accounts.py space <espacio> <claude|codex>       en Herdr: la cuenta que eligió ese espacio (vacío: la de siempre)
+  accounts.py space-use <espacio> <nombre> [prov]  en Herdr: elegirla para ese espacio (default: volver a la de siempre)
   accounts.py global <claude|codex>                la cuenta de toda la máquina (vacío: la de siempre)
-  accounts.py global-use <nombre> [prov]           elegirla para toda la máquina. Claude, con el llavero
+  accounts.py global-use <nombre> [prov]           elegirla para toda la máquina (el panel Cuentas, como Orca): borra
+                                                   la que había elegido cada espacio para esa IA. Claude, con el llavero
                                                    de macOS: pone sus credenciales en ~/.claude y los Claude abiertos
                                                    cambian al instante (ver swap_claude)
   accounts.py live <claude|codex>                  la cuenta que está hoy en ~/.claude (default: la de siempre)
@@ -47,6 +50,8 @@ SHARED = {
 # De ~/.claude.json, lo que no es de la cuenta: proyectos confiados, MCP del usuario, tema.
 SEED_KEYS = ("projects", "mcpServers", "theme")
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,30}$")
+# Con Herdr no hay sesión de tmux donde anotar la cuenta (bk account use): va por espacio, que es el proyecto
+SPACES = os.path.join(ROOT, ".espacios.json")
 # La cuenta de toda la máquina, por IA (bk account use --global): la usa lo que no eligió otra
 GLOBAL = os.path.join(ROOT, ".global.json")
 # Cambio al instante (Claude, como Orca): cuál cuenta está hoy en ~/.claude, y dónde queda guardada la de siempre
@@ -202,10 +207,10 @@ def status(prov, d):
         return False, "?"
 
 
-def listing(as_json):
+def listing(as_json, sp=""):
     rows = [{"name": "default", "provider": p, "dir": MAIN[p]} for p in ("claude", "codex")]
     rows += [{"name": n, "provider": provider(n), "dir": path(n)} for n in names()]
-    # En paralelo: cada status le pregunta al CLI
+    # En paralelo: cada status le pregunta al CLI y el panel Cuentas espera la lista entera
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=8) as ex:
         got = list(ex.map(lambda r: status(r["provider"], None if r["name"] == "default" else r["dir"]), rows))
@@ -213,7 +218,9 @@ def listing(as_json):
         # ~/.claude tiene otra cuenta: la de siempre está guardada aparte (su sesión, la que se guardó)
         e = json_email(read_json(DEFAULT_JSON))
         got[0] = (bool(e), e or "")
-    using = {p: global_of(p) or "default" for p in VAR}
+    mine = spaces().get(sp, {}) if sp else {}
+    mine = mine if isinstance(mine, dict) else {}
+    using = {p: (mine.get(p) if mine.get(p) and provider(mine.get(p)) == p else global_of(p) or "default") for p in VAR}
     for r, (logged, who) in zip(rows, got):
         r["logged_in"], r["who"], r["email"] = logged, who, email(r["name"], r["provider"])
         r["active"] = using[r["provider"]] == r["name"]
@@ -223,6 +230,43 @@ def listing(as_json):
     for r in rows:
         mark = "●" if r["logged_in"] else "○"
         print(f"{mark} {r['name']:<14} {r['provider']:<7} {r['who'] or 'sin sesión'}{'  ← en uso' if r['active'] else ''}")
+
+
+def spaces():
+    try:
+        with open(SPACES) as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def space(sp, prov):
+    v = spaces().get(sp, {})
+    name = v.get(prov, "") if isinstance(v, dict) else ""
+    print(name if name and provider(name) == prov else "")
+
+
+def space_use(sp, name, only=""):
+    d = spaces()
+    cur = d.get(sp) if isinstance(d.get(sp), dict) else {}
+    if name == "default":
+        for p in ([only] if only else list(VAR)):
+            cur.pop(p, None)
+    else:
+        prov = provider(name)
+        if not prov:
+            die(f"no existe la cuenta {name} (bk account)")
+        cur[prov] = name
+    if cur:
+        d[sp] = cur
+    else:
+        d.pop(sp, None)
+    os.makedirs(ROOT, exist_ok=True)
+    tmp = f"{SPACES}.{os.getpid()}"
+    with open(tmp, "w") as f:
+        json.dump(d, f, indent=2, ensure_ascii=False)
+    os.replace(tmp, SPACES)
 
 
 def save_json(f, d):
@@ -248,7 +292,7 @@ def global_of(prov):
 
 
 def global_use(name, only=""):
-    """La cuenta para toda la máquina."""
+    """La cuenta para toda la máquina. Para que valga en todos lados, cada espacio deja de tener la suya de esa IA."""
     if name == "default":
         provs = [only] if only else list(VAR)
     else:
@@ -265,6 +309,15 @@ def global_use(name, only=""):
         else:
             g[p] = name
     save_json(GLOBAL, g)
+    d = spaces()
+    for sp in list(d):
+        if isinstance(d[sp], dict):
+            for p in provs:
+                d[sp].pop(p, None)
+        if not d[sp]:
+            d.pop(sp)
+    if os.path.exists(SPACES):
+        save_json(SPACES, d)
 
 
 # ---------- cambio al instante (Claude) ----------
@@ -412,7 +465,8 @@ def live_reload():
 def main(argv):
     cmd = argv[0] if argv else "list"
     if cmd == "list":
-        listing("--json" in argv)
+        sp = argv[argv.index("--space") + 1] if "--space" in argv[:-1] else ""
+        listing("--json" in argv, sp)
     elif cmd == "new" and len(argv) in (2, 3):
         new(argv[1], argv[2] if len(argv) == 3 else "")
     elif cmd == "provider" and len(argv) == 2:
@@ -424,6 +478,10 @@ def main(argv):
         print(e)
     elif cmd == "env" and len(argv) == 2:
         env(argv[1])
+    elif cmd == "space" and len(argv) == 3:
+        space(argv[1], argv[2])
+    elif cmd == "space-use" and len(argv) in (3, 4) and (len(argv) == 3 or argv[3] in VAR):
+        space_use(argv[1], argv[2], argv[3] if len(argv) == 4 else "")
     elif cmd == "global" and len(argv) == 2 and argv[1] in VAR:
         print(global_of(argv[1]))
     elif cmd == "live" and len(argv) == 2 and argv[1] in VAR:

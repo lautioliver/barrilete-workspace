@@ -7,7 +7,7 @@ Cada archivo de `lib/` dice en su encabezado qué hace y cómo se usa; esta tabl
 | Área | Archivos | Responsable de |
 |---|---|---|
 | Entrada | `bin/bk` | ayuda, despacho de comandos, lanzamiento de agentes |
-| Orca | `lib/orca.sh` | terminales de Orca por agente (en el workspace de su worktree) y por chat (en el principal del proyecto), escribirles y leer su pantalla, y el registro de bk (`~/.cache/bk/orca/terminals.json`); épica #149 |
+| Orca | `lib/orca.sh` | terminales de Orca por agente (en el workspace de su worktree), por chat (en el principal del proyecto) y la terminal rápida (`bk term`), escribirles y leer su pantalla, y el registro de bk (`~/.cache/bk/orca/terminals.json`); épica #149 |
 | Épicas | `lib/epica.py` (con `lib/kit_check.py`: dónde se puede lanzar y por qué no), `orca/plugins/bk-epicas` | `bk _epica` y el panel Épicas de Orca |
 | Agentes y estado | `hooks/agent_state.sh`, `lib/agents.py`, `lib/gentle.py` | estado de cada sesión, quién es quién, glifos y colores |
 | Tareas | `lib/tasks.py`, `lib/checkpoints.py` | tareas del kit (ADR-005), `bk done`, `bk approve`; lo que te espera |

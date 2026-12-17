@@ -10,7 +10,7 @@ bk ls              bk go <agente>   bk stop <agente>   bk clean [--yes]  bk suel
 bk peek [agente]   bk say <agente> "…"   bk watch <agente>
 bk chat            bk new           bk name "…"      bk handoff [chat]   bk revive
 bk monitor         bk checkpoints   bk tasks         bk done <resultado>   bk approve <tarea>
-bk account         bk account use <cuenta> --global  bk run … --account <cuenta>
+bk account         bk account use <cuenta> [--global]  bk run … --account <cuenta>
 bk roles           bk mode <rol>    bk profile [perfil]  bk song [estación]   bk theme [day|night|auto]
 bk ask [tarea "…"] bk models [provider]
 ```
@@ -134,6 +134,18 @@ apunta a otra, que es lo que usan los tests.
   abre solo si lo pidió la persona). El chat nuevo de un chat suelto se abre en el
   workspace donde estaba el viejo. Si la terminal nueva ya tomó el resumen y falla el registro, queda abierta y
   bk avisa: no la cierres, tiene el único ejemplar.
+- **Las cuentas** (`bk account`): la cuenta va con el **espacio del proyecto** de acá (`bk account use <cuenta>` la anota en
+  `~/.local/state/bk/accounts/.espacios.json`; `bk account` dice cuál usa), y lo que lances desde ahí (agentes, chats)
+  corre con ella: el registro de bk anota la cuenta de cada terminal. `--global` vale para toda la máquina y deja a cada
+  espacio sin la suya de esa IA. `--relaunch` no hace nada: bk no relanza chats, así que el abierto sigue con la
+  anterior hasta que abras uno nuevo (`bk chat`, o seguir con `bk handoff`). El relanzado queda para #176.
+- **`bk term [carpeta]`** (la terminal rápida) abre una terminal de Orca titulada `term` en el workspace de esa
+  carpeta (sin comando: la shell de siempre) y la anota en el registro (`kind: term`); si ya hay una viva para esa carpeta
+  la muestra en vez de abrir otra.
+- **El renovador del bot** (`ghapp.py keep`) se lanza suelto de la terminal con `nohup`.
+- **`bk _notice <título> [texto]`** imprime el aviso en la terminal: Orca no tiene avisos propios (con Orca el chat nuevo se
+  abre solo).
+
 
 ## Sesiones (`bk s`)
 Selector de sesiones (`lib/sessions.py`): arriba las abiertas (Enter muestra su terminal en Orca), abajo las recientes de
@@ -266,8 +278,9 @@ las mismas (`/resume` y `bk s` ven todas).
 - `bk account new claude trabajo` crea la cuenta en `~/.local/state/bk/accounts/trabajo` y abre su login. Lo compartido
   (`projects/`, settings, `CLAUDE.md`, skills, hooks) es un symlink a `~/.claude`; las credenciales son propias.
   Sin nombre (`bk account new claude`) se nombra sola: `claude-2`, `claude-3`… (la de siempre es la 1).
-- `bk account use trabajo --global` la usa **en toda la máquina**: lo que lances desde ahí corre con ella.
-  `bk account use default [claude|codex] --global` vuelve a la de siempre. Sin `--global` no cambia nada: lo dice y sale con 1.
+- `bk account use trabajo` la usa en **el espacio del proyecto** de acá: los agentes y chats que lances desde ahí corren con
+  ella (`bk account use default [claude|codex]` vuelve a la de siempre; con Orca `--relaunch` no relanza el chat abierto).
+  Con `--global` es **toda la máquina** y cada espacio deja de tener la suya de esa IA.
 - `bk run … --account X` solo para un lanzamiento (también `fix`, `review`, `plan`, `orchestrate` y `chat`).
 - `bk account` las lista con su mail y marca las que tienen sesión iniciada. `bk account login <cuenta>` rehace el login de
   una; `bk account login default`, el de la de siempre (`~/.claude`). Si dos cuentas muestran el mismo email, en la práctica
