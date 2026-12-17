@@ -5,8 +5,9 @@ trunk branch, creating tags or releases, touching branch protection and skipping
 
 It is registered in .claude/settings.json and .codex/hooks.json. It reads hook JSON from stdin; if it blocks,
 it exits with 2 and explains on stderr what to do. If the person asked for a guarded step, they usually run it
-in the chat with `! <command>`. The exceptions are `bk say` and `bk approve`, which require a separate human
-terminal. There is deliberately no variable to disable the hook: an agent could set it.
+in the chat with `! <command>`. The exception is `bk approve`, which requires a separate human terminal. A direct
+`bk say` passes: bk itself tells an agent from a person and lets an agent only send marked messages (#145).
+There is deliberately no variable to disable the hook: an agent could set it.
 
 They are guardrails, not a lock: they stop the common mistake (the agent that merges because it is the
 next step), not a script that does the same through another path. The lock is branch protection.
@@ -266,8 +267,24 @@ def metodo_api(args):
     return "GET"
 
 
-def analizar_bk(args):
-    """bk say/approve and supervisor approval are human-only, also inside bk _do, _hub _do and _do_run (#45)."""
+# Words that run the next command detached from the caller (#145): its bk say would leave the agent's process tree.
+SUELTA = {"nohup", "setsid", "disown", "daemonize", "launchctl", "at", "batch"}
+
+
+def en_segundo_plano(texto):
+    """A bk say sent to the background with a single & (not &&, not a 2>&1 or &> redirection) (#145)."""
+    texto = re.sub(r"\d*>&\d*-?|&>>?", " ", texto)
+    return re.search(r"\bbk\b[^;&|\n]*\bsay\b[^;&|\n]*&(?!&)", texto) is not None
+
+
+def analizar_bk(args, suelto=False):
+    """bk approve and supervisor approval are human-only, also inside bk _do, _hub _do and _do_run (#45).
+
+    A direct bk say passes: bk checks the caller's process tree and, for an agent, sends a marked message and refuses
+    the person's decisions (#145). Detached it is still blocked (inside _do or _do_run, after nohup or setsid, or sent
+    to the background with &): it would run outside the agent's tree, as if a person had run it.
+    """
+    nested = False
     for _ in range(64):
         # Leading options first (bk --account X _do_run …): a --dry-run among them makes the whole bk a dry run.
         i = 0
@@ -281,12 +298,14 @@ def analizar_bk(args):
         if args[:2] == ["_hub", "_do"]:
             args = args[1:]
         if args[:1] == ["_do"]:
+            nested = True
             j = 1
             while j < len(args) and args[j] != "--":
                 j += 2
             args = args[j + 1:]
             continue
         if args[:1] == ["_do_run"]:
+            nested = True
             args = args[3:]
             if args[:1] == ["--"]:
                 args = args[1:]
@@ -298,7 +317,7 @@ def analizar_bk(args):
         break
     else:
         return "human-only BK command check: bk _do nested too deep to verify; run it from a separate human terminal"
-    if args[:1] in (["say"], ["approve"]):
+    if args[:1] == ["approve"] or ((nested or suelto) and args[:1] == ["say"]):
         return f"human-only BK command (bk {args[0]}); run it from a separate human terminal"
     if args[:2] == ["supervisor", "approve"]:
         return "human-only BK command (bk supervisor approve); run it from a separate human terminal"
@@ -359,7 +378,8 @@ def analizar(texto, cwd, ctx):
             elif nombre == "gh":
                 m = analizar_gh(resto)
             elif nombre == "bk":
-                m = analizar_bk(resto)
+                suelto = any(w.rsplit("/", 1)[-1] in SUELTA for w in palabras[:i]) or en_segundo_plano(texto)
+                m = analizar_bk(resto, suelto)
             elif nombre in SHELLS:
                 j = next((k for k, a in enumerate(resto) if re.match(r"^-[a-zA-Z]*c[a-zA-Z]*$", a)), None)
                 if j is not None and j + 1 < len(resto):
@@ -395,7 +415,8 @@ def tag_existe(nombre, cwd):
 
 def a_ojo(comando):
     """Last resort if the analysis fails: look for the blocked commands in the raw text."""
-    patrones = (r"\bbk\b[^\n;&|]*\b(?:say|approve)\b",   # also bk _do … -- approve
+    patrones = (r"\bbk\b[^\n;&|]*\bapprove\b",   # also bk _do … -- approve
+                r"\bbk\b[^\n;&|]*\b_do(?:_run)?\b[^\n;&|]*\bsay\b",   # bk say only through _do (#145)
                 r"\bbk\b[^\n;&|]*\bsupervisor\s+(?:approve|cancel)\b",
                 r"\bgh\b[^\n;&|]*\bpr\s+merge\b", r"\bgh\b[^\n;&|]*\bpr\s+review\b[^\n;&|]*--approve",
                 r"\bgh\s+release\s+(create|delete|edit|upload)\b", r"--no-verify\b", r"\bgit\s+tag\s+\S",
