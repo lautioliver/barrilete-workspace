@@ -315,7 +315,7 @@ Todo pasa por la CLI de Orca (`orca`, `lib/orca.sh`).
   (`bk account use <cuenta>` la anota en `~/.local/state/bk/accounts/.espacios.json`; `bk account` dice cuál usa), y lo
   que lances desde ahí (agentes, chats) corre con ella: el registro de bk anota la cuenta de cada terminal.
   `--global` es igual que con Herdr (toda la máquina). `--relaunch` no hace nada con Orca: bk no relanza chats, así
-  que el abierto sigue con la anterior hasta que abras uno nuevo (`bk chat`, o seguir con `bk handoff`).
+  que el abierto sigue con la anterior hasta que abras uno nuevo (`bk chat`, o seguir con `bk handoff`). El relanzado queda para #176.
 - **`bk term [carpeta]`** (la terminal rápida) abre una terminal de Orca titulada `term` en el workspace de esa
   carpeta (sin comando: la shell de siempre) y la anota en el registro (`kind: term`); si ya hay una viva para esa carpeta
   la muestra en vez de abrir otra.
