@@ -1,19 +1,17 @@
 #!/usr/bin/env python3
-"""bk new (alt+n, o el + de la tira): crear sin salir del workspace.
+"""bk new: abrir un chat o un workspace sin acordarse del comando.
 
-  ✿ Chat nuevo en <proyecto>     otro chat del proyecto: un workspace más en la tira (3, 4…)
-  ✿ Chat en una rama aparte      un workspace más, en su propio worktree y rama (chat/<nombre>): varios cambios
-                                 del mismo proyecto a la vez sin pisarse
+  ✿ Chat nuevo en <proyecto>     otro chat del proyecto de esta carpeta
+  ✿ Chat en una rama aparte      en su propio worktree y rama (chat/<nombre>): varios cambios del mismo proyecto a la
+                                 vez sin pisarse
   ✿ Chat sin proyecto            un claude en ~/.bk/chats, para preguntas sueltas
-  ↪ Seguir desde ws 5            un chat nuevo con el resumen que dejó ese chat (bk chat --desde, lib/handoff.py)
-  ─ Abrir workspace de otro proyecto
-    barrilete-kit      abierto   ir a ese workspace
-    abra                         crearlo y entrar
+  ↪ Seguir desde abra            un chat nuevo con el resumen que dejó ese chat (bk chat --desde, lib/handoff.py)
+  ─ Workspace de un proyecto     lo muestra en Orca
   / escribir una ruta
 
-Teclas: ↑↓/jk elegir · enter · / ruta · esc cerrar.  Usa BK_CLIENT y BK_FROM (los pone el atajo de tmux).
+Teclas: ↑↓/jk elegir · enter · / ruta · esc cerrar.
 """
-import curses, glob, json, os, re, subprocess, sys
+import curses, glob, os, re, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import handoff
@@ -35,18 +33,6 @@ def sh(*a):
 def toplevel(path):
     top = sh("git", "-C", path, "rev-parse", "--show-toplevel").strip()
     return top or None
-
-
-def open_sessions():
-    """{ruta del proyecto: nombre de la sesión} de los workspaces abiertos."""
-    out = {}
-    for name in sh("tmux", "list-sessions", "-F", "#{session_name}").split():
-        if not name.startswith("bk"):
-            continue
-        env = sh("tmux", "show-environment", "-t", name, "BK_PROJECT").strip()
-        if env.startswith("BK_PROJECT="):
-            out[env.split("=", 1)[1]] = name
-    return out
 
 
 def recent_projects(limit=25):
@@ -85,7 +71,7 @@ def handoff_items():
     """Los resumenes listos para seguir en un chat nuevo, el más nuevo primero."""
     out = []
     for _, m in handoff.ready():
-        where = f"ws {m['ws']}" if m.get("ws") else (m.get("session") or m["sid"][:8])
+        where = m.get("session") or m["sid"][:8]
         name = f" «{m['name']}»" if m.get("name") else ""
         short = os.path.basename(m.get("cwd") or "")
         out.append(("desde", m["sid"], f"↪ Seguir desde {where}{name}" + (f" · {short}" if short else "")))
@@ -109,14 +95,9 @@ def ui(scr):
     curses.curs_set(0)
     curses.use_default_colors()
     A = G.curses_attrs()
-    ROSE, PETAL, MUTED, IRIS = A["rose"], A["petal"], A["muted"], A["iris"]
-    here = os.environ.get("BK_FROM", "")
-    opened = open_sessions()
-    here_proj = next((p for p, s in opened.items() if s == here), None)
-    projs = list(opened)
-    for p in recent_projects():
-        if p not in projs:
-            projs.append(p)
+    ROSE, PETAL, MUTED = A["rose"], A["petal"], A["muted"]
+    here_proj = toplevel(os.environ.get("BK_PROJECT") or os.getcwd())
+    projs = recent_projects()
     items = build_items(here_proj, projs)
     sel, typing, path = 0, False, ""
     naming = False  # escribiendo el nombre de la rama aparte
@@ -145,10 +126,9 @@ def ui(scr):
                 scr.addnstr(y, 2, label, W - 3, attr | PETAL | curses.A_BOLD)
             else:
                 name = os.path.basename(p)
-                tag = "abierto" if p in opened else ""
                 short = p.replace(os.path.expanduser("~"), "~")
-                line = f"  {name:<22} {tag:<8} {short}"
-                scr.addnstr(y, 2, line, W - 3, attr | (IRIS if tag else 0))
+                line = f"  {name:<22} {short}"
+                scr.addnstr(y, 2, line, W - 3, attr)
             y += 1
         if typing:
             scr.addnstr(H - 2, 1, ("nombre del cambio › " if naming else "ruta › ") + path, W - 2, PETAL)
@@ -194,22 +174,9 @@ def main():
     if not choice:
         return
     kind, path = choice
-    env = dict(os.environ)
-    if kind == "chat":
-        subprocess.run([BK, "chat", os.environ.get("BK_FROM", "")], env=env)
-    elif kind == "branch":
-        subprocess.run([BK, "chat", "--rama", path, os.environ.get("BK_FROM", "")], env=env)
-    elif kind == "desde":
-        subprocess.run([BK, "chat", "--desde", path], env=env)
-    elif kind == "loose":
-        subprocess.run([BK, "chat", "--suelto", os.environ.get("BK_FROM", "")], env=env)
-    else:
-        sess = open_sessions().get(path)
-        client = os.environ.get("BK_CLIENT")
-        if sess:
-            subprocess.run(["tmux", "switch-client"] + (["-c", client] if client else []) + ["-t", sess])
-        else:
-            subprocess.run([BK, "ws", path], env=env, cwd=path)
+    args = {"chat": ["chat"], "branch": ["chat", "--rama", path], "desde": ["chat", "--desde", path],
+            "loose": ["chat", "--suelto"]}.get(kind) or ["ws", path]
+    subprocess.run([BK] + args)
 
 
 if __name__ == "__main__":

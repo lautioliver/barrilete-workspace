@@ -12,8 +12,7 @@ tap_begin "tests/test_insights_codex.sh"
 tap_at_exit cleanup
 check_eq() { local r=0; [ "$1" = "$2" ] || r=1; tap_check "$r" "$3" "got '$1', want '$2'"; }   # el id es el tercero, literal
 
-unset TMUX TMUX_PANE BK_ACCOUNT BK_BACKEND BK_TASK_DIR CODEX_HOME
-export BK_BACKEND=tmux   # su backend, no el de por defecto (lib/checks.sh corre con BK_TEST_STRICT=1, #150)
+unset BK_ACCOUNT BK_TASK_DIR CODEX_HOME
 export PYTHONPYCACHEPREFIX="$TMP/pycache"
 FIX="$ROOT/tests/fixtures/insights/codex/sessions"
 STORE="$ROOT/lib/insights_store.py"

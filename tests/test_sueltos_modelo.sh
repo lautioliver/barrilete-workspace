@@ -11,8 +11,7 @@ tap_begin "tests/test_sueltos_modelo.sh"
 TMP=$(cd "$(mktemp -d /tmp/bkt.XXXXXX)" && pwd -P)
 # shellcheck disable=SC2016  # se expande al salir
 tap_at_exit 'rm -rf "$TMP"'
-unset TMUX TMUX_PANE BK_BACKEND BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_TASK_DIR BK_PROJECT BK_TMP_ROOT TMPDIR GH_FAIL
-export BK_BACKEND=tmux   # su backend, no el de por defecto (lib/checks.sh corre con BK_TEST_STRICT=1, #150)
+unset BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_TASK_DIR BK_PROJECT BK_TMP_ROOT TMPDIR GH_FAIL
 export HOME="$TMP/h" XDG_STATE_HOME="$TMP/state" BK_FORCE=1 BK_BOT=0 BK_NO_WARM=1 BK_CODEX_DIR="$TMP/codex"
 export BK_TMP_ROOT="$TMP/descartables" GH_DB="$TMP/gh"
 mkdir -p "$HOME" "$TMP/fake" "$GH_DB"

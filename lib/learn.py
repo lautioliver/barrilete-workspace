@@ -49,7 +49,7 @@ AGENT_STATE_DIR = os.path.expanduser("~/.cache/sketchybar/agents")
 FIRST_SCAN_DAYS = 30          # primera pasada: historia reciente
 PATTERN_DAYS, PATTERN_MIN = 14, 3
 # Tipos que se cuentan en patterns.md pero no se proponen como lección (ws#94): ya los cubre un guardrail o un hook
-# (guardrail_block, hook_block: mergear, pushear o borrar una troncal, bk say, matar tmux; AGENTS.md ya lo dice),
+# (guardrail_block, hook_block: mergear, pushear o borrar una troncal, bk say, AGENTS.md ya lo dice),
 # son fallas esperadas del flujo (verify_fail: red.sh en rojo, verify.py avisando) o no dicen nada que una regla
 # pueda cambiar (loop; stale_grave, ws#98: «¿trabado?» es un estado, no un desvío con regla).
 # Una lección que ya existe (aceptada o retirada) no se toca.

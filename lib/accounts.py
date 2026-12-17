@@ -13,10 +13,10 @@ La cuenta "default" es la de siempre (~/.claude, ~/.codex) y no tiene carpeta.
   accounts.py provider <nombre>          claude | codex (default: vacío)
   accounts.py env <nombre>               VAR=valor para lanzar con esa cuenta (repara los symlinks)
   accounts.py email [nombre]             el mail de esa cuenta (sin nombre: la de siempre de Claude)
-  accounts.py space <espacio> <claude|codex>       en Herdr: la cuenta que eligió ese espacio (vacío: la de siempre)
-  accounts.py space-use <espacio> <nombre> [prov]  en Herdr: elegirla para ese espacio (default: volver a la de siempre)
+  accounts.py space <espacio> <claude|codex>       la cuenta que eligió ese espacio (vacío: la de siempre)
+  accounts.py space-use <espacio> <nombre> [prov]  elegirla para ese espacio (default: volver a la de siempre)
   accounts.py global <claude|codex>                la cuenta de toda la máquina (vacío: la de siempre)
-  accounts.py global-use <nombre> [prov]           elegirla para toda la máquina (el panel Cuentas, como Orca): borra
+  accounts.py global-use <nombre> [prov]           elegirla para toda la máquina (como Orca): borra
                                                    la que había elegido cada espacio para esa IA. Claude, con el llavero
                                                    de macOS: pone sus credenciales en ~/.claude y los Claude abiertos
                                                    cambian al instante (ver swap_claude)
@@ -50,7 +50,7 @@ SHARED = {
 # De ~/.claude.json, lo que no es de la cuenta: proyectos confiados, MCP del usuario, tema.
 SEED_KEYS = ("projects", "mcpServers", "theme")
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,30}$")
-# Con Herdr no hay sesión de tmux donde anotar la cuenta (bk account use): va por espacio, que es el proyecto
+# Con Orca no hay dónde anotar la cuenta por sesión (bk account use): va por espacio, que es el proyecto
 SPACES = os.path.join(ROOT, ".espacios.json")
 # La cuenta de toda la máquina, por IA (bk account use --global): la usa lo que no eligió otra
 GLOBAL = os.path.join(ROOT, ".global.json")
@@ -210,7 +210,7 @@ def status(prov, d):
 def listing(as_json, sp=""):
     rows = [{"name": "default", "provider": p, "dir": MAIN[p]} for p in ("claude", "codex")]
     rows += [{"name": n, "provider": provider(n), "dir": path(n)} for n in names()]
-    # En paralelo: cada status le pregunta al CLI y el panel Cuentas espera la lista entera
+    # En paralelo: cada status le pregunta al CLI y quien pide la lista espera que termine entera
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=8) as ex:
         got = list(ex.map(lambda r: status(r["provider"], None if r["name"] == "default" else r["dir"]), rows))

@@ -26,7 +26,7 @@ Cada harness tiene una sección con esta forma. Separá siempre tres cosas: **ve
 - **Cancelación real verificada** (reportado por Codex; documentado en #59, head `a3f06e5`, CI verde): Lautaro eligió «Cancelar operación» en el diálogo de macOS. El sistema devolvió `-2`, `bk say` salió con 1 y el Herdr ficticio registró cero envíos.
 - **Confirmación positiva real verificada** (mismo reporte): `bk say` con la confirmación aceptada produjo un solo envío en el Herdr ficticio.
 - Estas dos pruebas usaron el diálogo real de macOS con operación y destino ficticios, y el Herdr falso. No acreditan recorridos reales de ningún harness.
-- Cubierto además por simulación: `scripts/agents/test_human_confirm.py`, `HC_STUB` en `tests/test_herdr.sh` y tres aserciones de `tests/test_herdr_approve.sh`. El test de `bk approve` ejecuta el punto de entrada con Herdr y confirmación simulados. Verifica el destino de la confirmación, que cancelar impide el lanzamiento y que aceptar confirma una sola vez.
+- Cubierto además por simulación: `scripts/agents/test_human_confirm.py` y `tests/test_confirmacion.sh`, que corre `bk approve` y `bk say` con Orca y confirmación simulados (hasta el 2026-12-16 eran dos tests de Herdr). Verifica el destino de la confirmación, que cancelar impide lanzar o escribir y que aceptar confirma una sola vez.
 
 ## Tipos de evidencia (no mezclar)
 
@@ -34,7 +34,7 @@ Cada harness tiene una sección con esta forma. Separá siempre tres cosas: **ve
 |---|---|---|---|
 | Harness real | Un agente real (Claude Code, Codex, Agy) intenta el comando | Corrida headless de Claude Code 2.1.332 | Solo Claude, parcial, con stub `bk` |
 | Helper real, destino ficticio | `lib/human_confirm.py` en el Mac, sin efecto sobre el estado, y `bk say` con Herdr falso | `bk supervisor approve` + `prueba-sin-efecto`, salió 0 (Codex); cancelación real: -2, `bk say` salió 1, cero envíos; confirmación positiva: un envío (#59 `a3f06e5`) | Hecho; implica diálogos aceptados o cancelados por una persona |
-| Simulación | Stub o fake, sin diálogo real | `HC_STUB` en `tests/test_herdr.sh`; `test_human_confirm.py` | Hecho |
+| Simulación | Stub o fake, sin diálogo real | `tests/test_confirmacion.sh`; `test_human_confirm.py` | Hecho |
 | Árbol de procesos | `human_cli.reason()` con árbol falso | `tests/test_human_cli.sh` | Hecho |
 
 Pendiente, sin lanzar nada hasta tener aprobación humana: corridas de Codex y de barandas de Agy; repetir Claude Code con `bin/bk` real en entorno temporal.

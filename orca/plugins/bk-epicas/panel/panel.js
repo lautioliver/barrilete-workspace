@@ -1,6 +1,5 @@
 // Panel Épicas: pide las épicas al worker (epicas.list) y las dibuja. Cada sub-issue es hecho, con agente (un
-// workspace de Orca trabaja en él), libre (abierto y sin bloqueos abiertos) o bloqueado, como la sección ÉPICAS
-// de Herdr (herdr/mods/agentes). Un libre se lanza con bk run N, después de confirmar.
+// workspace de Orca trabaja en él), libre (abierto y sin bloqueos abiertos) o bloqueado. Un libre se lanza con bk run N, después de confirmar.
 const orca = window.orca
 const $ = (id) => document.getElementById(id)
 const el = (tag, cls, text) => {

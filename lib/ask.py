@@ -6,7 +6,7 @@
   bk ask set <tarea> <provider>/<modelo> [descripción…]   crear o cambiar una tarea
   bk ask rm <tarea>                        borrar una tarea
   bk ask edit                              abrir el archivo de tareas en $EDITOR
-  bk ask --json                            las tareas en JSON (el panel de alt+k, el orquestador)
+  bk ask --json                            las tareas en JSON (el orquestador)
 
 Cada pedido corre en su carpeta, ~/.cache/bk/ask/<fecha>-<tarea>/, con la respuesta (respuesta.md), el registro
 (log.txt) y lo que haya generado (imágenes…). El orquestador copia de ahí lo que necesite al worktree.

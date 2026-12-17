@@ -11,7 +11,7 @@ def main():
         event = json.load(sys.stdin)
     except (ValueError, OSError):
         return 0
-    pane = os.environ.get("HC_TERMINAL_ID", "")
+    pane = os.environ.get("ORCA_TERMINAL_HANDLE", "")
     if not pane:
         return 0
     kind = event.get("hook_event_name", "")

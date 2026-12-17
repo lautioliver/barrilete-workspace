@@ -1,4 +1,4 @@
-"""Tests del estilo de las vistas: una sola paleta (gentle.P), una tabla de estados y las proporciones.
+"""Tests del estilo de las vistas: una sola paleta (gentle.P), una tabla de estados y las tarjetas.
 
 Corre con tests/test_ui.sh (lo levanta lib/checks.sh).
 """
@@ -11,8 +11,6 @@ os.environ["BK_TASKS_DIR"] = tempfile.mkdtemp()   # ni tus tareas
 os.environ["BK_CACHE_DIR"] = tempfile.mkdtemp()   # ni tu caché de títulos
 os.environ["BK_CONFIG_DIR"] = tempfile.mkdtemp()  # ni tu configuración
 import gentle as G          # noqa: E402
-REAL_UI = G.UI_FILE
-G.UI_FILE = os.path.join(tempfile.mkdtemp(), "ui.json")   # nunca tu ~/.config/bk/ui.json (save_ui lo escribe)
 
 STRIP = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
@@ -58,16 +56,6 @@ class PaletaUnica(unittest.TestCase):
         self.assertEqual(len(set(a.values())), len(a))       # ningún par pisa a otro
         self.assertEqual(pares[a["shade2"] >> 8][0], G.to256(G.P["rose"]))
 
-    def test_curses_attrs_con_ids_suma_los_numeros_de_workspace_y_el_contexto(self):
-        a, pares = self._attrs(ids=True, shades=2)
-        ids = G.ID_DAY if G.P is G.DAY else G.ID_NIGHT
-        ctx = G.CTX_DAY if G.P is G.DAY else G.CTX_NIGHT
-        self.assertEqual([pares[a[f"id{i}"] >> 8][0] for i in range(len(ids))], ids)
-        self.assertEqual({k: pares[a[k] >> 8][0] for k in ("warn", "high")}, ctx)
-        self.assertEqual(len(set(a.values())), len(a))       # ni con ids y shades se pisan
-        self.assertEqual(len(G.ID_DAY), len(G.ID_NIGHT))     # la tira y sesiones cuentan con el mismo largo
-        self.assertNotIn("id0", self._attrs()[0])
-
     def test_ninguna_vista_define_colores_propios(self):
         mal = []
         for f in sorted(os.listdir(LIB)):
@@ -81,13 +69,12 @@ class PaletaUnica(unittest.TestCase):
 
     def test_las_vistas_importan_con_la_paleta(self):
         # cada vista toma sus colores al importarse o en ui(): que al menos importe sin tocar nada
-        for m in ("agents", "agents_view", "changes", "customize", "new", "palette", "sessions",
-                  "sidebar", "stats", "subwatch"):
+        for m in ("agents", "changes", "new", "palette", "sessions", "stats", "subwatch"):
             __import__(m)
 
 
 class EstadosUnicos(unittest.TestCase):
-    """La tira, el riel, el monitor y los overlays dicen lo mismo de cada estado: gentle.STATES."""
+    """bk ls, el monitor y las demás vistas dicen lo mismo de cada estado: gentle.STATES."""
 
     def test_cada_estado_tiene_su_glifo_salvo_los_que_son_lo_mismo(self):
         # sin esto, "trabajando" y "te espera" volverían a distinguirse solo por el color
@@ -110,29 +97,11 @@ class EstadosUnicos(unittest.TestCase):
         for k in G.STATES:
             g, txt, c = G.state_ansi(k)
             self.assertIn(G.STATES[k][2], G.STATE_COLOR, k)
-            self.assertIn(G.STATES[k][2], G.CURSES_NAMES, k)      # la tira lo pide a curses_attrs por ese nombre
+            self.assertIn(G.STATES[k][2], G.CURSES_NAMES, k)      # las vistas lo piden a curses_attrs por ese nombre
             self.assertEqual(c, getattr(G, G.STATE_COLOR[G.STATES[k][2]]), k)
 
-    def test_la_tira_usa_la_tabla(self):
-        import sidebar
-        attrs = {n: i + 1 for i, n in enumerate(G.CURSES_NAMES)}
-        for st in ("working", "background", "stale", "question", "permission", "waiting", "none", "idle", "done"):
-            g, a = sidebar.dot_for(st, 0, attrs)
-            self.assertEqual(a, attrs[G.STATES[st][2]], st)
-            if st not in ("working", "background"):
-                self.assertEqual(g, G.STATES[st][0], st)
-        self.assertNotEqual(sidebar.dot_for("working", 0, attrs)[0], sidebar.dot_for("working", 1, attrs)[0])  # gira
-
-    def test_el_riel_usa_la_tabla(self):
-        import rail
-        for st in ("working", "background", "waiting", "done", "idle", "error", "trust", "question", "permission"):
-            self.assertEqual(rail.state_row(st), G.state_ansi(st), st)
-
-    def test_agents_view_y_sessions_usan_la_tabla(self):
-        import agents_view as AV, sessions as SE
-        for st in ("working", "waiting", "done", "idle", "trust", "question", "permission"):
-            g, txt, col = G.state_ansi(st)
-            self.assertEqual(AV.state_style(st), (f"{g} {txt}", col), st)
+    def test_sessions_usa_la_tabla(self):
+        import sessions as SE
         for k, txt in SE.STATE_TXT.items():
             self.assertEqual(txt, G.STATES[k][1], k)
 
@@ -149,13 +118,27 @@ class EstadosUnicos(unittest.TestCase):
         self.assertEqual((g, c), G.state_ansi("stale")[::2])
         self.assertEqual(MO.state_of({**base, "kind": "chat"})[0], "◇")   # un chat se ve distinto de un agente
         # bk ls: glifo y color del estado, el chat con su rombo
-        ag = {**base, "short": "x", "win": "i1", "title": "t", "num": "1", "ref": "", "project": "p", "queued": 0,
+        ag = {**base, "ws": "proj", "win": "i1", "title": "t", "num": "1", "ref": "", "project": "p", "queued": 0,
               "question": "", "note": ""}
         for st in ("working", "done", "idle"):
             ln = AG.line({**ag, "state": st}, color=False)
             self.assertTrue(ln.startswith(G.STATES[st][0] + " "), (st, ln))
         self.assertIn(G.state_ansi("working")[2], AG.line({**ag, "state": "working"}))
         self.assertTrue(AG.line({**ag, "state": "working", "kind": "chat"}, color=False).startswith("◇ "))
+
+    def test_monitor_y_bk_ls_nombran_a_los_chats(self):
+        # con las filas que arma gather(), no con un dict a mano: un campo que deja de existir rompe acá
+        import monitor as MO, agents as AG
+        reales = {n: getattr(AG, n) for n in ("windows", "states", "chats", "last_question", "task_by_window", "subagents")}
+        AG.windows, AG.states, AG.task_by_window = (lambda: {"i7": "term_1"}), (lambda: {}), (lambda: {})
+        AG.chats, AG.last_question, AG.subagents = (lambda: {"proj-2": ("term_2", "mejoras")}), (lambda p: ""), (lambda s: [])
+        try:
+            filas = AG.gather(fetch_titles=False)
+        finally:
+            for n, f in reales.items():
+                setattr(AG, n, f)
+        self.assertEqual([MO.name_of(a) for a in filas], ["i7", "proj-2"])
+        self.assertIn("proj-2", AG.line(filas[1], color=False))
 
 
 class SongUiPaleta(unittest.TestCase):
@@ -182,13 +165,11 @@ class SongUiPaleta(unittest.TestCase):
         self.assertEqual(G.ramp(2, "tint", "rose", G.DAY), [G.DAY["tint"], G.DAY["rose"]])
 
 
-class Proporciones(unittest.TestCase):
+class Tarjetas(unittest.TestCase):
     def test_inner_es_lo_que_la_tarjeta_no_corta(self):
         # una fila de exactamente inner(W) entra entera; una más larga se corta con "…"
-        import rail
         for W in (40, 80):
             n = G.inner(W)
-            self.assertEqual(n, rail.inner(W))
             txt = lambda rows: "".join(STRIP.sub("", l) for l in G.card("t", rows, W))
             self.assertNotIn("…", txt(["a" * n]), W)
             self.assertIn("…", txt(["a" * (n + 1)]), W)
@@ -199,35 +180,9 @@ class Proporciones(unittest.TestCase):
             filas = G.card("Título", ["fila", "a" * 200], W)
             self.assertEqual({G.vlen(l) for l in filas}, {W}, W)
 
-    def test_un_solo_estilo_de_tarjeta(self):
-        # un ui.json viejo con cards/density no cambia la tarjeta, y alt+, ya no los ofrece
-        import customize
-        base = G.card("t", ["x"], 30)
-        G.save_ui({**G.ui(), "cards": "float", "density": "compact"})
-        self.assertEqual(G.card("t", ["x"], 30), base)
-        self.assertTrue(STRIP.sub("", base[0]).startswith("╭"))
-        self.assertFalse({"cards", "density"} & {c[1] for c in customize.CATS})
-
-    def test_layout_conf_lo_lee_gentle(self):
-        self.assertEqual((G.SIDE_W, G.RAIL_PCT, G.RAIL_MIN), (14, 34, 46))
-        self.assertEqual(set(G.layout()), {"SIDE_W", "RAIL_PCT", "RAIL_MIN", "LAYOUT_CHAT", "LAYOUT_RAIL"})
-
-    def test_customize_descripcion_al_lado_o_debajo(self):
-        import customize as CU
-        self.assertIsNone(CU.desc_col(CU.CAT_W + CU.DESC_OFFSET + CU.DESC_MIN))        # justo no entra
-        self.assertEqual(CU.desc_col(CU.CAT_W + CU.DESC_OFFSET + CU.DESC_MIN + 1), CU.CAT_W + CU.DESC_OFFSET)
-        self.assertIsNone(CU.desc_col(60))                                             # terminal angosta
-        self.assertEqual(CU.desc_col(120), CU.CAT_W + CU.DESC_OFFSET)
-
     def test_changes_ancho_de_la_lista(self):
         import changes as CH
         self.assertEqual([CH.list_width(w) for w in (30, 90, 120, 300)], [28, 30, 40, 48])
-
-
-class NoTocaLaConfig(unittest.TestCase):
-    def test_la_suite_no_toca_tu_ui_json(self):
-        self.assertNotEqual(os.path.realpath(G.UI_FILE), os.path.realpath(REAL_UI))
-        self.assertEqual(os.path.realpath(REAL_UI), os.path.realpath(os.path.expanduser("~/.config/bk/ui.json")))
 
 
 if __name__ == "__main__":

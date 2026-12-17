@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2319,SC2164,SC2016  # "<condición>; tap_check $?" es el patrón de los tests (tap.sh); si cd falla, la trampa ERR de tap.sh corta la corrida
-# El resto de bk con Orca (#155): las cuentas, los avisos, el renovador del bot, la terminal rápida y lo que es solo de
-# tmux o de Herdr (riel, tira, machines…), que con Orca tiene que decir que no está. Aislado como tests/test_orca.sh: HOME y
+# El resto de bk con Orca (#155): las cuentas, los avisos, el renovador del bot, la terminal rápida y los comandos de
+# tmux o de Herdr que #171 sacó (riel, tira, machines…), que ya no existen. Aislado como tests/test_orca.sh: HOME y
 # estado en una carpeta temporal, el `orca` falso (tests/orca_fake.py) y tmux, gh y hc que fallan y anotan. No abre Orca ni tmux.
 # bkr corre el bk del repo y deja su estado de salida en la última línea ("rc=N"): así un bk que falla es un caso fallido.
 set -u
@@ -57,7 +57,7 @@ tap_run out 0 python3 "$ROOT/lib/accounts.py" new claude trabajo
 tap_run out 0 python3 "$ROOT/lib/accounts.py" new codex cx
 cd "$REPO"
 
-# --- bk account: con Orca la cuenta va con el espacio del proyecto, como en Herdr ---
+# --- bk account: la cuenta va con el espacio del proyecto ---
 tap_run out 0 "$TMP/bkr" account use trabajo
 sp=$(python3 "$ROOT/lib/accounts.py" space proj claude)
 [[ "$out" == *"rc=0" ]] && [ "$sp" = trabajo ]; tap_check $? "account use: con Orca la anota en el espacio del proyecto" "$sp | $out"
@@ -136,28 +136,13 @@ tap_run out 0 "$TMP/bkr" term "$REPO/sub2"
 [ "$(cnt "terminal close")" = 1 ]; tap_check $? "term con el registro roto: cierra la terminal que abrió" "$(log)"
 cp "$TMP/reg.bak" "$REG"
 
-# --- bk revive y Enter sobre una sesión cerrada (bk s): con Orca no hay a dónde retomarla, no caen en tmux ---
-mkdir -p "$HOME/.cache/bk"
-printf '{"deadbeef-0000": {"cwd": "%s", "pane": "", "state": "", "at": %s, "why": "cerrada"}}' "$REPO" "$(date +%s)" >"$HOME/.cache/bk/dead.json"
+# --- lo que era solo de tmux o de Herdr ya no existe: da el uso (rc=2) y no llama a tmux ni a hc ---
 : >"$TMP/otros.log"
-tap_run out 0 "$TMP/bkr" revive
-[[ "$out" == *"con Orca"* && "$out" == *"rc=1" ]]; tap_check $? "revive: con Orca dice que no existe y sale con 1" "$out"
-[ "$(awk '$2 ~ /^(new-session|new-window|respawn-pane)$/ {c++} END {print c + 0}' "$TMP/otros.log")" = 0 ]; tap_check $? "revive: con Orca no abre nada en tmux" "$(cat "$TMP/otros.log")"
-grep -q deadbeef "$HOME/.cache/bk/dead.json"; tap_check $? "revive: con Orca la lista de chats muertos queda como estaba" "$(cat "$HOME/.cache/bk/dead.json")"
-: >"$TMP/otros.log"
-tap_run out 0 env PATH="$TMP/fake:$PATH" python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import sessions; print(sessions.open_row({"sid": "deadbeef-0000", "cwd": sys.argv[2], "proj": "proj"}))' "$ROOT/lib" "$REPO"
-[[ "$out" == *"Orca"* && "$out" == *", None)" ]]; tap_check $? "bk s: Enter sobre una sesión cerrada con Orca da el error y ningún paso" "$out"
-[ "$(awk '$2 ~ /^(new-session|new-window|respawn-pane)$/ {c++} END {print c + 0}' "$TMP/otros.log")" = 0 ]; tap_check $? "bk s: Enter sobre una sesión cerrada con Orca no abre nada en tmux" "$(cat "$TMP/otros.log")"
-
-# --- lo que es solo de tmux o de Herdr dice que con Orca no está ---
-for c in rail sidebar _nth _ids _layout _agent _footer _model _style; do
-  tap_run out 0 "$TMP/bkr" "$c"
-  [[ "$out" == *"con Orca"* && "$out" == *"rc=1" ]]; tap_check $? "tmux-only: con Orca dice que no está y sale con 1" "$c | $out"
+for c in rail sidebar _nth _ids _layout _agent _footer _model _style "machines sync"; do
+  # shellcheck disable=SC2086  # "machines sync" son dos palabras
+  tap_run out 0 "$TMP/bkr" $c
+  [[ "$out" == *"uso: bk"* && "$out" == *"rc=2" ]]; tap_check $? "comando que ya no existe: $c da el uso y sale con 2" "$c | $(tail -c 200 <<<"$out")"
 done
-tap_run out 0 "$TMP/bkr" machines sync
-[[ "$out" == *"Herdr"* && "$out" == *"Orca"* && "$out" == *"rc=1" ]]; tap_check $? "machines: con Orca dice que es de Herdr y sale con 1" "$out"
-tap_run out 0 "$TMP/bkr" ws
-[[ "$out" == *"bk open"* && "$out" == *"rc=1" ]]; tap_check $? "ws: con Orca dice que el workspace es de tmux y manda a bk open" "$out"
-[ "$(tmux_calls)" = 0 ]; tap_check $? "tmux-only, machines y ws: con Orca no llaman a tmux ni a hc" "$(cat "$TMP/otros.log")"
+[ "$(tmux_calls)" = 0 ]; tap_check $? "comandos que ya no existen: no llaman a tmux ni a hc" "$(cat "$TMP/otros.log")"
 
 tap_done

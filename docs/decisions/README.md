@@ -29,7 +29,7 @@ No hace falta ADR para cosas que se revierten con un PR sin costo.
 
 ## ADRs del proyecto
 
-- [ADR-001 — La lista de espacios compartida entre máquinas](ADR-001-lista-de-espacios-entre-maquinas.md) (propuesto)
+- [ADR-001 — La lista de espacios compartida entre máquinas](ADR-001-lista-de-espacios-entre-maquinas.md) (propuesto; sin código desde el 2026-12-16: era de la barra de Herdr, que salió del repo)
 - [ADR-002 — Retroalimentación local del ruteo de agentes](ADR-002-retroalimentacion-del-ruteo-local.md) (propuesto)
 - [ADR-003 — Supervisión local, bus de coordinación y leases globales](ADR-003-supervision-local-y-leases.md) (propuesto)
 - [ADR-004 — BK Insights: consumo de tokens por proveedor, evento normalizado y atribución](ADR-004-insights-consumo-de-tokens.md) (propuesto)
