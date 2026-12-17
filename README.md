@@ -310,13 +310,26 @@ Todo pasa por la CLI de Orca (`orca`, `lib/orca.sh`).
   con el resumen como primer mensaje y, con `bk handoff --cerrar`, cierra el viejo (el aviso por clic es de Herdr:
   con Orca el chat nuevo se abre solo si lo pidió la persona). El chat nuevo de un chat suelto se abre en el
   workspace donde estaba el viejo. Si la terminal nueva ya tomó el resumen y falla el registro, queda abierta y
-  bk avisa: no la cierres, tiene el único ejemplar. El relanzado del chat al cambiar de cuenta llega con
-  las cuentas (#155).
+  bk avisa: no la cierres, tiene el único ejemplar.
+- **Las cuentas** (`bk account`): con Orca la cuenta va con el **espacio del proyecto** de acá, como en Herdr
+  (`bk account use <cuenta>` la anota en `~/.local/state/bk/accounts/.espacios.json`; `bk account` dice cuál usa), y lo
+  que lances desde ahí (agentes, chats) corre con ella: el registro de bk anota la cuenta de cada terminal.
+  `--global` es igual que con Herdr (toda la máquina). `--relaunch` no hace nada con Orca: bk no relanza chats, así
+  que el abierto sigue con la anterior hasta que abras uno nuevo (`bk chat`, o seguir con `bk handoff`). El relanzado queda para #176.
+- **`bk term [carpeta]`** (la terminal rápida) abre una terminal de Orca titulada `term` en el workspace de esa
+  carpeta (sin comando: la shell de siempre) y la anota en el registro (`kind: term`); si ya hay una viva para esa carpeta
+  la muestra en vez de abrir otra.
+- **El renovador del bot** (`ghapp.py keep`) se lanza suelto de la terminal con `nohup`, como con Herdr: no hay un server de tmux.
+- **`bk _notice <título> [texto]`** imprime el aviso en la terminal: Orca no tiene avisos propios (el aviso de Herdr con clic
+  tampoco existe: con Orca el chat nuevo se abre solo).
+- **Lo que con Orca no existe** dice que no está y sale con 1, sin caer en tmux: el riel, la tira y los atajos de tmux
+  (`bk rail`, `sidebar`, `_nth`, `_ids`, `_layout`, `_agent`, `_footer`, `_model`, `_style`), `bk ws` (y `bk` sin comando: usá `bk open <proyecto>` y `bk chat`), `bk machines`
+  (es de Herdr) y retomar una sesión cerrada (`bk revive` y Enter sobre una reciente en `bk s`: abrí un chat nuevo con `bk chat` o retomala a mano con `claude --resume <id>`).
 
 ## Sesiones (`bk s` · `C-a s`)
 Selector estilo Orca (`lib/sessions.py`): arriba las sesiones abiertas (Enter salta a su pane; un agente que
 terminó se revive con `claude --resume` en el mismo pane), abajo las recientes de todas las carpetas
-(Enter las retoma en una ventana nueva de `agents`, en su carpeta). `/` busca, `x` cierra un agente o un workspace.
+(Enter las retoma en una ventana nueva de `agents`, en su carpeta; con Orca no: dice que no existe y no abre nada). `/` busca, `x` cierra un agente o un workspace.
 Una sesión abierta fuera de tmux aparece como `afuera` y no se duplica.
 Cada chat de un workspace muestra su número fijo con su color (`ws 3`, el mismo de la tira y `alt+N`), así sabés cuál
 es. `x` sobre un workspace lo cierra entero (chat, riel y tira) después de confirmar con `y`; la conversación queda en
@@ -327,7 +340,7 @@ Una sesión cuya terminal se cerró sin que Claude avisara (o que quedó en cons
 solo corre el shell) no figura como abierta: pasa a recientes y queda anotada en `~/.cache/bk/dead.json` con el
 motivo. `bk revive` las lista y las retoma todas juntas, cada una como Enter sobre una reciente (un chat más de su
 proyecto con Herdr, una ventana de `agents` con tmux); `bk revive <id>…` solo esas (alcanza el principio del id),
-`bk revive --forget [<id>…]` las saca de la lista sin retomarlas y `bk --dry-run revive` solo las muestra. Una
+`bk revive --forget [<id>…]` las saca de la lista sin retomarlas y `bk --dry-run revive` solo las muestra (con Orca, `bk revive` dice que no existe y sale con 1). Una
 anotada sale sola de la lista si vuelve a abrirse o a los 7 días. Un cierre tuyo de la pestaña se ve igual que una
 caída, así que la lista puede traer chats que cerraste a propósito: para eso están los ids y `--forget`.
 

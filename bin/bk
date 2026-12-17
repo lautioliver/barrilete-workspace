@@ -62,7 +62,8 @@ uso: bk [comando] [--dry-run]
                     la izquierda, pestañas, a la derecha sesión, GitHub y cambios, y abajo la barra de estado
                     (herdr-app do layout.switch --name bk-lavanda; main vuelve al de Herdr)
                     bk backend orca: cada agente es una terminal de la app Orca en el workspace de su worktree,
-                    vinculado a su issue (bk run, ls, go, stop, open, chat, name y handoff; el resto llega en la épica #149)
+                    vinculado a su issue (bk run, ls, go, stop, open, chat, name, handoff, account y term; el riel, la tira, bk ws y
+                    bk machines son de tmux o de Herdr: con Orca lo dicen y salen con 1; la cuenta va con el proyecto, como en Herdr)
   rerun [--go] [pr…]  volver a correr los checks de Actions que fallaron (sin --go: solo muestra)
   new | n           popup "Nuevo": chat nuevo en este proyecto u otro workspace (alt+n, o + en la tira)
                     Con Herdr, alt+n abre el panel Nuevo: chat, en una rama, con nombre, suelto (los chats preguntan
@@ -123,7 +124,8 @@ uso: bk [comando] [--dry-run]
                     pantalla y devuelve la respuesta y los archivos. set <tarea> <provider>/<modelo> <para qué>, rm
   models [provider] los modelos que se pueden elegir (codex sale de su CLI; claude y gemini de models.yml)
   sub [transcript]  ver en vivo un subagente (sin argumento: elegir de los vivos); clic en └ de la tira
-  term [dir]        terminal rápida del proyecto, persistente (alt+x la muestra y la esconde)
+  term [dir]        terminal rápida del proyecto, persistente (alt+x la muestra y la esconde; con Orca, una terminal
+                    "term" en el workspace de esa carpeta)
   metrics [--json] [--repo R] [--refresh]
                     alias de insights efficiency --unit pr (mismas opciones): por PR mergeado, tokens y costo ≈ API del
                     store, rondas de review, desvíos (bk learn) y lecciones. Ingiere y atribuye lo nuevo antes (--no-ingest lo saltea).
@@ -167,10 +169,12 @@ uso: bk [comando] [--dry-run]
   s                 sesiones de Claude estilo Orca: abiertas (saltar) y recientes de todas las
                     carpetas (retomar con claude --resume). En tmux: prefijo + s
                     Con Herdr, cada abierta lleva el id de su terminal (t2d) y Enter muestra su pestaña; una
-                    reciente se retoma en un chat más de su proyecto. alt+s abre lo mismo en un panel
+                    reciente se retoma en un chat más de su proyecto. alt+s abre lo mismo en un panel.
+                    Con Orca lista, pero retomar una cerrada no existe: dice que no y sale con 1
   revive [id…]      retoma todos juntos los chats que murieron sin avisar (se cerró su terminal o quedó la
                     consola vacía), cada uno en un chat de su proyecto. Con ids (o su principio), solo esos;
-                    --forget los saca de la lista sin retomarlos; bk --dry-run revive solo los lista
+                    --forget los saca de la lista sin retomarlos; bk --dry-run revive solo los lista.
+                    Con Orca no existe: dice que no y sale con 1
   peek [ventana] [n] ver qué hace un agente sin entrar (también <máquina>/<n>; sin ventana: todos, últimas líneas)
   say [agente] "…"  responder a un agente desde una terminal humana separada, fuera de chats de agente
                     Pide confirmación de una persona (Touch ID o contraseña del sistema) antes de escribir o encolar
@@ -206,7 +210,7 @@ uso: bk [comando] [--dry-run]
   account           cuentas de Claude o Codex por sesión, con las mismas conversaciones (bk account help):
                     new <claude|codex> <nombre> · use <nombre> [--global] [--relaunch] · --account <nombre> en
                     cualquier lanzamiento
-  machines sync     (con Herdr) deja en cada máquina conectada el mismo commit de bk que esta y corre bk backend
+  machines sync     (con Herdr; con Orca no existe) deja en cada máquina conectada el mismo commit de bk que esta y corre bk backend
                     herdr allá; usa un worktree propio (<repo>-wt/bk-sync), sin tocar el checkout de allá.
                     --dry-run: solo dice qué haría
   tokens [--json]   tokens del día y costo ≈ API (precio fechado; N/D sin tarifa), por modelo y proyecto; salen del
@@ -324,7 +328,7 @@ caller_session() {
 
 # account_of <proveedor> -> la cuenta para lo que se lance desde acá (vacío: la principal)
 # Orden: bk … --account X (BK_ACCOUNT) > la del pane (la heredan los agentes) > la de la sesión de tmux o, con
-# Herdr, la del espacio del proyecto de acá (bk account use) > la de toda la máquina (bk account use --global).
+# Herdr y Orca, la del espacio del proyecto de acá (bk account use) > la de toda la máquina (bk account use --global).
 account_of() {
   local prov="$1" v="" s
   if [ -n "${BK_ACCOUNT:-}" ]; then
@@ -332,7 +336,7 @@ account_of() {
     [ "$(python3 "$ACCOUNTS" provider "$BK_ACCOUNT")" = "$prov" ] && v="$BK_ACCOUNT"
   fi
   [ -n "$v" ] || eval "v=\${BK_ACCOUNT_$(upper "$prov"):-}"
-  if [ -z "$v" ] && [ "$BACKEND" = herdr ]; then
+  if [ -z "$v" ] && [ "$BACKEND" != tmux ]; then
     v=$(python3 "$ACCOUNTS" space "$(project_of "$PWD")" "$prov")
   elif [ -z "$v" ]; then
     s=$(caller_session)
@@ -365,13 +369,13 @@ cmd_account() {
     ""|ls|list|--json)
       if [ "$sub" = --json ] || [ "${1:-}" = --json ]; then
         # El panel Cuentas de Herdr: con el espacio de acá, para marcar la que usa
-        if [ "$BACKEND" = herdr ]; then python3 "$ACCOUNTS" list --json --space "$(project_of "$PWD")"
+        if [ "$BACKEND" != tmux ]; then python3 "$ACCOUNTS" list --json --space "$(project_of "$PWD")"
         else python3 "$ACCOUNTS" list --json; fi
         return
       fi
       local s c x; s=$(caller_session)
       python3 "$ACCOUNTS" list
-      if [ "$BACKEND" = herdr ]; then
+      if [ "$BACKEND" != tmux ]; then
         s=$(project_of "$PWD")
         info "en el espacio $s: claude $(account_of claude | grep . || echo default) · codex $(account_of codex | grep . || echo default)"
       elif [ -n "$s" ]; then
@@ -503,6 +507,8 @@ account_use() {
           hd_relaunch "$term" "$name" "$p" || true
         fi
       done
+    elif [ "$relaunch" = 1 ] && [ "$BACKEND" = orca ]; then
+      info "con Orca bk no relanza chats: los abiertos siguen con la anterior. Abrí uno nuevo (bk chat) o seguí en otro con bk handoff: ya salen con la cuenta nueva"
     elif [ "$relaunch" = 1 ] && [ "$BACKEND" = tmux ]; then
       s=$(caller_session)
       [[ -z "$s" || " ${provs[*]} " != *" claude "* ]] || relaunch_chat "$s"
@@ -512,13 +518,15 @@ account_use() {
     fi
     return 0
   fi
-  # Herdr: la cuenta va con el espacio del proyecto de acá (no hay sesión de tmux donde anotarla)
-  if [ "$BACKEND" = herdr ]; then
+  # Herdr y Orca: la cuenta va con el espacio del proyecto de acá (no hay sesión de tmux donde anotarla)
+  if [ "$BACKEND" != tmux ]; then
     s=$(project_of "$PWD")
     [ "$DRY" -eq 1 ] && { info "(dry-run: el espacio $s usaría la cuenta $name${term:+ y relanzaría $term})"; return 0; }
     python3 "$ACCOUNTS" space-use "$s" "$name" ${only:+"$only"} || exit 1
     info "el espacio $s usa la cuenta $name: los agentes y chats que lances desde ahí corren con ella"
-    if [ "$relaunch" = 1 ] && [ -n "$term" ]; then
+    if [ "$relaunch" = 1 ] && [ "$BACKEND" = orca ]; then
+      info "con Orca bk no relanza chats: el que está abierto sigue con la anterior. Abrí uno nuevo (bk chat) o seguí en otro con bk handoff: ya salen con la cuenta nueva"
+    elif [ "$relaunch" = 1 ] && [ -n "$term" ]; then
       # --terminal (el panel Cuentas): ese chat, en su misma terminal; si no se puede, la cuenta cambió igual
       [[ " ${provs[*]} " == *" claude "* ]] && { hd_relaunch "$term" "$name" claude || true; }
     elif [ "$relaunch" = 1 ]; then
@@ -585,7 +593,11 @@ relaunch_chat() {
 need_tmux() { command -v tmux >/dev/null || die "falta tmux (brew install tmux)"; }
 need_backend() { case "$BACKEND" in herdr) need_herdr ;; orca) need_orca ;; *) need_tmux ;; esac; }
 # tmux_only <comando> <qué hay en Herdr>: lo que es del workspace de tmux (riel, tira, fotos) no corre con Herdr
-tmux_only() { [ "$BACKEND" = tmux ] || die "bk $1 es del workspace de tmux. Con Herdr: $2"; }
+# Con Orca no hay equivalente: la lista de agentes es la barra de Orca (bk ls, bk open)
+tmux_only() {
+  [ "$BACKEND" != orca ] || die "bk $1 es del workspace de tmux; con Orca no existe: los agentes están en la barra de Orca (bk ls los lista, bk go <agente> muestra uno, bk open <proyecto> abre un workspace)"
+  [ "$BACKEND" = tmux ] || die "bk $1 es del workspace de tmux. Con Herdr: $2"
+}
 
 has_window() {
   if [ "$BACKEND" = herdr ]; then [ -n "$(hd_term_of_win "$1")" ]; return; fi
@@ -668,6 +680,7 @@ cmd_ayuda() {
 # proyecto del pane; alt+x de nuevo la esconde y vuelve a aparecer como la dejaste.
 ws_term() {
   local dir="$1" top name
+  if [ "$BACKEND" = orca ]; then or_term "$dir"; return; fi
   if [ "$BACKEND" = herdr ]; then   # una pestaña con una shell en esa carpeta
     hd_up
     hd_app do terminal.open "$(jq -cn --arg f "$(cd "$dir" && pwd)" '{folder: $f, name: "term"}')" >/dev/null \
@@ -1198,6 +1211,7 @@ WS_SESSION=""
 
 workspace() {
   if [ "$BACKEND" = herdr ]; then hd_workspace "$@"; return; fi
+  [ "$BACKEND" != orca ] || die "bk ws (el workspace de tmux con su riel) no existe con Orca: bk open <proyecto> muestra el workspace del proyecto en Orca y bk chat abre un chat"
   need_tmux
   # --dry-run: decir qué abriría y nada más (todo lo que abre workspaces pasa por acá: bk ws, bk chat, --rama,
   # --desde). La carpeta puede no existir todavía (el worktree de --rama no se crea en dry-run).
@@ -2317,7 +2331,8 @@ case "${1:-}" in
   ask)         shift; exec python3 "$WS/lib/ask.py" "$@" ;;
   models)      shift; exec python3 "$WS/lib/models.py" "$@" ;;
   account|accounts) shift; cmd_account "$@" ;;
-  machines)    shift; [ "$DRY" -eq 0 ] || set -- "$@" --dry-run; exec python3 "$WS/lib/machines.py" "$@" ;;
+  machines)    shift; [ "$BACKEND" != orca ] || die "bk machines es de Herdr (las máquinas de hc): con Orca no existe"
+               [ "$DRY" -eq 0 ] || set -- "$@" --dry-run; exec python3 "$WS/lib/machines.py" "$@" ;;
   mode)        shift; [ -n "${1:-}" ] || die "bk mode <rol>"
                role_mode "$1" "$(git rev-parse --show-toplevel 2>/dev/null || true)"; echo ;;
   tokens)      shift; exec python3 "$WS/lib/usage.py" "$@" ;;
@@ -2377,7 +2392,10 @@ case "${1:-}" in
   _side)       shift; exec python3 "$WS/lib/herdr_side.py" "$@" ;;   # los datos del panel derecho en Herdr (herdr/mods/lado)
   _espacios)   shift; exec python3 "$WS/lib/espacios.py" "$@" ;;   # la lista de espacios entre máquinas (herdr/mods/agentes)
   _logo)       shift; exec python3 "$WS/lib/espacios.py" logo "$@" ;;   # la imagen de una carpeta o un espacio de la barra de Herdr, adonde Herdr la muestra
-  _notice)     [ "$BACKEND" = herdr ] && hd_notice "${2:?bk _notice <título> <texto> [nivel]}" "${3:-}" "" "${4:-info}" || true ;;   # un aviso de Herdr (la limpieza de ramas)
+  _notice)     case "$BACKEND" in   # un aviso de Herdr (la limpieza de ramas); Orca no tiene avisos propios: va por la terminal
+                 herdr) hd_notice "${2:?bk _notice <título> <texto> [nivel]}" "${3:-}" "" "${4:-info}" || true ;;
+                 orca)  info "${2:?bk _notice <título> <texto> [nivel]}${3:+: $3}" >&2 ;;
+               esac ;;
   _hub)        shift; [ "$DRY" -eq 0 ] || export BK_DRY=1   # bk --dry-run _hub session-go: dice qué haría y no toca Herdr
                exec python3 "$WS/lib/herdr_hub.py" "$@" ;;   # los datos de los paneles nativos de Herdr, un JSON por tema (herdr/mods/hub)
   _do)         shift; [ "$DRY" -eq 0 ] || export BK_DRY=1   # bk --dry-run _do -- run 42: dice qué correría; ni log ni aviso

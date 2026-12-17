@@ -405,6 +405,10 @@ def herdr_resume(r, cwd):
     return True
 
 
+ORCA_NO_RETOMA = ("con Orca bk no retoma sesiones cerradas (bk revive y Enter en bk s son de tmux y de Herdr): "
+                  "abrí un chat nuevo con bk chat, o retomala a mano con claude --resume <id>")
+
+
 def tmux_resume(r, cwd):
     """Retomar una sesión cerrada con tmux: una ventana nueva de la sesión "agents" con claude --resume, en su
     carpeta, sin saltar a ella. Devuelve (pane, nombre de la ventana); pane vacío si tmux no la abrió."""
@@ -422,6 +426,9 @@ def revive(args):
     """bk revive [--dry-run] [--forget] [<id>…]: retoma todos juntos los chats que murieron sin avisar (los que
     anota load()), cada uno como Enter sobre una reciente. Con ids (o su principio), solo esos; --forget los saca
     de la lista sin retomarlos. Devuelve el código de salida."""
+    if backend() == "orca":   # no hay a dónde retomarlas: sin esto caería en tmux_resume
+        print(f"bk: {ORCA_NO_RETOMA}", file=sys.stderr)
+        return 1
     dry = "--dry-run" in args or bool(os.environ.get("BK_DRY"))
     forget = "--forget" in args
     want = [a for a in args if not a.startswith("--")]
@@ -496,6 +503,8 @@ def open_row(r):
     if r.get("state"):  # abierta pero fuera de tmux (otra ventana de Ghostty): no duplicarla
         return "esa sesión está abierta en otra terminal: retomala ahí", None
     cwd = r["cwd"] if r["cwd"] and os.path.isdir(r["cwd"]) else os.path.expanduser("~")
+    if backend() == "orca":
+        return ORCA_NO_RETOMA, None
     if backend() == "herdr":
         return None, [lambda: herdr_resume(r, cwd)]
     def resume():
