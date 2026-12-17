@@ -266,7 +266,7 @@ pisan con los del repo (se editan acá).
 
 ## Orca en vez de tmux (`bk backend orca`)
 Orca es el backend **por defecto**: sin `BK_BACKEND` ni `~/.config/bk/backend`, los agentes viven en la app Orca.
-Si no está el comando `orca`, bk usa tmux y lo avisa en una línea por stderr (`bk: no encuentro el comando orca…`).
+Si no está el comando `orca`, bk usa tmux y lo avisa una sola vez, en una línea por stderr (`bk: no encuentro el comando orca…`; el marcador `~/.cache/bk/sin-orca-avisado` se borra cuando orca vuelve).
 `bk backend tmux|herdr|orca` lo fija (queda en `~/.config/bk/backend`, y `BK_BACKEND` manda para un comando); lo fijado
 siempre manda sobre el default. `bin/bk`, `lib/agents.py` y `lib/context_hook.py` deciden igual. Límite conocido: con
 Orca, `bk` sin argumentos (y `bk ws`) todavía abre el workspace de tmux (el layout de riel y tira no existe en Orca).

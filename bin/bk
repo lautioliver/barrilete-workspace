@@ -29,8 +29,15 @@ if [ -z "$BACKEND" ] && [ "${BK_TEST_STRICT:-}" = 1 ]; then
   exit 3
 fi
 if [ -z "$BACKEND" ]; then
-  if command -v "${BK_ORCA:-orca}" >/dev/null 2>&1; then BACKEND=orca
-  else BACKEND=tmux; printf 'bk: no encuentro el comando orca: uso tmux (bk backend tmux deja de avisar)\n' >&2; fi
+  if command -v "${BK_ORCA:-orca}" >/dev/null 2>&1; then BACKEND=orca; rm -f "$HOME/.cache/bk/sin-orca-avisado" 2>/dev/null || true
+  else
+    BACKEND=tmux
+    # una vez, no en cada llamada: bk lo corren hooks y scripts que leen su stderr; el marcador se borra cuando orca vuelve
+    if [ ! -e "$HOME/.cache/bk/sin-orca-avisado" ]; then
+      printf 'bk: no encuentro el comando orca: uso tmux (bk backend tmux deja de avisar)\n' >&2
+      { mkdir -p "$HOME/.cache/bk" && : >"$HOME/.cache/bk/sin-orca-avisado"; } 2>/dev/null || true
+    fi
+  fi
 fi
 case "$BACKEND" in herdr|orca) ;; *) BACKEND=tmux ;; esac
 export BK_BACKEND="$BACKEND"   # lib/agents.py, lib/handoff.py y lo que bk lance usan el mismo

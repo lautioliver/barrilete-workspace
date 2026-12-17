@@ -32,6 +32,11 @@ tap_run out 0 env BK_ORCA="$WITHOUT" "$ROOT/bin/bk" backend
 n=$(printf '%s\n' "$out" | awk 'END {print NR}')
 [ "$n" = 2 ]; tap_check $? "bk sin orca avisa en una sola línea" "$n líneas: $out"
 [[ "$out" == *orca* ]]; tap_check $? "el aviso de bk sin orca nombra a orca" "$out"
+tap_run out 0 env BK_ORCA="$WITHOUT" "$ROOT/bin/bk" backend
+[ "$out" = tmux ]; tap_check $? "bk sin orca no repite el aviso en la llamada siguiente" "$out"
+tap_run out 0 env BK_ORCA="$WITH" "$ROOT/bin/bk" backend
+tap_run out 0 env BK_ORCA="$WITHOUT" "$ROOT/bin/bk" backend
+[ "$(printf '%s\n' "$out" | awk 'END {print NR}')" = 2 ]; tap_check $? "con orca de vuelta, bk vuelve a avisar si desaparece" "$out"
 tap_run out 0 env BK_ORCA="$WITHOUT" python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import agents; print(agents.backend())' "$ROOT/lib"
 [ "$out" = tmux ]; tap_check $? "lib/agents.py sin config y sin orca usa tmux" "$out"
 tap_run out 0 env BK_ORCA="$WITHOUT" python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import context_hook as C; print(C.next_chat())' "$ROOT/lib"
