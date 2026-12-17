@@ -29,7 +29,7 @@ listar() { local f; for f in "$1"/*; do [ -e "$f" ] && printf '%s\n' "${f##*/}";
 STATE="$HOME/.cache/sketchybar/agents"
 # sin BK_BACKEND: decide la config, y sin config el de por defecto. Es lo único que prueba el default, así que no
 # usa la guarda de los checks (BK_TEST_STRICT, #150); sus casos son de `bk backend`, que no abre nada.
-plain() { PATH="$TMP/fake:$PATH" BK_TEST_STRICT='' "$ROOT/bin/bk" "$@"; }
+plain() { PATH="$TMP/fake:$PATH" BK_ORCA="$TMP/fake/sin-orca" BK_TEST_STRICT='' "$ROOT/bin/bk" "$@"; }
 bk()    { PATH="$TMP/fake:$PATH" BK_BACKEND=herdr "$ROOT/bin/bk" "$@"; }
 # bk say pasa antes por lib/human_cli.py, que lo niega si lo llama un agente: corriendo los checks desde Claude Code
 # o Codex, los casos de say fallarían. hbk usa una copia del repo (enlaces) con un human_cli falso que deja pasar y
@@ -60,8 +60,8 @@ EOF
 chmod +x "$REPO/.claude/skills/implement-issue/prepare.sh"
 git -C "$REPO" add -A; git -C "$REPO" -c user.email=t@t -c user.name=t commit -q -m init
 
-# --- bk backend: tmux salvo que la config o BK_BACKEND digan herdr ---
-check_eq "$(plain backend)" "tmux" "backend: sin config es tmux"
+# --- bk backend: sin orca, tmux salvo que la config o BK_BACKEND digan herdr ---
+check_eq "$(plain backend)" "tmux" "backend: sin config y sin orca es tmux"
 plain backend herdr >/dev/null
 check_eq "$(cat "$HOME/.config/bk/backend")" "herdr" "backend herdr: queda en ~/.config/bk/backend"
 check_eq "$(plain backend)" "herdr" "backend: lee la config"
