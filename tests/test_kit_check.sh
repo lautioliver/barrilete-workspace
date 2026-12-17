@@ -2,16 +2,15 @@
 # lib/kit_check.py y bk run: por qué no se puede lanzar en un proyecto, en palabras. El 2026-11-19, «Lanzar» de una
 # épica de abra (barrilete-kit 0.9.0) fallaba con «no es un proyecto Barrilete», que no decía qué hacer.
 set -u
-export BK_BACKEND=tmux   # su backend, no el de por defecto (lib/checks.sh corre con BK_TEST_STRICT=1, #150)
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 TMP=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "$TMP"' EXIT
-unset TMUX TMUX_PANE BK_ACCOUNT
+unset BK_ACCOUNT
 export HOME="$TMP/home"; mkdir -p "$HOME"
 N=0; FAILED=0
 check_eq() { N=$((N+1)); if [ "$1" = "$2" ]; then echo "ok $N - $3"; else echo "not ok $N - $3 (got '$1', want '$2')"; FAILED=$((FAILED+1)); fi; }
 repo() { git init -q -b main "$TMP/$1"; git -C "$TMP/$1" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init; }
 kc() { python3 "$ROOT/lib/kit_check.py" "$TMP/$1"; echo "rc=$?"; }
-# bk --dry-run run 5 desde ese repo: lo primero que hace es mirar el kit (sin red ni tmux)
+# bk --dry-run run 5 desde ese repo: lo primero que hace es mirar el kit (sin red ni Orca)
 bkrun() { (cd "$TMP/$1" && "$ROOT/bin/bk" --dry-run run 5 2>&1; echo "rc=$?") | sed 's/\x1b\[[0-9;]*m//g' | sed -n '1p;$p'; }
 
 repo nada

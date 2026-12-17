@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""bk palette (alt+k): todos los comandos de bk agrupados y con búsqueda, a lo gentle-shell.
+"""bk palette (bk k): todos los comandos de bk agrupados y con búsqueda, a lo gentle-shell.
 
 Escribí para filtrar · ↑↓ elegir · enter correr (pide el argumento si hace falta) · esc salir.
 Los que muestran texto (tokens, roles…) dejan la salida en pantalla hasta una tecla; las vistas
@@ -23,14 +23,11 @@ ENTRIES = [
     ("Agentes", "Usar un perfil de modelos", "profile", "perfil (normal, barato, a-fondo…)", "show"),
     ("Agentes", "Tareas por modelo (bk ask)", "ask", None, "show"),
     ("Agentes", "Modelos de cada proveedor", "models", None, "show"),
-    ("Agentes", "Cerrar la ventana de un agente", "stop", "ventana", "run"),
-    ("Vistas", "Agentes en vivo", "watch --all", None, "view"),
+    ("Agentes", "Cerrar un agente", "stop", "ventana", "run"),
     ("Vistas", "Cambios sin commitear", "changes", None, "view"),
-    ("Vistas", "Terminal rápida (alt+x)", "term", None, "view"),
     ("Vistas", "Ver un subagente en vivo", "sub", None, "view"),
     ("Vistas", "Sesiones de Claude", "s", None, "view"),
     ("Vistas", "Estadísticas de uso", "stats", None, "view"),
-    ("Vistas", "Personalizar el workspace", "customize", None, "view"),
     ("Vistas", "Ver la pantalla de un agente", "peek", "ventana", "show"),
     ("GitHub", "Ver checks fallidos para re-correr", "rerun", None, "show"),
     ("GitHub", "Re-correr los checks fallidos", "rerun --go", None, "show"),
@@ -39,11 +36,10 @@ ENTRIES = [
     ("Sesión", "Tokens y costo de hoy", "tokens", None, "show"),
     ("Sesión", "Roles y modelos", "roles", None, "show"),
     ("Sesión", "Cuentas de Claude y Codex", "account", None, "show"),
-    ("Sesión", "Usar otra cuenta en esta sesión", "account use", "cuenta", "show"),
-    ("Sesión", "Usar otra cuenta y relanzar el chat", "account use --relaunch", "cuenta", "show"),
-    ("Sesión", "Pedir el resumen para seguir en un chat nuevo", "handoff", "número de workspace", "show"),
+    ("Sesión", "Usar otra cuenta en toda la máquina", "account use --global", "cuenta", "show"),
+    ("Sesión", "Pedir el resumen para seguir en un chat nuevo", "handoff", "chat", "show"),
     ("Sesión", "Resúmenes listos para seguir", "handoff --listos", None, "show"),
-    ("Sesión", "Seguir en un chat nuevo desde un resumen", "chat --desde", "número de workspace", "view"),
+    ("Sesión", "Seguir en un chat nuevo desde un resumen", "chat --desde", "chat", "view"),
     ("Sesión", "Umbral de contexto: con cuánto seguir en un chat nuevo", "context", None, "show"),
     ("Sesión", "Cambiar el umbral de contexto", "context", "tokens (300k, 1m o default)", "show"),
     ("Sesión", "Lecciones por revisar", "lessons", None, "show"),

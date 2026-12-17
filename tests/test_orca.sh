@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2319,SC2164,SC2016  # tap_at_exit expande al salir; "<condición>; tap_check $?" es el patrón de los tests (tap.sh); si cd falla, la trampa ERR de tap.sh corta la corrida
-# El backend Orca (#151, lib/orca.sh): bk backend orca, y bk run, ls, go, stop y open con terminales de Orca.
+# bk en Orca (#151, lib/orca.sh): bk run, ls, go, stop y open con terminales de Orca.
 # Aislado: HOME y estado en una carpeta temporal, un `orca` falso (tests/orca_fake.py) que guarda sus terminales en
-# $OR_FAKE y anota cada llamada, y un prepare.sh falso (como tests/test_sueltos.sh). No abre Orca ni tmux.
+# $OR_FAKE y anota cada llamada, y un prepare.sh falso (como tests/test_sueltos.sh). No abre Orca.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 # shellcheck disable=SC1091  # tap.sh se carga en tiempo de ejecución
@@ -11,13 +11,13 @@ tap_begin "tests/test_orca.sh"
 TMP=$(cd "$(mktemp -d /tmp/bko.XXXXXX)" && pwd -P)
 # el agents.py warm que bk run deja en segundo plano puede escribir en $TMP un momento después: se reintenta
 tap_at_exit 'rm -rf "$TMP" 2>/dev/null || { sleep 2; rm -rf "$TMP"; }'
-unset TMUX TMUX_PANE HC_TERMINAL_ID ORCA_TERMINAL_HANDLE BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_TASK_DIR BK_PROJECT BK_TMP_ROOT TMPDIR GH_CONFIG_DIR
-export BK_BACKEND=orca HOME="$TMP/h" XDG_STATE_HOME="$TMP/state" BK_FORCE=1 BK_BOT=0 BK_NO_WARM=1 OR_FAKE="$TMP/orca" \
+unset ORCA_TERMINAL_HANDLE BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_TASK_DIR BK_PROJECT BK_TMP_ROOT TMPDIR GH_CONFIG_DIR
+export HOME="$TMP/h" XDG_STATE_HOME="$TMP/state" BK_FORCE=1 BK_BOT=0 BK_NO_WARM=1 OR_FAKE="$TMP/orca" \
        PYTHONPYCACHEPREFIX="$TMP/pycache"
 mkdir -p "$HOME" "$TMP/fake" "$OR_FAKE"
 printf '#!/bin/sh\nexec python3 "%s/orca_fake.py" "$@"\n' "$HERE" >"$TMP/fake/orca"
-# tmux y gh que fallan y anotan: con el backend Orca, bk no tiene que llamar a tmux
-for b in tmux gh; do printf '#!/bin/sh\necho "%s $*" >> "%s/otros.log"\nexit 4\n' "$b" "$TMP" >"$TMP/fake/$b"; done
+# gh que falla y anota: nada de esto tiene que salir a GitHub
+printf '#!/bin/sh\necho "gh $*" >> "%s/otros.log"\nexit 4\n' "$TMP" >"$TMP/fake/gh"
 chmod +x "$TMP/fake"/*; : >"$TMP/otros.log"
 # shellcheck disable=SC2329  # log se usa en las descripciones, dentro de $(…)
 log() { cat "$OR_FAKE/log"; }
@@ -46,14 +46,11 @@ tap_run out 0 git -C "$REPO" -c user.email=t@t -c user.name=t commit -q -m init
 # Todo corre desde el proyecto de prueba: bk run usa el prepare.sh de la carpeta donde se corre, nunca el de este repo
 cd "$REPO"
 
-# --- bk backend --- (la config empieza en tmux: así siempre hay archivo que leer)
-mkdir -p "$HOME/.config/bk"; echo tmux >"$HOME/.config/bk/backend"
-tap_run out 0 env -u BK_BACKEND PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" backend orca
-got=$(cat "$HOME/.config/bk/backend")
-[ "$got" = orca ]; tap_check $? "backend orca: queda en ~/.config/bk/backend" "$got: $out"
-tap_run out 0 env -u BK_BACKEND PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" backend
-[ "$out" = orca ]; tap_check $? "backend: muestra orca desde la config" "$out"
-
+# --- sin elegir dónde: un BK_BACKEND que quedó en el entorno de una sesión vieja no cambia nada ---
+tap_run out 0 env BK_BACKEND=otro PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" ls
+[[ "$out" == *"sin agentes en Orca"* ]]; tap_check $? "un BK_BACKEND heredado se ignora: bk usa Orca" "$out"
+tap_run out 2 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" backend
+[[ "$out" == *"uso: bk"* ]]; tap_check $? "bk backend ya no existe: muestra la ayuda" "${out:0:60}"
 # --- bk run --dry-run: no llama a Orca ---
 tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" --dry-run run 7 --role implementer
 n=$(cnt "terminal create")
@@ -72,7 +69,7 @@ H=$(jq -r 'to_entries[] | select(.value.win == "i7") | .key' "$REG")
 kind=$(jq -r --arg h "$H" '.[$h] | "\(.kind) \(.project) \(.role) \(.ref)"' "$REG")
 [ "$kind" = "agent proj implementer #7" ]; tap_check $? "run: el registro dice tipo, proyecto, rol y ref" "$kind"
 n=$(awk 'END {print NR}' "$TMP/otros.log")
-[ "$n" = 0 ]; tap_check $? "run: no llama a tmux ni a gh" "$(cat "$TMP/otros.log")"
+[ "$n" = 0 ]; tap_check $? "run: no llama a gh" "$(cat "$TMP/otros.log")"
 
 # --- bk ls ---
 tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" ls
@@ -128,7 +125,7 @@ create=$(first "terminal create")
 STATE="$HOME/.cache/sketchybar/agents"
 pre=$(jq -r '.pane // ""' "$STATE/bk-i7.json")
 [ "$pre" = term_41 ]; tap_check $? "run: el pre-registro anota la terminal de Orca como pane" "$pre"
-tap_run out 0 env -u TMUX_PANE -u HC_TERMINAL_ID ORCA_TERMINAL_HANDLE=term_41 BK_NAMES_OFF=1 bash "$ROOT/hooks/agent_state.sh" \
+tap_run out 0 env ORCA_TERMINAL_HANDLE=term_41 bash "$ROOT/hooks/agent_state.sh" \
   <<<"{\"session_id\": \"s41\", \"hook_event_name\": \"SessionStart\", \"cwd\": \"$WT\"}"
 pane=$(jq -r '.pane // ""' "$STATE/s41.json")
 [ "$pane" = term_41 ]; tap_check $? "hook: una sesión en Orca anota su terminal como pane" "$pane | $out"
@@ -193,12 +190,13 @@ echo '{"n": 90, "terminals": [{"handle": "term_90", "title": null, "orphaned": t
 tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" ls
 [[ "$out" == *i9* ]]; tap_check $? "ls: una terminal huérfana de Orca (worktreePath vacío) sigue siendo el agente" "$out"
 
-# bk clean mira los panes de tmux: el estado de un agente de Orca no es de un pane cerrado
+# bk clean mira las terminales de Orca: la de un agente vivo no está cerrada, y lo que no es de Orca no se sabe
 echo '{"pane": "term_90"}' >"$STATE/s90.json"; echo '{"pane": "%9"}' >"$STATE/s9.json"
-printf '#!/bin/sh\necho "%%1"\n' >"$TMP/fake/tmux"
+echo '{"pane": "term_89"}' >"$STATE/s89.json"
 tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" clean
 [[ "$out" != *s90.json* ]]; tap_check $? "clean: no da por cerrada la terminal de un agente de Orca" "$out"
-[[ "$out" == *s9.json* ]]; tap_check $? "clean: el estado de un pane de tmux cerrado se sigue mostrando" "$out"
+[[ "$out" == *s89.json* ]]; tap_check $? "clean: muestra el estado de una terminal de Orca cerrada" "$out"
+[[ "$out" != *s9.json* ]]; tap_check $? "clean: no toca el estado de una sesión que no corre en Orca" "$out"
 
 # Orca puede tener ocultos los worktrees que no creó: el agente no sale en la barra ni en el panel Épicas. bk lo dice
 # y da el comando; no cambia la preferencia

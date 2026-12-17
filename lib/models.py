@@ -2,8 +2,7 @@
 """bk models: los modelos que se pueden elegir, por proveedor (claude, codex, gemini).
 
   bk models [<provider>] [--json] [--fresh]
-  bk models --providers [--json]     qué proveedores tienen sesión iniciada y con qué cuentas (el panel de alt+k
-                                     ofrece solo esos)
+  bk models --providers [--json]     qué proveedores tienen sesión iniciada y con qué cuentas
 
   codex   de la CLI (`codex debug models`, los visibles), guardados un día en ~/.cache/bk/models-codex.json;
           sin la CLI o si falla, los de models.yml

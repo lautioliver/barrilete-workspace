@@ -5,8 +5,7 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 TMP=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"; mkdir -p "$HOME"
-unset BK_BACKEND BK_PROJECT GIT_DIR GIT_WORK_TREE
-export BK_BACKEND=tmux   # su backend, no el de por defecto (lib/checks.sh corre con BK_TEST_STRICT=1, #150)
+unset BK_PROJECT GIT_DIR GIT_WORK_TREE
 N=0; FAILED=0
 check_eq() { N=$((N+1)); if [ "$1" = "$2" ]; then echo "ok $N - $3"; else echo "not ok $N - $3 (got '$1', want '$2')"; FAILED=$((FAILED+1)); fi; }
 B="$ROOT/bin/bk"
@@ -81,14 +80,6 @@ check_eq "$("$B" profile --json | jq -c '.profiles[] | select(.name == "a-fondo"
 "$B" profile off >/dev/null
 check_eq "$([ -e "$CONF/profile" ] && echo hay || echo no) $(spec implementer)" "no claude/sonnet" "off: sin perfil, roles.yml"
 
-# Los datos de alt+k y del panel derecho
-"$B" profile a-fondo >/dev/null
-check_eq "$("$B" _hub palette | jq -c '[.profile.active, (.profile.profiles | map(.name) | index("viaje") != null)]')" '["a-fondo",true]' "_hub palette trae los perfiles y el activo"
-check_eq "$("$B" _hub palette | jq -r '.profile.profiles[] | select(.name == "normal") | .models')" "opus · sonnet · haiku" "_hub palette: los modelos de cada perfil, sin repetir (lo corto de alt+k)"
-check_eq "$("$B" _hub palette | jq -r '.profile.profiles[] | select(.name == "viaje") | .models')" "opus · codex/gpt-5-codex · sonnet" "_hub palette: con el provider si no es claude"
-check_eq "$("$B" _side "$TMP" | jq -c '[.profile_name, (.profile[] | select(.role == "implementer") | .model)]')" '["a-fondo","opus"]' "_side: el perfil activo y los modelos que da"
-"$B" profile viaje >/dev/null
-check_eq "$("$B" _side "$TMP" | jq -r '.profile[] | select(.role == "implementer") | .model')" "codex/gpt-5-codex" "_side: el provider se ve si no es claude"
 check_eq "$(shasum "$ROOT/profiles.yml")" "$REPO_SUM" "el profiles.yml del repo quedó igual"
 
 echo "1..$N"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""bk stats (alt+u): estadísticas de uso de Claude Code, a lo Gentle Shell 4.
+"""bk stats: estadísticas de uso de Claude Code, a lo Gentle Shell 4.
 
 Overview: mapa de actividad del último año, modelo favorito, sesiones, días activos, tokens,
 costo (≈ API, equivalente por API), rachas. Models: tokens y costo por modelo. Session: hoy y este proyecto.

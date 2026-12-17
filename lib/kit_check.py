@@ -4,7 +4,7 @@
   kit_check.py <raíz del repo>    imprime el motivo y sale con 1; sin nada que decir, sale con 0
 
 `bk run` (y todo lo que lanza agentes) necesita barrilete-kit 2 o más nuevo: sus scripts en scripts/agents/
-(guardrails.py, prepare.sh). Lo usan bin/bk (project_root, cuando falta guardrails.py) y lib/herdr_epica.py
+(guardrails.py, prepare.sh). Lo usan bin/bk (project_root, cuando falta guardrails.py) y lib/epica.py
 (`nolaunch`: la épica no ofrece «Lanzar» en un repo que no puede, y dice por qué). Un kit 0.x tiene sus scripts en
 scripts/agentes/ y bk no sabe lanzar con él (2026-11-19: «Lanzar» de una épica de abra fallaba con «no es un
 proyecto Barrilete»).

@@ -1,8 +1,8 @@
 # barrilete-workspace
 
-> `bk`, la línea de comandos que maneja los chats y agentes de Claude Code de los proyectos Barrilete Kit sobre tmux, Herdr u Orca; `main` protegido con worktrees y `bk land --wait`; bash (`bin/bk`) + Python estándar (`lib/`) + mods JS de Herdr (`herdr/`), tests bash en `tests/`.
+> `bk`, la línea de comandos que maneja los chats y agentes de Claude Code de los proyectos Barrilete Kit sobre la app Orca; `main` protegido con worktrees y `bk land --wait`; bash (`bin/bk`) + Python estándar (`lib/`) + el plugin Épicas de Orca (`orca/`), tests bash en `tests/`.
 
-Instrucciones para modelos: leer este archivo y AGENTS.md. Spec aspiracional = /README.md. Narrativa = docs/development/vision.md. Código que corre = docs/development/architecture.md. Orden = docs/development/roadmap.md. Largo plazo (no implementar) = docs/development/horizon.md. Por qué = docs/decisions/. Reglas: no commitear ni editar `main` (worktree + `bk land --wait`); no correr `bk land --help` (corre el land); no matar tmux ni escribir en `~/.config/herdr-app` o `~/.config/bk` desde un test; Python sin dependencias externas; un cambio de comportamiento va también al README.
+Instrucciones para modelos: leer este archivo y AGENTS.md. Spec aspiracional = /README.md. Narrativa = docs/development/vision.md. Código que corre = docs/development/architecture.md. Orden = docs/development/roadmap.md. Largo plazo (no implementar) = docs/development/horizon.md. Por qué = docs/decisions/. Reglas: no commitear ni editar `main` (worktree + `bk land --wait`); no correr `bk land --help` (corre el land); no llamar al Orca real ni escribir en `~/.config/bk` desde un test; Python sin dependencias externas; un cambio de comportamiento va también al README.
 
 ## Documentación
 
@@ -43,8 +43,8 @@ Instrucciones para modelos: leer este archivo y AGENTS.md. Spec aspiracional = /
 ## Código ancla
 
 - `bin/bk` — el punto de entrada: la ayuda (`usage`), el despacho de cada comando y el lanzamiento de agentes.
-- `lib/herdr.sh` — el backend de Herdr: espacios, pestañas y etiquetas `bk.*` de las terminales.
+- `lib/orca.sh` — los chats y los agentes en la app Orca: terminales, el registro de bk y lo que se les escribe o lee.
 - `hooks/agent_state.sh` — el hook de Claude Code que escribe el estado de cada sesión, de donde leen todas las vistas.
 - `lib/tasks.py` — las tareas de los agentes (`task.json`, `events.jsonl`, `bk done`).
 - `lib/land.py` — `bk land` y los claims: cómo entra una rama a `main`.
-- `lib/herdr_hub.py` — los datos de los paneles de Herdr (`bk _hub <tema>`), con el contrato de cada tema en el encabezado.
+- `lib/epica.py` — las épicas de los chats y su avance (`bk _epica`), para el panel Épicas de Orca.

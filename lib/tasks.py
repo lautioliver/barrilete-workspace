@@ -199,7 +199,7 @@ def cmd_done(args):
 
 
 def find(window):
-    """La tarea activa de una ventana de tmux. La más nueva si hubiera varias."""
+    """La tarea activa de la ventana de un agente. La más nueva si hubiera varias."""
     best = None
     for d in all_dirs():
         try:

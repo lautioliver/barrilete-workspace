@@ -128,7 +128,7 @@ La spec solo obliga `feat` y `fix`; `fix` equivale a un PATCH en SemVer, `feat` 
 ### Scopes del proyecto
 Los scopes deberían ser pocos y estables, y coincidir con los labels `area:`. Siempre existen `db`, `api` y `docs`.
 
-Pendiente: lo decide la persona (la lista sigue abierta). Los scopes que usa el historial de `main` hoy: `herdr` (la gran mayoría), `temas`, `perfiles`, `menu`, `bitacora`, `tareas`, `ramas`, `palette`, `nuevo`, `nombres`, `learn`, `hub`, `handoff`, `contexto`, `barra`, `ask`, `agentes`. `db` y `api` no aplican: no hay base de datos ni API.
+Pendiente: lo decide la persona (la lista sigue abierta). Los scopes del historial de `main` que siguen teniendo código: `orca`, `temas`, `perfiles`, `bitacora`, `tareas`, `ramas`, `palette`, `nuevo`, `learn`, `handoff`, `contexto`, `ask`, `agentes`. `db` y `api` no aplican: no hay base de datos ni API.
 
 > Regla: si un cambio toca varios scopes, se omite el scope o se divide en varios commits.
 

@@ -8,7 +8,7 @@ check() { N=$((N+1)); if [ "$1" -eq 0 ]; then echo "ok $N - $2"; else echo "not 
 check_eq() { N=$((N+1)); if [ "$1" = "$2" ]; then echo "ok $N - $3"; else echo "not ok $N - $3 (got '$1', want '$2')"; FAILED=$((FAILED+1)); fi; }
 
 export BK_CLAIMS_DIR="$TMP/claims" BK_LAND_POLL=0.2 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
-unset BK_MAIN_OK BK_LANDING TMUX_PANE
+unset BK_MAIN_OK BK_LANDING
 L="$ROOT/lib/land.py"
 M="$TMP/ws"; mkdir -p "$M/lib" "$M/githooks"
 cp "$ROOT/githooks/reference-transaction" "$M/githooks/"

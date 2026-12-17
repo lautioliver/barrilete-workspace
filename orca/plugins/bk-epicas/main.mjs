@@ -1,5 +1,5 @@
 // Worker del panel Épicas: un proceso Node aparte (perfil trusted-worker).
-// epicas.list  → las épicas de los workspaces locales de Orca, agrupadas, con bk _epica --json (lib/herdr_epica.py).
+// epicas.list  → las épicas de los workspaces locales de Orca, agrupadas, con bk _epica --json (lib/epica.py).
 //   Orca no pone el número del issue en la carpeta ni en la rama de sus workspaces: a bk le van, de cada uno, su issue
 //   vinculado (linkedIssue de `orca worktree list`, como #N) y la sesión de Claude de cada agente (agents.list), con
 //   la que bk lee la conversación (el chat del checkout principal que implementa en <repo>-wt/N).
