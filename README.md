@@ -372,7 +372,7 @@ la skill `bitacora` del kit (barrilete-kit#343) guarda lo de esa conversación c
 en la sección del tema. Sin tema, el chat propone uno y te lo confirma. `--to <terminal>` se lo pide a otro; si
 esa terminal no es un Claude (el hook no tiene su estado), lo dice y no escribe. Con un
 menú abierto en el chat no escribe nada (el Enter elegiría la opción marcada). Reemplaza a la bitácora de agentes
-generada (`lib/bitacora.py` y el `scripts/agents/bitacora.py` del kit, que #343 sacó). Tests: `tests/test_bitacora.sh`.
+generada (la de `lib/` y la del kit en `scripts/agents/`, que #343 sacó). Tests: `tests/test_bitacora.sh`.
 
 ## Consumo de Claude Code y de Codex (`bk insights ingest`)
 `bk insights ingest` guarda el consumo de tokens en un store SQLite propio, `${XDG_STATE_HOME:-~/.local/state}/bk/insights/usage.db`
