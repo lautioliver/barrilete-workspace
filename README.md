@@ -269,8 +269,17 @@ trabaja en su rama y su worktree (`git worktree add -b <rama> ../barrilete-works
 - **Qué devuelve `bk land`**: 0 entró · 3 en cola · 4 choque en el rebase · 5 checks en rojo · 6 no pudo hacer el fast-forward.
 - **`bk claims`** muestra quién modifica qué y quién espera a quién; `bk release` suelta los claims de una rama.
 - **El hook de git** (`githooks/reference-transaction`, con `git config core.hooksPath githooks`) rechaza cualquier
-  cambio de `main` que no venga de `bk land`, aunque uses `--no-verify`, y no deja reescribirla. La salida de
+  cambio de `main` que no venga de `bk land` (salvo el avance exacto, fast-forward, a `refs/remotes/origin/main`, abajo), aunque uses `--no-verify`, y no deja reescribirla. La salida de
   emergencia es `BK_MAIN_OK=1`.
+  - **Traer `main` desde GitHub**: `git fetch origin && git merge --ff-only origin/main` (o `git pull --ff-only`) pasa por
+    el hook sin `BK_MAIN_OK`: deja avanzar `main` solo si el commit nuevo es exactamente `refs/remotes/origin/main` y
+    desciende de `main`. Siguen frenados los commits locales, reescribir `main` y moverla a cualquier otro commit. Si el
+    hook frena y el merge ya había cambiado los archivos, `main` queda atrás de ellos: corré `git fetch origin` y repetí
+    `git merge --ff-only origin/main` (el mensaje del hook lo dice).
+  - **Límite conocido**: el hook solo puede comparar con `refs/remotes/origin/main`. Mover esa ref a mano
+    (`git update-ref refs/remotes/origin/main <commit local>`) y después `main` ahí cuela un commit local en `main`, igual que
+    `BK_MAIN_OK=1`: es saltear la guarda a propósito, y se acepta. Lo mismo un `git push origin <rama>:main` a mano, que
+    deja `origin/main` en un commit sin `bk land`. El hook solo mira `origin` (no otro nombre de remoto). Traer y mover `main` en la misma transacción no pasa.
 
 ## Cuentas (`bk account`, port de bk-shell#17)
 Los chats y los agentes pueden usar otra cuenta de Claude Code o de Codex, y pueden correr dos a la vez; las conversaciones son

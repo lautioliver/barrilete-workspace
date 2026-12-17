@@ -348,7 +348,7 @@ Para incluir en `CLAUDE.md` / `AGENTS.md` del repo:
 | Nombre de rama | GitHub Action `commit-check-action` o un Ruleset de GitHub con patrón de nombre |
 | Mensaje de commit | `commitlint` + hook de `husky`, o `commit-check` |
 | Título de PR | Action `amannn/action-semantic-pull-request` — incluido en `.github/workflows/pr-title.yml` |
-| Rama troncal protegida | Hook de git `githooks/reference-transaction`: solo `bk land` mueve `main` |
+| Rama troncal protegida | Hook de git `githooks/reference-transaction`: solo `bk land` mueve `main`, salvo el fast-forward exacto a `refs/remotes/origin/main` |
 | Labels | Archivo `.github/labels.yml` + Action de sincronización |
 
 ---

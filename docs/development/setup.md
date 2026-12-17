@@ -32,7 +32,7 @@ bk land --wait              # con todo commiteado: entra a main
 | Variable | Qué hace |
 |---|---|
 | `BK_ORCA`, `BK_ORCA_REG` | la CLI de Orca (`orca` si no) y el registro de terminales de bk (`~/.cache/bk/orca/terminals.json` si no) |
-| `BK_MAIN_OK=1` | salida de emergencia del hook que protege `main` |
+| `BK_MAIN_OK=1` | salida de emergencia del hook que protege `main` (traer `main` desde GitHub con `git merge --ff-only origin/main` no la necesita) |
 
 ## Problemas conocidos
 
