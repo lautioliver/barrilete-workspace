@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# lib/palette.py (alt+k): cada entrada corre un comando que bk conoce, y están las del handoff.
+# lib/palette.py (bk palette): cada entrada corre un comando que bk conoce, y están las del handoff.
 # No abre la paleta ni corre comandos: lee ENTRIES y el case principal de bin/bk.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"

@@ -1,6 +1,6 @@
 # Documentación de barrilete-workspace
 
-barrilete-workspace es `bk`, la herramienta de línea de comandos que maneja los chats y los agentes de Claude Code de los proyectos Barrilete Kit, sobre tmux, Herdr u Orca. Todavía no tiene un ADR propio que lo defina: la spec es el [README](../README.md) y las decisiones que aplica son las del kit ([`decisions/kit/`](decisions/kit/)).
+barrilete-workspace es `bk`, la herramienta de línea de comandos que maneja los chats y los agentes de Claude Code de los proyectos Barrilete Kit, sobre la app Orca. Todavía no tiene un ADR propio que lo defina: la spec es el [README](../README.md) y las decisiones que aplica son las del kit ([`decisions/kit/`](decisions/kit/)).
 
 Esta carpeta es el mapa. El código es la verdad de lo que corre; acá se dice **dónde leer** y **qué no mezclar**.
 
@@ -78,7 +78,7 @@ Regla: si un documento de producto y el código no coinciden, **gana** [architec
 
 - [Comando del rojo por runner](guides/red-per-runner.md) — entradas para la sección `red` de `agents-map.json`
 - [Línea del flujo en la terminal](guides/flow-line.md) — en qué paso del flujo está la rama actual
-- Las integraciones propias (Herdr, la GitHub App de los agentes `bk bot`, el vault de Obsidian de `bk learn`, Ghostty) se cuentan por ahora en el [README](../README.md), sin guía aparte.
+- Las integraciones propias (Orca, la GitHub App de los agentes `bk bot`, el vault de Obsidian de `bk learn`, Ghostty) se cuentan por ahora en el [README](../README.md), sin guía aparte.
 
 ### Agentes
 

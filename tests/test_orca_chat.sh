@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2319,SC2164,SC2016  # tap_at_exit expande al salir; "<condición>; tap_check $?" es el patrón de los tests (tap.sh); si cd falla, la trampa ERR de tap.sh corta la corrida
 # Los chats de bk en Orca (#152): bk chat (--nombre, --suelto, --desde), bk name y bk handoff con terminales de Orca.
-# Aislado como tests/test_orca.sh: HOME y estado en una carpeta temporal, el `orca` falso (tests/orca_fake.py) y tmux y gh
-# que fallan y anotan. No abre Orca ni tmux.
+# Aislado como tests/test_orca.sh: HOME y estado en una carpeta temporal, el `orca` falso (tests/orca_fake.py) y un gh
+# que falla y anota. No abre Orca.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 # shellcheck disable=SC1091  # tap.sh se carga en tiempo de ejecución
@@ -10,13 +10,14 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 tap_begin "tests/test_orca_chat.sh"
 TMP=$(cd "$(mktemp -d /tmp/bkoc.XXXXXX)" && pwd -P)
 tap_at_exit 'rm -rf "$TMP" 2>/dev/null || { sleep 2; rm -rf "$TMP"; }'
-unset TMUX TMUX_PANE HC_TERMINAL_ID ORCA_TERMINAL_HANDLE BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_TASK_DIR BK_PROJECT BK_TMP_ROOT TMPDIR GH_CONFIG_DIR BK_WS_NAME BK_CHAT_PROVIDER
-export BK_BACKEND=orca HOME="$TMP/h" XDG_STATE_HOME="$TMP/state" BK_FORCE=1 BK_BOT=0 BK_NO_WARM=1 OR_FAKE="$TMP/orca" \
+unset ORCA_TERMINAL_HANDLE BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_TASK_DIR BK_PROJECT BK_TMP_ROOT TMPDIR GH_CONFIG_DIR \
+      BK_WS_NAME BK_CHAT_PROVIDER
+export HOME="$TMP/h" XDG_STATE_HOME="$TMP/state" BK_FORCE=1 BK_BOT=0 BK_NO_WARM=1 OR_FAKE="$TMP/orca" \
        BK_HANDOFF_DIR="$TMP/handoffs" BK_CHAT_PROVIDER=cc PYTHONPYCACHEPREFIX="$TMP/pycache"
 STATE="$HOME/.cache/sketchybar/agents"   # el estado de los agentes que lee bk (en este HOME, no en el real)
 mkdir -p "$HOME" "$TMP/fake" "$OR_FAKE" "$BK_HANDOFF_DIR" "$STATE"
 printf '#!/bin/sh\nexec python3 "%s/orca_fake.py" "$@"\n' "$HERE" >"$TMP/fake/orca"
-for b in tmux gh; do printf '#!/bin/sh\necho "%s $*" >> "%s/otros.log"\nexit 4\n' "$b" "$TMP" >"$TMP/fake/$b"; done
+printf '#!/bin/sh\necho "gh $*" >> "%s/otros.log"\nexit 4\n' "$TMP" >"$TMP/fake/gh"
 chmod +x "$TMP/fake"/*; : >"$TMP/otros.log"
 # shellcheck disable=SC2329  # log se usa en las descripciones, dentro de $(…)
 log() { cat "$OR_FAKE/log"; }
@@ -40,14 +41,14 @@ n=$(cnt "terminal create")
 tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" chat
 create=$(first "terminal create")
 [[ "$create" == "terminal create --worktree path:$REPO --title proj --command "* ]]; tap_check $? "chat: abre la terminal en el workspace principal del proyecto, con el nombre del proyecto" "$create | $out"
-[[ "$create" == *"BK_BACKEND=orca"* && "$create" == *"BK_PROJECT=$REPO"* ]]; tap_check $? "chat: la terminal arranca con el backend y el proyecto" "$create"
+[[ "$create" == *"BK_PROJECT=$REPO"* ]]; tap_check $? "chat: la terminal arranca con el proyecto" "$create"
 [[ "$create" == *"claude"* ]]; tap_check $? "chat: corre claude, el proveedor elegido" "$create"
 H=$(jq -r 'to_entries[] | select(.value.win == "proj") | .key' "$REG")
 [ "$H" = term_1 ]; tap_check $? "chat: anota la terminal en el registro de bk" "$(cat "$REG")"
 row=$(jq -r --arg h "$H" '.[$h] | "\(.kind) \(.project) \(.provider)"' "$REG")
 [ "$row" = "chat proj cc" ]; tap_check $? "chat: el registro dice tipo chat, proyecto y proveedor" "$row"
 n=$(awk 'END {print NR}' "$TMP/otros.log")
-[ "$n" = 0 ]; tap_check $? "chat: no llama a tmux ni a gh" "$(cat "$TMP/otros.log")"
+[ "$n" = 0 ]; tap_check $? "chat: no llama a gh" "$(cat "$TMP/otros.log")"
 
 tap_run out 0 env PATH="$TMP/fake:$PATH" "$ROOT/bin/bk" chat
 create=$(last "terminal create")

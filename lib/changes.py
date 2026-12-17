@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""bk changes (alt+g): lo que tus agentes dejaron sin commitear, a lo Gentle Changes.
+"""bk changes: lo que tus agentes dejaron sin commitear, a lo Gentle Changes.
 
 Izquierda: un grupo por raíz (el repo actual + el worktree de cada agente vivo), con sus archivos.
 Derecha: el diff contra HEAD del archivo elegido (los nuevos, completos).
@@ -10,8 +10,8 @@ import curses, glob, json, os, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import gentle as G  # noqa: E402  (paleta del tema, una sola para todas las vistas)
+import agents as AG  # noqa: E402
 
-SESSION = os.environ.get("BK_SESSION", "agents")
 STATE = os.path.expanduser("~/.cache/sketchybar/agents")
 COUNT_MAX = 1024 * 1024   # hasta qué tamaño se cuentan las líneas de un archivo nuevo
 
@@ -24,19 +24,17 @@ def sh(*a, cwd=None):
         return ""
 
 
-def roots(cands=None):
-    """Las raíces a mirar: el repo de esta carpeta y el worktree de cada agente vivo de tmux. Con `cands` (bk _hub,
-    que con Herdr saca los agentes de sus terminales): la raíz de cada una de esas carpetas."""
-    if cands is None:
-        cands = [os.getcwd()]
-        panes = set(sh("tmux", "list-panes", "-s", "-t", SESSION, "-F", "#{pane_id}").split())
-        for f in glob.glob(os.path.join(STATE, "*.json")):
-            try:
-                s = json.load(open(f))
-            except Exception:
-                continue
-            if s.get("cwd") and (not panes or s.get("pane") in panes or not s.get("pane")):
-                cands.append(s["cwd"])
+def roots():
+    """Las raíces a mirar: el repo de esta carpeta y el worktree de cada agente vivo."""
+    cands = [os.getcwd()]
+    panes = set(AG.windows().values())
+    for f in glob.glob(os.path.join(STATE, "*.json")):
+        try:
+            s = json.load(open(f))
+        except Exception:
+            continue
+        if s.get("cwd") and (not panes or s.get("pane") in panes or not s.get("pane")):
+            cands.append(s["cwd"])
     seen, out = set(), []
     for c in cands:
         top = sh("git", "-C", c, "rev-parse", "--show-toplevel").strip()
@@ -70,9 +68,9 @@ def new_lines(full):
     return str(data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0))
 
 
-def load(tops=None):
+def load():
     items = []  # ("root", top, branch) | ("file", top, code, path, add, del)
-    for top in roots() if tops is None else tops:
+    for top in roots():
         st = [l for l in sh("git", "-C", top, "status", "--porcelain", "-uall").splitlines() if l.strip()]
         if not st:
             continue

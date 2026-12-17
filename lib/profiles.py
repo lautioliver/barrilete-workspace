@@ -8,7 +8,7 @@
   bk profile new <nombre> [<de>]      un perfil nuevo, copia de <de> (por defecto, el activo o normal)
   bk profile rm <nombre>              borrar un perfil (no el activo)
   bk profile edit                     abrir el archivo de perfiles en $EDITOR
-  bk profile --json                   todo lo anterior en JSON (los paneles de Herdr)
+  bk profile --json                   todo lo anterior en JSON
 
 Los de fábrica están en profiles.yml del repo. Al primer cambio se copian a ~/.config/bk/profiles.yml, que
 desde ahí manda; el activo se guarda en ~/.config/bk/profile. bin/bk lee el perfil activo con awk

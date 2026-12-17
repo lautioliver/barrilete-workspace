@@ -145,7 +145,7 @@ finally:
         sv.HARNESS_ADAPTERS.clear()
 PY
 
-bk() { BK_BACKEND=tmux "$ROOT/bin/bk" "$@"; }
+bk() { "$ROOT/bin/bk" "$@"; }
 rc=0; salida=$(trap - ERR; bk --dry-run run 42 --supervised run-fixture lease-fixture 2>&1) || rc=$?
 tap_no_traceback "$salida"
 r=1
@@ -174,13 +174,4 @@ probe child-only; iguales "reserved, needs_human"
 tap_check "$r" "una marca hija no enlaza el lease de la sesión principal" "$out"
 probe success; iguales "linked, heartbeat, completed"
 tap_check "$r" "el proceso falso enlaza su init, renueva heartbeat y termina con salida verificada" "$out"
-# _states es el comando que una máquina remota usa para consultar bk en Herdr.
-mkdir -p "$HOME/.cache/sketchybar/agents" "$XDG_STATE_HOME/bk/supervisor"
-printf '%s\n' '{"pane":"t9","state":"working","ts":1}' >"$HOME/.cache/sketchybar/agents/estado.json"
-printf '%s\n' '{"pane":"t-supervisor","state":"reserved","ts":2}' >"$XDG_STATE_HOME/bk/supervisor/state.json"
-printf '%s\n' '{"pane":"t-evento","state":"lease.started","ts":3}' >"$XDG_STATE_HOME/bk/supervisor/events.jsonl"
-estados=$(bk _states)
-jq -e 'length == 1 and .[0].pane == "t9" and .[0].state == "working"' <<<"$estados" >/dev/null
-tap_check $? "bk _states comparte el estado de agentes y deja el bus y los leases en su máquina" "$estados"
-
 tap_done

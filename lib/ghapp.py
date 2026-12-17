@@ -158,21 +158,6 @@ def ghconfig(d, repo):
     return True
 
 
-def users(d):
-    """¿Algún pane de tmux corre con GH_CONFIG_DIR=d? (si no, el renovador termina)."""
-    try:
-        pids = subprocess.run(["tmux", "list-panes", "-a", "-F", "#{pane_pid}"], capture_output=True,
-                              text=True, timeout=5).stdout.split()
-        for pid in pids:
-            env = subprocess.run(["ps", "-E", "-o", "command=", "-p", pid], capture_output=True,
-                                 text=True, timeout=5).stdout
-            if f"GH_CONFIG_DIR={d}" in env:
-                return True
-    except (OSError, subprocess.SubprocessError):
-        return True  # ante la duda, seguir renovando
-    return False
-
-
 def main():
     a = sys.argv[1:]
     try:

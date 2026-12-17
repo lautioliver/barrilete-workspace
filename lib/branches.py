@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Las ramas de cada proyecto y cuáles se pueden borrar sin perder nada (bk _hub branches, alt+b, la limpieza sola).
+"""Las ramas de cada proyecto y cuáles se pueden borrar sin perder nada.
 
 Una rama está **terminada** si entró a la principal:
   - su PR está mergeado y la rama apunta al mismo commit que el PR (si después se le sumó algo, ya no: eso no entró), o
   - bk land la entró (lo anota en landed.json) y la rama sigue en ese commit.
 Una rama que solo está "contenida" en main (una recién creada, sin commits) no cuenta como terminada para la limpieza
-sola: puede ser trabajo que recién empieza. A mano (ctrl+x en alt+b) sí se puede borrar, porque no se pierde nada.
+sola (sweep): puede ser trabajo que recién empieza. A mano (rm) sí se puede borrar, porque no se pierde nada.
 
 Se borra (worktree, rama local y la del remoto si apunta al mismo commit) solo si además:
   - su PR no está abierto (aunque la rama ya haya entrado con bk land: GitHub cerraría el PR),
@@ -15,8 +15,8 @@ Se borra (worktree, rama local y la del remoto si apunta al mismo commit) solo s
   - ningún proceso tiene su carpeta de trabajo adentro del worktree (un chat o un agente trabajando ahí).
 `git worktree remove` va sin --force: si git ve algo, frena él también.
 
-  branches.py list [dir…]      el JSON de bk _hub branches
-  branches.py rm <repo> <rama> borrar una (lo de ctrl+x)
+  branches.py list [dir…]      las ramas de cada proyecto, en JSON
+  branches.py rm <repo> <rama> borrar una
   branches.py sweep [--dry-run] la limpieza sola: borra las terminadas de todos los proyectos
 """
 import json
@@ -27,7 +27,6 @@ import sys
 import time
 
 PR_TTL = 120          # cuánto vale la lista de PRs de un repo (s)
-SWEEP_EVERY = 600     # cada cuánto corre la limpieza sola (s)
 GH_TIMEOUT = 20
 
 
@@ -296,17 +295,14 @@ def remove(top, name, sweep=False, busy=None):
 
 # ---------- la limpieza sola ----------
 def projects():
-    """Los repos donde bk trabaja: los de BK_PROJECTS (separados por :) o los de bk new (espacios y recientes)."""
+    """Los repos donde bk trabaja: los de BK_PROJECTS (separados por :) o los recientes de bk new."""
     env = os.environ.get("BK_PROJECTS")
     if env is not None:
         dirs = [d for d in env.split(":") if d]
     else:
         sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-        import herdr_hub as HUB
-        try:
-            dirs = [p["path"] for p in HUB.projects([])["items"]]
-        except Exception:
-            dirs = []
+        import new
+        dirs = new.recent_projects()
     tops, seen = [], set()
     for d in dirs:
         top = project_top(d) if os.path.isdir(d) else ""
@@ -333,20 +329,6 @@ def sweep(dry=False):
             ok, text = remove(top, row["name"], sweep=True, busy=busy)
             (removed if ok else failed).append({"project": os.path.basename(top), "branch": row["name"], "text": text})
     return {"removed": removed, "failed": failed, "dry": dry}
-
-
-def due():
-    """¿Toca correr la limpieza sola? Marca la hora si sí (una sola corrida cada SWEEP_EVERY)."""
-    stamp = os.path.join(cache_dir(), "branches-sweep.stamp")
-    try:
-        if time.time() - os.path.getmtime(stamp) < SWEEP_EVERY:
-            return False
-    except OSError:
-        pass
-    os.makedirs(os.path.dirname(stamp), exist_ok=True)
-    with open(stamp, "w") as f:
-        f.write(str(int(time.time())))
-    return True
 
 
 def main(argv):

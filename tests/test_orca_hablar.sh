@@ -2,7 +2,7 @@
 # shellcheck disable=SC2319,SC2164,SC2016  # tap_at_exit expande al salir; "<condición>; tap_check $?" es el patrón de los tests (tap.sh); si cd falla, la trampa ERR de tap.sh corta la corrida
 # Hablar con los agentes de Orca (#156): bk say (también encolado mientras trabaja), peek, watch, review y fix sobre
 # `orca terminal read|send|focus|create`. Aislado como tests/test_orca.sh: HOME y estado en una carpeta temporal, el
-# `orca` falso (tests/orca_fake.py) y tmux que falla y anota. gh responde solo `pr view` (la rama del PR) y anota.
+# `orca` falso (tests/orca_fake.py) y un gh que responde solo `pr view` (la rama del PR) y anota.
 # bk corre desde una copia con human_cli y human_confirm de mentira: la confirmación real es de una persona (#57).
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
@@ -11,12 +11,12 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 tap_begin "tests/test_orca_hablar.sh"
 TMP=$(cd "$(mktemp -d /tmp/bkoh.XXXXXX)" && pwd -P)
 tap_at_exit 'rm -rf "$TMP" 2>/dev/null || { sleep 2; rm -rf "$TMP"; }'
-unset TMUX TMUX_PANE HC_TERMINAL_ID ORCA_TERMINAL_HANDLE BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_TASK_DIR BK_PROJECT BK_TMP_ROOT TMPDIR GH_CONFIG_DIR
-export BK_BACKEND=orca HOME="$TMP/h" XDG_STATE_HOME="$TMP/state" BK_FORCE=1 BK_BOT=0 BK_NO_WARM=1 OR_FAKE="$TMP/orca" \
-       PYTHONPYCACHEPREFIX="$TMP/pycache" BK_TEST_STRICT=1 BK_REMOTE=0 BK_CONFIRM_LOG="$TMP/confirm.log"
+unset ORCA_TERMINAL_HANDLE BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_TASK_DIR BK_PROJECT BK_TMP_ROOT TMPDIR GH_CONFIG_DIR
+export HOME="$TMP/h" XDG_STATE_HOME="$TMP/state" BK_FORCE=1 BK_BOT=0 BK_NO_WARM=1 OR_FAKE="$TMP/orca" \
+       PYTHONPYCACHEPREFIX="$TMP/pycache" BK_REMOTE=0 BK_CONFIRM_LOG="$TMP/confirm.log"
 mkdir -p "$HOME" "$TMP/fake" "$OR_FAKE"
 printf '#!/bin/sh\nexec python3 "%s/orca_fake.py" "$@"\n' "$HERE" >"$TMP/fake/orca"
-printf '#!/bin/sh\necho "tmux $*" >> "%s/otros.log"\nexit 4\n' "$TMP" >"$TMP/fake/tmux"
+
 cat >"$TMP/fake/gh" <<EOS
 #!/bin/sh
 echo "gh \$*" >> "$TMP/otros.log"
@@ -83,8 +83,6 @@ tap_run out 0 "$TMP/hook.sh" term_1 Stop
 tap_run out 0 "$BK" say i7 "hola agente"
 s=$(first "terminal send")
 [ "$s" = "terminal send --terminal term_1 --text hola agente --enter --json" ]; tap_check $? "say: le escribe al agente de Orca con terminal send" "$s | $out"
-t=$(grep -c '^tmux' "$TMP/otros.log" || true)
-[ "$t" = 0 ]; tap_check $? "say: con Orca no llama a tmux" "$(cat "$TMP/otros.log")"
 c=$(cat "$TMP/confirm.log")
 [ "$c" = "bk say i7" ]; tap_check $? "say: la persona confirma el agente antes de escribirle" "got '$c'"
 
@@ -119,7 +117,7 @@ tap_run out 0 "$BK" peek i7
 tap_run out 0 "$BK" peek
 [[ "$out" == *i7* && "$out" == *"línea uno"* ]]; tap_check $? "peek sin agente: resume la pantalla de cada agente de Orca" "$out"
 
-# una fila cortada al ancho de la terminal se une con la anterior (como tmux con -J): el pie de un menú partido en dos filas
+# una fila cortada al ancho de la terminal se une con la anterior: el pie de un menú partido en dos filas
 printf 'Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Esc to \n~~cancel\n' >"$OR_FAKE/screen-term_1"
 tap_run out 0 "$BK" peek i7
 [[ "$out" == *"Esc to cancel"* ]]; tap_check $? "peek: une las filas cortadas al ancho de la terminal" "$out"
@@ -130,8 +128,6 @@ printf 'línea uno\nlínea dos\n' >"$OR_FAKE/screen-term_1"
 tap_run out 0 "$BK" watch i7
 f=$(first "terminal focus")
 [ "$f" = "terminal focus --terminal term_1 --json" ]; tap_check $? "watch: con Orca muestra la terminal del agente" "$f | $out"
-t=$(grep -c '^tmux' "$TMP/otros.log" || true)
-[ "$t" = 0 ]; tap_check $? "watch: con Orca no llama a tmux" "$(cat "$TMP/otros.log")"
 
 # --- bk review y bk fix ---
 : >"$OR_FAKE/log"
@@ -150,8 +146,6 @@ c=$(first "terminal create")
 [[ "$c" == *"--worktree path:$WT "* ]]; tap_check $? "fix: la terminal va en el worktree de la rama del PR" "$c"
 r=$(jq -r '.[] | select(.win == "f12") | "\(.kind) \(.role)"' "$REG")
 [ "$r" = "agent implementer" ]; tap_check $? "fix: la anota en el registro como implementer" "got '$r'"
-n=$(grep -c '^tmux' "$TMP/otros.log" || true)
-[ "$n" = 0 ]; tap_check $? "review y fix: con Orca no llaman a tmux" "$(cat "$TMP/otros.log")"
 
 # --- lo que no tiene que pasar (estado 1: agregado después del rojo) ---
 tap_run out 0 "$TMP/hook.sh" term_1 Stop
@@ -170,11 +164,9 @@ printf 'línea uno\nlínea dos\n' >"$OR_FAKE/screen-term_1"
 tap_run out 1 "$BK" say i99 "hola"
 [ "$(cnt 'terminal send')" = 0 ]; tap_check $? "say: un agente que no existe no escribe en ninguna terminal" "$(cat "$OR_FAKE/log")"
 tap_run out 1 "$BK" watch
-[[ "$out" == *"bk go"* ]]; tap_check $? "watch sin agente: con Orca dice que es de tmux y manda a bk go" "$out"
+[[ "$out" == *"bk ls"* ]]; tap_check $? "watch sin agente: dice que le falta el agente y dónde verlos" "$out"
 tap_run out 1 "$BK" watch --all
-[[ "$out" == *"bk go"* ]]; tap_check $? "watch --all: con Orca dice que es de tmux y manda a bk go" "$out"
-t=$(grep -c '^tmux' "$TMP/otros.log" || true)
-[ "$t" = 0 ]; tap_check $? "say, peek y watch: con Orca no llaman a tmux ni cuando fallan" "$(cat "$TMP/otros.log")"
+[[ "$out" == *"bk ls"* ]]; tap_check $? "watch --all: dice que le falta el agente y dónde verlos" "$out"
 
 # --- pantalla que no se pudo leer (revisión del PR #166): sin leerla no se escribe, el Enter podría elegir una opción ---
 tap_run out 0 "$TMP/hook.sh" term_1 Stop

@@ -7,8 +7,7 @@ transcripts a los 30 días; lo que no entra acá se pierde.
 
     bk insights ingest [--json]    lee lo nuevo de ~/.claude/projects/**/*.jsonl (incluidos los subagentes)
                                    e importa la caché de `bk stats` como backfill. A pedido y antes de cada
-                                   consulta de `bk insights`; idempotente, con lock. Nunca corre en un hook,
-                                   ni en el pie de tmux ni en el hub.
+                                   consulta de `bk insights`; idempotente, con lock. Nunca corre en un hook.
 
 Reglas de lectura (ADR-004, decisiones 7 y 8): un evento por message.id (el streaming repite el mensaje con
 output_tokens creciente; queda el mayor), en todos los archivos a la vez (una sesión retomada copia el
@@ -200,7 +199,7 @@ def connect(path=None):
 
 def connect_ro(timeout=0.5):
     """Abre el store solo para leer (URI mode=ro): no crea la carpeta ni el archivo ni migra, y espera `timeout`
-    como mucho si una ingesta lo tiene tomado. Para el pie, el riel y el hub, que no pueden quedarse esperando.
+    como mucho si una ingesta lo tiene tomado. Para quien no puede quedarse esperando (--json).
     Si no existe, está vacío o es de otro schema que este bk, levanta: quien lo llama dice N/D (no hay caché, #111)."""
     path = os.path.join(insights_dir(), "usage.db")
     if not os.path.isfile(path):
@@ -421,7 +420,7 @@ def day_totals(conn, day=None):
 
 USAGE = """uso: bk insights ingest [--json]
   Lee lo nuevo de ~/.claude/projects (subagentes incluidos), de $CODEX_HOME/sessions (rollouts de Codex) y la caché de `bk stats` hacia
-  ${XDG_STATE_HOME:-~/.local/state}/bk/insights/usage.db. A pedido y antes de cada consulta de `bk insights`; idempotente, con lock; no corre en hooks, ni en el pie de tmux ni en el hub.
+  ${XDG_STATE_HOME:-~/.local/state}/bk/insights/usage.db. A pedido y antes de cada consulta de `bk insights`; idempotente, con lock; no corre en hooks.
      bk insights attribute [--json]
   Recalcula a qué tarea, rol, issue y PR pertenece cada sesión (inferred o unattributed, con su evidencia)."""
 

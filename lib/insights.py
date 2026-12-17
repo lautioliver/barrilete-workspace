@@ -20,7 +20,7 @@ y la mezcla de roles y modelos. Va con un aviso fijo (correlación, no causalida
 «muestra insuficiente» y no da un porcentaje. Se reproduce desde un export (`--from-export`), sin tocar el store.
 
 La ingesta incremental corre antes de cada consulta (`efficiency` atribuye además las sesiones nuevas). Si el lock del store está tomado (otra ingesta o una atribución),
-avisa por stderr y consulta igual, sin esperar; --no-ingest la saltea. El pie de tmux y el hub leen el store sin
+avisa por stderr y consulta igual, sin esperar; --no-ingest la saltea. `bk tokens --json` lee el store sin
 ingerir (decidido por @lautioliver, 2026-12-02).
 
 El costo ≈ API se calcula por grupos de (día local, modelo) con el precio fechado de lib/prices.py. Sin tarifa (o sin

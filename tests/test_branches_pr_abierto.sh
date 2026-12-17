@@ -10,8 +10,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 tap_begin "tests/test_branches_pr_abierto.sh"
 TMP=$(cd "$(mktemp -d)" && pwd -P)
 tap_at_exit 'rm -rf "$TMP"'
-unset TMUX TMUX_PANE HC_TERMINAL_ID ORCA_TERMINAL_HANDLE BK_CACHE_DIR XDG_CACHE_HOME GIT_DIR GIT_WORK_TREE
-export BK_BACKEND=tmux HOME="$TMP/home" GIT_SSH_COMMAND=false GIT_TERMINAL_PROMPT=0 GIT_CONFIG_GLOBAL="$TMP/gitconfig" BK_PROJECTS="$TMP/proj"
+unset ORCA_TERMINAL_HANDLE BK_CACHE_DIR XDG_CACHE_HOME GIT_DIR GIT_WORK_TREE
+export HOME="$TMP/home" GIT_SSH_COMMAND=false GIT_TERMINAL_PROMPT=0 GIT_CONFIG_GLOBAL="$TMP/gitconfig" BK_PROJECTS="$TMP/proj"
 mkdir -p "$HOME" "$TMP/fake"
 cat >"$TMP/gitconfig" <<EOC
 [user]

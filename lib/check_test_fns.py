@@ -2,7 +2,7 @@
 """Un test no puede correr su función `bk` (la que apunta todo a carpetas temporales) a través de env, command, exec,
 nohup, nice, timeout, xargs, sudo ni `sh -c`: esos solo corren programas, así que ejecutan el bk real del PATH, con
 tu estado real. Pasó el 2026-11-10: `env -u BK_NO_WARM … bk review 9` en un test creó una tarea en las tareas de
-verdad y abrió una ventana en el tmux real.
+verdad y abrió una ventana de verdad.
 
   check_test_fns.py <test.sh>…     imprime archivo:línea de cada caso y sale con 1 si hay alguno
 

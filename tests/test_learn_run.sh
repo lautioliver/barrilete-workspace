@@ -12,9 +12,9 @@ tap_begin "tests/test_learn_run.sh"
 tap_at_exit cleanup
 export HOME="$TMP/home"; mkdir -p "$HOME"
 export BARRILETE_VAULT="$TMP/vault"; AG="$BARRILETE_VAULT/agents"; mkdir -p "$AG/data" "$AG/lessons"
-export BK_LEARN_STATE="$TMP/learn-state.json" BK_LEARN_DIR="$TMP/learn" BK_BACKEND=tmux
+export BK_LEARN_STATE="$TMP/learn-state.json" BK_LEARN_DIR="$TMP/learn"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_ALLOW_PROTOCOL=file
-unset TMUX BK_TASK_DIR BK_RUN_ID BK_LEASE_ID BK_HUMAN
+unset BK_TASK_DIR BK_RUN_ID BK_LEASE_ID BK_HUMAN
 ok()  { tap_ok "$1"; }
 bad() { tap_fail "$1" "${2:-}"; }
 check_eq() { local r=0; [ "$1" = "$2" ] || r=1; tap_check "$r" "$3" "got '$1', want '$2'"; }   # el id es el tercer argumento, literal

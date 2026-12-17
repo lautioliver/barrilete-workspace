@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
-# lib/branches.py y los temas branches, branch-rm, branch-open y branch-sweep de bk _hub: qué rama está terminada y
+# shellcheck disable=SC2319,SC2016  # "<condición>; tap_check $?" es el patrón de los tests (tap.sh); las comillas simples se expanden al salir
+# lib/branches.py (list, rm y sweep): qué rama está terminada y
 # cuándo se puede borrar sin perder nada. Todo en un directorio temporal: un repo con su remoto (un repo bare al que
 # se llega por pushInsteadOf, así su URL es de github.com), worktrees y un gh falso que contesta desde un archivo.
 # Nada toca GitHub: GIT_SSH_COMMAND=false hace fallar cualquier fetch.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
+# shellcheck disable=SC1091  # tap.sh se carga en tiempo de ejecución
+. "$ROOT/scripts/agents/tap.sh"
+tap_begin "tests/test_branches.sh"
+trap - ERR   # los casos miran el código de salida de comandos que fallan a propósito
 TMP=$(cd "$(mktemp -d)" && pwd -P); SLEEPER=""
-trap '[ -z "$SLEEPER" ] || kill "$SLEEPER" 2>/dev/null; rm -rf "$TMP"' EXIT
-unset TMUX TMUX_PANE HC_TERMINAL_ID ORCA_TERMINAL_HANDLE BK_BACKEND BK_CACHE_DIR XDG_CACHE_HOME GIT_DIR GIT_WORK_TREE BK_DRY BK_NO_SWEEP
-export HOME="$TMP/home" XDG_STATE_HOME="$TMP/state" HD_FAKE="$TMP/hd" BK_HERDR_APP=herdr-app BK_HC=hc GIT_SSH_COMMAND=false GIT_TERMINAL_PROMPT=0 \
+tap_at_exit '[ -z "$SLEEPER" ] || kill "$SLEEPER" 2>/dev/null; rm -rf "$TMP"'
+unset ORCA_TERMINAL_HANDLE BK_CACHE_DIR XDG_CACHE_HOME GIT_DIR GIT_WORK_TREE BK_DRY
+export HOME="$TMP/home" XDG_STATE_HOME="$TMP/state" GIT_SSH_COMMAND=false GIT_TERMINAL_PROMPT=0 \
        BK_PROJECTS="$TMP/proj" GIT_CONFIG_GLOBAL="$TMP/gitconfig"
 mkdir -p "$HOME" "$TMP/fake"
 cat >"$TMP/gitconfig" <<EOF
@@ -27,14 +32,10 @@ cat >"$TMP/fake/gh" <<FAKE
 echo "\$*" >>"$TMP/gh.log"
 case "\$1 \$2" in "pr list") cat "$TMP/prs.json" ;; *) exit 1 ;; esac
 FAKE
-for b in herdr-app hc tmux open; do printf '#!/bin/sh\necho "%s $*" >>"%s/otros.log"\nexit 1\n' "$b" "$TMP" >"$TMP/fake/$b"; done
 printf '#!/bin/sh\nexit 3\n' >"$TMP/lsof-roto"
-printf '#!/bin/sh\necho "$*" >>"%s/notice.log"\n' "$TMP" >"$TMP/fake/bk-notice"
 chmod +x "$TMP/fake"/* "$TMP/lsof-roto"; : >"$TMP/gh.log"
-N=0; FAILED=0
-check_eq() { N=$((N+1)); if [ "$1" = "$2" ]; then echo "ok $N - $3"; else echo "not ok $N - $3 (got '$1', want '$2')"; FAILED=$((FAILED+1)); fi; }
+check_eq() { local r=0; [ "$1" = "$2" ] || r=1; tap_check "$r" "$3" "got '$1', want '$2'"; }   # el id es el tercero, literal
 br() { PATH="$TMP/fake:$PATH" python3 "$ROOT/lib/branches.py" "$@"; }
-hub() { PATH="$TMP/fake:$PATH" BK_BACKEND=herdr "$ROOT/bin/bk" _hub "$@"; }
 row() { br list "$REPO" | jq -r --arg b "$1" '.projects[0].items[] | select(.name == $b) | '"$2"; }
 exists() { git -C "$REPO" show-ref -q --verify "refs/heads/$1" && echo si || echo no; }
 on_remote() { git -C "$TMP/remote.git" show-ref -q --verify "refs/heads/$1" && echo si || echo no; }
@@ -100,7 +101,6 @@ check_eq "$(PATH="$TMP/fake:$PATH" BK_CACHE_DIR="$TMP/c2" python3 -c "import sys
 print(B.info('$REPO', with_busy=False, busy=None)['items'] and 'ok')")" "ok" "info sin mirar procesos no se cae"
 
 # ---------- la limpieza sola ----------
-n=$(wc -l <"$TMP/gh.log")
 check_eq "$(PATH="$TMP/lsof-roto:$PATH" br sweep --dry-run >/dev/null; PATH="$TMP/fake:$PATH" python3 -c "
 import os, sys; sys.path.insert(0, '$ROOT/lib'); import branches as B, subprocess
 real = subprocess.run
@@ -120,47 +120,33 @@ check_eq "$(exists movida) $(exists abierta) $(exists sucia) $(exists nueva-arch
 check_eq "$(cat "$W/m4/f-m4" | tail -1) $(cat "$W/m5/nuevo.txt")" "cambio nuevo" "lo sin commitear sigue ahí"
 check_eq "$(git -C "$REPO" branch --show-current)" "main" "el checkout principal sigue en main"
 
-# ---------- a mano: branch-rm (ctrl+x en alt+b) ----------
-check_eq "$(hub branch-rm "$REPO" abierta 2>&1 >/dev/null; echo "salió $?")" "bk: abierta: PR #3 abierto
-salió 1" "branch-rm no borra la de un PR abierto y dice por qué"
-check_eq "$(hub branch-rm "$REPO" sucia 2>&1 >/dev/null)" "bk: sucia: su worktree tiene 1 cambio sin commitear" "ni la que tiene cambios sin commitear"
+# ---------- a mano: branches.py rm <repo> <rama> ----------
+got=$(br rm "$REPO" abierta 2>&1); rc=$?
+[ "$rc $got" = "1 abierta: PR #3 abierto" ]; tap_check $? "rm no borra la de un PR abierto y dice por qué" "$rc $got"
+got=$(br rm "$REPO" sucia 2>&1); rc=$?
+[ "$rc $got" = "1 sucia: su worktree tiene 1 cambio sin commitear" ]; tap_check $? "rm no borra la que tiene cambios sin commitear" "$rc $got"
 check_eq "$(PATH="$TMP/fake:$PATH" python3 -c "import sys; sys.path.insert(0, '$ROOT/lib'); import branches as B
 print(B.remove('$REPO', 'vacia', sweep=True)[1])")" "vacia: no está terminada" "la limpieza sola no borra una recién creada aunque se pueda borrar sin perder nada"
 git -C "$REPO" branch otra-en-remoto main
 git -C "$REPO" push -q origin "$(git -C "$REPO" rev-parse abierta):refs/heads/otra-en-remoto"
-check_eq "$(hub branch-rm "$REPO" otra-en-remoto | jq -r .ok) $(exists otra-en-remoto) $(on_remote otra-en-remoto)" "true no si" "branch-rm no borra la del remoto si apunta a otro commit"
-check_eq "$(hub branch-rm "$REPO" vacia | jq -r .ok) $(exists vacia) $([ -d "$W/v" ] && echo wt || echo sin-wt)" "true no sin-wt" "branch-rm borra una recién creada (no se pierde nada)"
-check_eq "$(hub branch-rm "$REPO" no-existe 2>&1 >/dev/null)" "bk: no existe la rama no-existe" "branch-rm de una rama que no existe"
-check_eq "$(hub branch-rm "$REPO" main 2>&1 >/dev/null)" "bk: no existe la rama main" "branch-rm nunca toca la principal"
+br rm "$REPO" otra-en-remoto >/dev/null 2>&1; got="$? $(exists otra-en-remoto) $(on_remote otra-en-remoto)"
+[ "$got" = "0 no si" ]; tap_check $? "rm no borra la del remoto si apunta a otro commit" "$got"
+br rm "$REPO" vacia >/dev/null 2>&1; got="$? $(exists vacia) $([ -d "$W/v" ] && echo wt || echo sin-wt)"
+[ "$got" = "0 no sin-wt" ]; tap_check $? "rm borra una recién creada (no se pierde nada)" "$got"
+got=$(br rm "$REPO" no-existe 2>&1); rc=$?
+[ "$rc $got" = "1 no existe la rama no-existe" ]; tap_check $? "rm de una rama que no existe" "$rc $got"
+got=$(br rm "$REPO" main 2>&1); rc=$?
+[ "$rc $got $(exists main)" = "1 no existe la rama main si" ]; tap_check $? "rm nunca toca la principal" "$rc $got"
 
-# ---------- branch-open: dónde abrir un chat (Enter en alt+b) ----------
-check_eq "$(hub branch-open "$REPO" movida | jq -r '"\(.path) \(.created)"')" "$W/m2 false" "branch-open: la que tiene worktree, su worktree"
-check_eq "$(hub branch-open "$REPO" cerrada | jq -r '"\(.path) \(.created)"') $(git -C "$W/cerrada" branch --show-current)" "$W/cerrada true cerrada" "branch-open: la que no tiene, le crea uno en ../<repo>-wt/<rama>"
-git -C "$REPO" branch claude/9-algo main
-mkdir -p "$W/9-algo"
-check_eq "$(hub branch-open "$REPO" claude/9-algo | jq -r .path)" "$W/9-algo-2" "branch-open: usa el último tramo del nombre y no pisa una carpeta que ya existe"
-check_eq "$(hub branch-open "$REPO" no-existe 2>&1 >/dev/null)" "bk: no existe la rama no-existe" "branch-open de una rama que no existe"
-
-# ---------- el panel: branches ----------
-out=$(hub branches "$REPO")
-check_eq "$(jq -r '.projects[0].name + " " + .projects[0].base + " " + .projects[0].repo' <<<"$out")" "proj main o/r" "branches: el proyecto, su rama principal y su repo"
-check_eq "$(jq -r '[.projects[0].items[].done] | . == (sort | reverse)' <<<"$out")" "true" "branches: las terminadas primero"
-
-# ---------- status dispara la limpieza, cada 10 min como mucho ----------
-rm -f "$HOME/.cache/bk/branches-sweep.stamp"
-BK_PROJECTS="$TMP/nada" hub status "$REPO" >/dev/null
-check_eq "$([ -f "$HOME/.cache/bk/branches-sweep.stamp" ] && echo marcó)" "marcó" "status marca la hora de la limpieza"
-python3 -c "import os,time; p='$HOME/.cache/bk/branches-sweep.stamp'; os.utime(p, (time.time()-30, time.time()-30))"
-BK_PROJECTS="$TMP/nada" hub status "$REPO" >/dev/null
-check_eq "$(python3 -c "import os,time; print(int(time.time()-os.path.getmtime('$HOME/.cache/bk/branches-sweep.stamp')) >= 29)")" "True" "y no vuelve a marcarla antes de 10 min"
-rm -f "$HOME/.cache/bk/branches-sweep.stamp"
-BK_NO_SWEEP=1 hub status "$REPO" >/dev/null
-check_eq "$([ -f "$HOME/.cache/bk/branches-sweep.stamp" ] && echo marcó || echo no)" "no" "BK_NO_SWEEP=1: status no la dispara"
+# ---------- list ----------
+got=$(br list "$REPO" | jq -r '.projects[0] | .project + " " + .base + " " + .repo')
+[ "$got" = "proj main o/r" ]; tap_check $? "list: el proyecto, su rama principal y su repo" "$got"
+got=$(br list "$REPO" | jq -r '[.projects[0].items[].done] | . == (sort | reverse)')
+[ "$got" = true ]; tap_check $? "list: las terminadas primero" "$got"
 
 # ---------- bk land anota la rama que entró ----------
 python3 -c "import sys; sys.path.insert(0, '$ROOT/lib'); import branches as B; B.note_landed('$REPO', 'x', 'abc')"
 check_eq "$(jq -r --arg r "$REPO" '.[$r].x' "$HOME/.cache/bk/landed.json")" "abc" "note_landed guarda la rama y su commit por repo"
 check_eq "$(grep -c 'note_landed' "$ROOT/lib/land.py")" "1" "bk land llama a note_landed al entrar"
 
-echo "1..$N"
-[ "$FAILED" -eq 0 ]
+tap_done
