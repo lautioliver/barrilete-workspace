@@ -44,7 +44,8 @@ bita 1 --to term_1 tema
 [ -z "$(orca_sent)" ]; tap_check $? "si no puede leer la pantalla del chat no le escribe" "$(orca_sent)"
 rm -f "$OR_FAKE/read-falla"
 
-check_eq "$(find "$ROOT/lib" -maxdepth 1 -name 'bitacora.*' | wc -l | tr -d ' ')" "0" "la bitácora generada ya no está en lib/"
+n=$(find "$ROOT/lib" -maxdepth 1 -name 'bitacora.*' | wc -l | tr -d ' ')
+[ "$n" = "0" ]; tap_check $? "la bitácora generada ya no está en lib/" "got '$n'"
 # La paleta (lib/palette.py) acepta el tema vacío
 tap_run out 0 python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import palette as P; print([e for e in P.ENTRIES if e[2] == 'bitacora'])" "$ROOT/lib"
 [[ "$out" == *"vacío"* ]]; tap_check $? "paleta: el tema es opcional" "$out"
