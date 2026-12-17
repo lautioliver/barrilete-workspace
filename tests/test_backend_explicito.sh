@@ -27,8 +27,9 @@ tap_run out 0 env -u BK_BACKEND BK_TEST_STRICT=1 "$ROOT/bin/bk" backend
 [ "$out" = herdr ]; tap_check $? "bk con ~/.config/bk/backend no necesita BK_BACKEND" "$out"
 rm "$HOME/.config/bk/backend"
 
-tap_run out 0 env -u BK_BACKEND -u BK_TEST_STRICT "$ROOT/bin/bk" backend
-[ "$out" = tmux ]; tap_check $? "bk sin BK_TEST_STRICT sigue con el backend por defecto" "$out"
+printf '#!/bin/sh\nexit 0\n' >"$TMP/orca"; chmod +x "$TMP/orca"
+tap_run out 0 env -u BK_BACKEND -u BK_TEST_STRICT BK_ORCA="$TMP/orca" "$ROOT/bin/bk" backend
+[ "$out" = orca ]; tap_check $? "bk sin BK_TEST_STRICT sigue con el backend por defecto (Orca)" "$out"
 
 # El HOME real de quien corre los checks (BK_TEST_REAL_HOME): su ~/.config/bk/backend no cuenta, es el de verdad
 mkdir -p "$HOME/.config/bk"; echo herdr >"$HOME/.config/bk/backend"

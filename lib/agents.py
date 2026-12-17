@@ -82,6 +82,8 @@ def backend():
         print("bk: este test corre lib/agents.py sin backend: fijá BK_BACKEND (tmux, herdr, orca) o ~/.config/bk/backend en su HOME",
               file=sys.stderr)
         sys.exit(3)
+    if not b:   # sin nada: Orca, o tmux si no está el comando orca (lo mismo que bin/bk)
+        return "orca" if shutil.which(os.environ.get("BK_ORCA") or "orca") else "tmux"
     return b if b in ("herdr", "orca") else "tmux"
 
 

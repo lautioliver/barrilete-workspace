@@ -265,8 +265,12 @@ pisan con los del repo (se editan acá).
   desde un script, así que ninguna prueba recorre tecla → mod → acción dentro de la app.
 
 ## Orca en vez de tmux (`bk backend orca`)
-`bk backend orca` hace que los agentes vivan en la app Orca (`bk backend tmux` vuelve; queda en
-`~/.config/bk/backend`, y `BK_BACKEND` manda para un comando). Es el backend de la épica #149: por ahora anda
+Orca es el backend **por defecto**: sin `BK_BACKEND` ni `~/.config/bk/backend`, los agentes viven en la app Orca.
+Si no está el comando `orca`, bk usa tmux y lo avisa en una línea por stderr (`bk: no encuentro el comando orca…`).
+`bk backend tmux|herdr|orca` lo fija (queda en `~/.config/bk/backend`, y `BK_BACKEND` manda para un comando); lo fijado
+siempre manda sobre el default. `bin/bk`, `lib/agents.py` y `lib/context_hook.py` deciden igual. Límite conocido: con
+Orca, `bk` sin argumentos (y `bk ws`) todavía abre el workspace de tmux (el layout de riel y tira no existe en Orca).
+Es el backend de la épica #149: por ahora anda
 `bk run`, `ls`, `go`, `stop`, `open` y los chats (`chat`, `name`, `handoff`); `say`, `peek`, el estado y las cuentas llegan en sus issues.
 Todo pasa por la CLI de Orca (`orca`, `lib/orca.sh`).
 

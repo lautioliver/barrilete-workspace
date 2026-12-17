@@ -15,7 +15,8 @@ export BK_STATE_DIR="$STATE_DIR"   # lib/agents.py lee el mismo estado
 DRY=0
 TASKS="$WS/lib/tasks.py"   # tareas de los agentes (ADR-005 del kit): task.json + events.jsonl
 # Dónde viven los chats y los agentes: tmux (el workspace de siempre), herdr (la app Herdr, lib/herdr.sh) u orca
-# (la app Orca, lib/orca.sh). Manda BK_BACKEND; si no, ~/.config/bk/backend (bk backend tmux|herdr|orca). Sin nada: tmux.
+# (la app Orca, lib/orca.sh). Manda BK_BACKEND; si no, ~/.config/bk/backend (bk backend tmux|herdr|orca). Sin nada: orca, y tmux si no está el comando orca
+# (lo avisa una línea). Lo mismo decide lib/agents.py:backend() y lib/context_hook.py:next_chat() (#153).
 BACKEND="${BK_BACKEND:-$(cat "$HOME/.config/bk/backend" 2>/dev/null || true)}"
 # En los checks (lib/checks.sh: BK_TEST_STRICT=1) un test tiene que decir su backend: el de por defecto, o el de la
 # config de tu HOME real (BK_TEST_REAL_HOME), abriría o cerraría terminales de verdad. Sale con 3, que tap.sh no
@@ -26,6 +27,10 @@ fi
 if [ -z "$BACKEND" ] && [ "${BK_TEST_STRICT:-}" = 1 ]; then
   printf 'bk: este test corre bk sin backend: fijá BK_BACKEND (tmux, herdr, orca) o ~/.config/bk/backend en su HOME\n' >&2
   exit 3
+fi
+if [ -z "$BACKEND" ]; then
+  if command -v "${BK_ORCA:-orca}" >/dev/null 2>&1; then BACKEND=orca
+  else BACKEND=tmux; printf 'bk: no encuentro el comando orca: uso tmux (bk backend tmux deja de avisar)\n' >&2; fi
 fi
 case "$BACKEND" in herdr|orca) ;; *) BACKEND=tmux ;; esac
 export BK_BACKEND="$BACKEND"   # lib/agents.py, lib/handoff.py y lo que bk lance usan el mismo
@@ -55,7 +60,7 @@ uso: bk [comando] [--dry-run]
   (sin comando)     el workspace del proyecto de esta carpeta: chat + riel (sesión tmux "bk-<proyecto>";
                     si ya existe, vuelve a ella). Uno por proyecto, cada uno en su escritorio
                     Con Herdr (bk backend herdr): el espacio del proyecto, con su chat en una pestaña
-  backend [tmux|herdr|orca]  dónde viven los chats y agentes: el workspace de tmux o la app Herdr (cada proyecto un
+  backend [tmux|herdr|orca]  dónde viven los chats y agentes (por defecto Orca; tmux si no está el comando orca): el workspace de tmux o la app Herdr (cada proyecto un
                     espacio, cada chat o agente una pestaña; sin riel ni tira: la lista de agentes es la de Herdr)
                     bk backend herdr instala además en Herdr lo de herdr/: las teclas alt+… (abajo), los mods y
                     paneles que abren, los temas y el layout bk-lavanda con su vista previa: espacios y agentes a

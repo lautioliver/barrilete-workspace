@@ -21,6 +21,7 @@ Nunca bloquea. El contexto sale de usage.context_of (el último turno del transc
 """
 import json
 import os
+import shutil
 import sys
 
 STEP = 100_000   # después del rojo, cada cuánto vuelve a avisar
@@ -46,6 +47,8 @@ def next_chat():
                 b = f.read().strip()
         except OSError:
             b = ""
+    if not b and shutil.which(os.environ.get("BK_ORCA") or "orca"):   # el default, como bin/bk (#153)
+        b = "orca"
     if b == "orca":   # sin teclas propias: el resumen lo pide bk handoff
         return "en un chat nuevo con su resumen (bk handoff)"
     return "en un chat nuevo con su resumen (alt+h)" if b == "herdr" else "en un chat nuevo (alt+n)"
