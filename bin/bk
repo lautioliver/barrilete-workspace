@@ -281,7 +281,7 @@ cmd_account() {
   case "$sub" in
     ""|ls|list|--json)
       if [ "$sub" = --json ] || [ "${1:-}" = --json ]; then
-        # El panel Cuentas: con el espacio de acá, para marcar la que usa
+        # Con el espacio de acá, para marcar la que usa (con Orca la cuenta va por espacio: no hay dónde anotarla por sesión)
         python3 "$ACCOUNTS" list --json --space "$(project_of "$PWD")"
         return
       fi

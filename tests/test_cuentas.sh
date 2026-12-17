@@ -63,4 +63,14 @@ got=$(acc global claude)
 out=$(cd "$REPO" && bk account use trabajo 2>&1); rc=$?
 [ "$rc" = 0 ] && [ "$(acc space "$(basename "$REPO")" claude)" = trabajo ] && [ -z "$(acc global claude)" ]; tap_check $? "bk account use sin --global: la anota para el espacio del proyecto, no para toda la máquina" "rc=$rc $out"
 
+# --- las cuentas por espacio: list --json --space marca la del espacio; global-use las borra ---
+acc space-use proj trabajo >/dev/null
+got=$(acc list --json --space proj | jq -c 'map(select(.provider == "claude") | [.name, .active])')
+[ "$got" = '[["default",false],["trabajo",true]]' ]; tap_check $? "list --json --space: marca en uso solo la cuenta que eligió ese espacio" "$got"
+got=$(acc list --json --space otro | jq -c 'map(select(.provider == "claude") | [.name, .active])')
+[ "$got" = '[["default",true],["trabajo",false]]' ]; tap_check $? "list --json --space con otro espacio: en uso la de siempre" "$got"
+acc global-use trabajo >/dev/null 2>&1
+got=$(acc space proj claude)
+[ -z "$got" ]; tap_check $? "global-use borra la cuenta que había elegido cada espacio para esa IA" "space proj claude: '$got'"
+
 tap_done
