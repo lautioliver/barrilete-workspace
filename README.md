@@ -1,3 +1,6 @@
+> [!WARNING]
+> **Deprecado.** Este repo está archivado y ya no se mantiene: el trabajo de barrilete pasa a [Orca](https://github.com/stablyai/orca) y a [barrilete-kit](https://github.com/lautioliver/barrilete-kit). Los issues que siguen vivos se movieron a barrilete-kit.
+
 # barrilete-workspace
 
 Workspace personal de agentes sobre [Barrilete Kit](https://github.com/lautioliver/barrilete-kit), manejado desde la terminal.
